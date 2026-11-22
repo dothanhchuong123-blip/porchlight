@@ -8,11 +8,17 @@ import {
   getDoc,
   getFirestore,
   serverTimestamp,
-  setDoc,
   updateDoc,
   writeBatch,
 } from "firebase/firestore";
-import type { CardStatus, Category, Kind, RouteCode, Urgency } from "../src/lib/types";
+import {
+  decodeMapV1,
+  unprojectXY,
+  type EncodedMapV1,
+  type LatLng,
+} from "../src/lib/mapdata.ts";
+import { placeCard } from "../src/lib/placement.ts";
+import type { CardStatus, Category, GeoPoint, Kind, RouteCode, Urgency } from "../src/lib/types.ts";
 
 function loadEnvFile(envPath: string): void {
   if (!existsSync(envPath)) return;
@@ -38,6 +44,8 @@ interface SeedCardSpec {
   summary: string;
   peopleCount: number | null;
   locationHint: string | null;
+  street?: string | null;
+  geo?: GeoPoint | null;
   targetStatus?: CardStatus;
 }
 
@@ -52,187 +60,205 @@ interface SeedPostSpec {
   latencyMs: number | null;
   modelVersion: string | null;
   minutesAgo: number;
+  geo?: GeoPoint | null;
   cards: SeedCardSpec[];
 }
 
-const SEED_POSTS: SeedPostSpec[] = [
-  {
-    postId: "seed-lopez-insulin",
-    rawText:
-      "Mrs. Lopez at 22 Elm Rd needs her insulin kept cold, power has been out since Tuesday night.",
-    authorName: "Mrs. Lopez",
-    aiSource: "on_device",
-    routeCode: "on_device_ready",
-    routeReason: "On-device model ready",
-    fallbackReason: null,
-    latencyMs: 4300,
-    modelVersion: "gemini-nano",
-    minutesAgo: 15,
-    cards: [
-      {
-        id: "seed-lopez-insulin_0",
-        kind: "need",
-        category: "medical",
-        urgency: "critical",
-        summary: "Insulin needs to stay cold, no power since Tuesday",
-        peopleCount: 1,
-        locationHint: "22 Elm Rd",
-        targetStatus: "matched",
-      },
-    ],
-  },
-  {
-    postId: "seed-dana-generator",
-    rawText: "I have a gas generator at 14 Oak St and extra extension cords if a neighbor needs cold storage or medical power.",
-    authorName: "Dana",
-    aiSource: "on_device",
-    routeCode: "on_device_ready",
-    routeReason: "On-device model ready",
-    fallbackReason: null,
-    latencyMs: 4100,
-    modelVersion: "gemini-nano",
-    minutesAgo: 22,
-    cards: [
-      {
-        id: "seed-dana-generator_0",
-        kind: "offer",
-        category: "power",
-        urgency: "normal",
-        summary: "Generator available for medical power or charging",
-        peopleCount: null,
-        locationHint: "14 Oak St",
-      },
-    ],
-  },
-  {
-    postId: "seed-ray-water",
-    rawText: "Two families at 108 Cedar Ln are out of drinking water, 7 people total including two kids.",
-    authorName: "Ray",
-    aiSource: "on_device",
-    routeCode: "on_device_ready",
-    routeReason: "On-device model ready",
-    fallbackReason: null,
-    latencyMs: 3200,
-    modelVersion: "gemini-nano",
-    minutesAgo: 38,
-    cards: [
-      {
-        id: "seed-ray-water_0",
-        kind: "need",
-        category: "water",
-        urgency: "high",
-        summary: "Need drinking water for 2 families",
-        peopleCount: 7,
-        locationHint: "108 Cedar Ln",
-      },
-    ],
-  },
-  {
-    postId: "seed-marcus-tree",
-    rawText: "Big oak tree came down across Cedar Ln by the creek bridge, cars cannot get through.",
-    authorName: "Marcus",
-    aiSource: "cloud",
-    routeCode: "cloud_retry_invalid_output",
-    routeReason: "Cloud retry after invalid on-device output",
-    fallbackReason: "Phone's answer didn't check out, so we asked the cloud",
-    latencyMs: 2100,
-    modelVersion: "gemini-3.5-flash-lite",
-    minutesAgo: 54,
-    cards: [
-      {
-        id: "seed-marcus-tree_0",
-        kind: "info",
-        category: "transport",
-        urgency: "high",
-        summary: "Downed oak tree blocking Cedar Ln by the creek bridge",
-        peopleCount: null,
-        locationHint: "Cedar Ln by the creek bridge",
-      },
-    ],
-  },
-  {
-    postId: "seed-ben-powerline",
-    rawText: "Low hanging power line near 30 Elm Rd, utility crew has not arrived yet, stay clear of the ditch.",
-    authorName: "Ben",
-    aiSource: "cloud",
-    routeCode: "on_device_unavailable",
-    routeReason: "On-device AI unavailable",
-    fallbackReason: null,
-    latencyMs: 1900,
-    modelVersion: "gemini-3.5-flash-lite",
-    minutesAgo: 72,
-    cards: [
-      {
-        id: "seed-ben-powerline_0",
-        kind: "info",
-        category: "power",
-        urgency: "normal",
-        summary: "Power line hanging low near no. 30, stay clear",
-        peopleCount: null,
-        locationHint: "No. 30 Elm Rd",
-      },
-    ],
-  },
-  {
-    postId: "seed-ruth-casseroles",
-    rawText: "We have propane stove going at 9 Oak St, warm casseroles ready for up to 10 neighbors.",
-    authorName: "Ruth",
-    aiSource: "cloud",
-    routeCode: "on_device_unavailable",
-    routeReason: "On-device AI unavailable",
-    fallbackReason: null,
-    latencyMs: 1850,
-    modelVersion: "gemini-3.5-flash-lite",
-    minutesAgo: 95,
-    cards: [
-      {
-        id: "seed-ruth-casseroles_0",
-        kind: "offer",
-        category: "food",
-        urgency: "normal",
-        summary: "Hot casseroles ready for 10 people",
-        peopleCount: 10,
-        locationHint: "9 Oak St",
-      },
-    ],
-  },
-  {
-    postId: "seed-priya-shelter",
-    rawText: "Spare dry bedroom and cots open at 4 Birch Ct, space for 2 people tonight.",
-    authorName: "Priya",
-    aiSource: "on_device",
-    routeCode: "on_device_ready",
-    routeReason: "On-device model ready",
-    fallbackReason: null,
-    latencyMs: 5100,
-    modelVersion: "gemini-nano",
-    minutesAgo: 120,
-    cards: [
-      {
-        id: "seed-priya-shelter_0",
-        kind: "offer",
-        category: "shelter",
-        urgency: "normal",
-        summary: "Spare dry room with cots available",
-        peopleCount: 2,
-        locationHint: "4 Birch Ct",
-      },
-    ],
-  },
-  {
-    postId: "seed-sam-charger",
-    rawText: "anyone have a phone charger that works without power",
-    authorName: "Sam",
-    aiSource: "pending",
-    routeCode: "offline_queued",
-    routeReason: "Offline — queued for cloud",
-    fallbackReason: null,
-    latencyMs: null,
-    modelVersion: null,
-    minutesAgo: 9,
-    cards: [],
-  },
-];
+function buildSeedPosts(danaGps: GeoPoint): SeedPostSpec[] {
+  return [
+    {
+      postId: "seed-lopez-insulin",
+      rawText:
+        "Mrs. Lopez at 100 Whitson Ave needs her insulin kept cold, power has been out since Tuesday night.",
+      authorName: "Mrs. Lopez",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 4300,
+      modelVersion: "gemini-nano",
+      minutesAgo: 15,
+      cards: [
+        {
+          id: "seed-lopez-insulin_0",
+          kind: "need",
+          category: "medical",
+          urgency: "critical",
+          summary: "Insulin needs to stay cold, no power since Tuesday",
+          peopleCount: 1,
+          locationHint: "100 Whitson Ave",
+          street: "Whitson Avenue",
+          targetStatus: "matched",
+        },
+      ],
+    },
+    {
+      postId: "seed-dana-generator",
+      rawText:
+        "I have a gas generator on Park St and extra extension cords if a neighbor needs cold storage or medical power.",
+      authorName: "Dana",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 4100,
+      modelVersion: "gemini-nano",
+      minutesAgo: 22,
+      geo: danaGps,
+      cards: [
+        {
+          id: "seed-dana-generator_0",
+          kind: "offer",
+          category: "power",
+          urgency: "normal",
+          summary: "Generator available for medical power or charging",
+          peopleCount: null,
+          locationHint: "Park St",
+          street: "Park Street",
+          geo: danaGps,
+        },
+      ],
+    },
+    {
+      postId: "seed-ray-water",
+      rawText:
+        "Two families at 210 Whitson Ave are out of drinking water, 7 people total including two kids.",
+      authorName: "Ray",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 3200,
+      modelVersion: "gemini-nano",
+      minutesAgo: 38,
+      cards: [
+        {
+          id: "seed-ray-water_0",
+          kind: "need",
+          category: "water",
+          urgency: "high",
+          summary: "Need drinking water for 2 families",
+          peopleCount: 7,
+          locationHint: "210 Whitson Ave",
+          street: "Whitson Avenue",
+        },
+      ],
+    },
+    {
+      postId: "seed-marcus-tree",
+      rawText:
+        "Big oak tree came down across Bee Tree Rd by the creek bridge, cars cannot get through.",
+      authorName: "Marcus",
+      aiSource: "cloud",
+      routeCode: "cloud_retry_invalid_output",
+      routeReason: "Cloud retry after invalid on-device output",
+      fallbackReason: "Phone's answer didn't check out, so we asked the cloud",
+      latencyMs: 2100,
+      modelVersion: "gemini-3.5-flash-lite",
+      minutesAgo: 54,
+      cards: [
+        {
+          id: "seed-marcus-tree_0",
+          kind: "info",
+          category: "transport",
+          urgency: "high",
+          summary: "Downed oak tree blocking Bee Tree Rd by the creek bridge",
+          peopleCount: null,
+          locationHint: "Bee Tree Rd by the creek bridge",
+          street: "Bee Tree Road",
+        },
+      ],
+    },
+    {
+      postId: "seed-ben-powerline",
+      rawText:
+        "Low hanging power line near 200 Park St, utility crew has not arrived yet, stay clear of the ditch.",
+      authorName: "Ben",
+      aiSource: "cloud",
+      routeCode: "on_device_unavailable",
+      routeReason: "On-device AI unavailable",
+      fallbackReason: null,
+      latencyMs: 1900,
+      modelVersion: "gemini-3.5-flash-lite",
+      minutesAgo: 72,
+      cards: [
+        {
+          id: "seed-ben-powerline_0",
+          kind: "info",
+          category: "power",
+          urgency: "normal",
+          summary: "Power line hanging low near no. 200, stay clear",
+          peopleCount: null,
+          locationHint: "No. 200 Park St",
+          street: "Park Street",
+        },
+      ],
+    },
+    {
+      postId: "seed-ruth-casseroles",
+      rawText:
+        "We have propane stove going at 105 Whitson Ave, warm casseroles ready for up to 10 neighbors.",
+      authorName: "Ruth",
+      aiSource: "cloud",
+      routeCode: "on_device_unavailable",
+      routeReason: "On-device AI unavailable",
+      fallbackReason: null,
+      latencyMs: 1850,
+      modelVersion: "gemini-3.5-flash-lite",
+      minutesAgo: 95,
+      cards: [
+        {
+          id: "seed-ruth-casseroles_0",
+          kind: "offer",
+          category: "food",
+          urgency: "normal",
+          summary: "Hot casseroles ready for 10 people",
+          peopleCount: 10,
+          locationHint: "105 Whitson Ave",
+          street: "Whitson Avenue",
+        },
+      ],
+    },
+    {
+      postId: "seed-priya-shelter",
+      rawText:
+        "Spare dry bedroom and cots open near the post office, space for 2 people tonight.",
+      authorName: "Priya",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 5100,
+      modelVersion: "gemini-nano",
+      minutesAgo: 120,
+      cards: [
+        {
+          id: "seed-priya-shelter_0",
+          kind: "offer",
+          category: "shelter",
+          urgency: "normal",
+          summary: "Spare dry room with cots available",
+          peopleCount: 2,
+          locationHint: "near the post office",
+          street: null,
+        },
+      ],
+    },
+    {
+      postId: "seed-sam-charger",
+      rawText: "anyone have a phone charger that works without power",
+      authorName: "Sam",
+      aiSource: "pending",
+      routeCode: "offline_queued",
+      routeReason: "Offline — queued for cloud",
+      fallbackReason: null,
+      latencyMs: null,
+      modelVersion: null,
+      minutesAgo: 9,
+      cards: [],
+    },
+  ];
+}
 
 async function main(): Promise<void> {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -257,23 +283,49 @@ async function main(): Promise<void> {
 
   const cred = await signInAnonymously(auth);
   const uid = cred.user.uid;
-  const boardId = "elm-valley";
+  const boardId = "swannanoa-demo";
 
   const boardRef = doc(db, "boards", boardId);
   const boardSnap = await getDoc(boardRef);
   if (!boardSnap.exists()) {
-    await setDoc(boardRef, {
-      name: "Elm Valley",
-      area: "Elm Valley",
-      createdAt: serverTimestamp(),
-    });
+    throw new Error(`boards/${boardId} does not exist. Run scripts/create-map-board.ts first.`);
   }
+  const center = (boardSnap.data().center as LatLng | undefined) ?? { lat: 35.6010, lng: -82.3985 };
+
+  const mapSnap = await getDoc(doc(db, "boards", boardId, "map", "v1"));
+  if (!mapSnap.exists()) {
+    throw new Error(`boards/${boardId}/map/v1 does not exist. Run scripts/create-map-board.ts first.`);
+  }
+  const decodedMap = decodeMapV1(mapSnap.data() as EncodedMapV1);
+
+  // Pick a real Park Street building near 100 Whitson Ave for Dana's GPS generator offer.
+  const parkBuilding =
+    decodedMap.buildingById.get("b-1215107320") ??
+    decodedMap.buildings.find((b) => b.streetId === "st-park-street") ??
+    decodedMap.buildings[0];
+  const danaLatLng = unprojectXY(parkBuilding.centroid[0], parkBuilding.centroid[1], center);
+  const danaGps: GeoPoint = {
+    lat: Number(danaLatLng.lat.toFixed(6)),
+    lng: Number(danaLatLng.lng.toFixed(6)),
+    accuracyM: 10,
+  };
+
+  const seedPosts = buildSeedPosts(danaGps);
+  const mapWithCenter = { ...decodedMap, center };
 
   const now = Date.now();
   let createdPosts = 0;
   let createdCards = 0;
 
-  for (const spec of SEED_POSTS) {
+  for (const spec of seedPosts) {
+    for (const card of spec.cards) {
+      const placement = placeCard(
+        { locationHint: card.locationHint, street: card.street, geo: card.geo },
+        mapWithCenter,
+      );
+      console.log(`Placement check [${card.id}]:`, placement);
+    }
+
     const postRef = doc(db, "boards", boardId, "posts", spec.postId);
     const postSnap = await getDoc(postRef);
     const clientCreatedAt = now - spec.minutesAgo * 60_000;
@@ -293,6 +345,7 @@ async function main(): Promise<void> {
         cardCount: spec.cards.length,
         claimedBy: null,
         claimedAt: null,
+        geo: spec.geo ?? null,
         clientCreatedAt,
         createdAt: serverTimestamp(),
       });
@@ -309,6 +362,8 @@ async function main(): Promise<void> {
           summary: card.summary,
           peopleCount: card.peopleCount,
           locationHint: card.locationHint,
+          street: card.street ?? null,
+          geo: card.geo ?? null,
           status: "open",
           aiSource: spec.aiSource === "on_device" ? "on_device" : "cloud",
           routeCode: spec.routeCode,

@@ -24,6 +24,24 @@
   --lamp-ink: #7A4E00;
   --lamp-wash: rgba(217, 138, 30, 0.16);
 
+  /* Neighborhood at night map: always dark across light and dark app themes. */
+  --map-night: #0F1317;
+  --view-dur: 280ms;
+  --view-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --map-road: #151A1F;
+  --map-curb: #2A3037;
+  --map-house: #191E24;
+  --map-house-edge: #252B33;
+  --map-label: #6F7882;
+  --map-num: #454D57;
+  --map-text: #E8E2D4;
+  --map-text-2: #959CA5;
+  --map-lit: #E3B26B;
+  --map-lit-deep: #C98C3E;
+  --map-crit: #E2774A;
+  --map-offer: #9CC7BA;
+  --map-update: #7D8792;
+
   --gutter: 16px;
   --tap-min: 48px;
   --radius-control: 2px;

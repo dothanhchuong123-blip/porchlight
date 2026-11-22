@@ -4,6 +4,7 @@ import {
   doc,
   enableNetwork,
   getDoc,
+  getDocFromCache,
   limit,
   onSnapshot,
   orderBy,
@@ -18,6 +19,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { formatBoardName } from "./format";
+import { decodeMapV1, type DecodedMap, type EncodedMapV1 } from "./mapdata";
 import type { PendingQueueStore } from "./pendingQueue";
 import {
   AI_SOURCES,
@@ -26,9 +28,11 @@ import {
   KINDS,
   URGENCIES,
   type AiSource,
+  type BoardMeta,
   type CardDoc,
   type CardStatus,
   type Category,
+  type GeoPoint,
   type Kind,
   type PostDoc,
   type RouteCode,
@@ -142,6 +146,51 @@ function asRouteCode(value: unknown): RouteCode {
     : "on_device_unavailable";
 }
 
+function parseGeo(value: unknown): GeoPoint | null {
+  if (typeof value !== "object" || value === null) return null;
+  const g = value as Record<string, unknown>;
+  if (
+    typeof g.lat === "number" &&
+    Number.isFinite(g.lat) &&
+    g.lat >= -90 &&
+    g.lat <= 90 &&
+    typeof g.lng === "number" &&
+    Number.isFinite(g.lng) &&
+    g.lng >= -180 &&
+    g.lng <= 180 &&
+    typeof g.accuracyM === "number" &&
+    Number.isFinite(g.accuracyM) &&
+    g.accuracyM >= 0 &&
+    g.accuracyM <= 5000
+  ) {
+    return { lat: g.lat, lng: g.lng, accuracyM: g.accuracyM };
+  }
+  return null;
+}
+
+function parseCenter(value: unknown): { lat: number; lng: number } | null {
+  if (typeof value !== "object" || value === null) return null;
+  const c = value as Record<string, unknown>;
+  if (
+    typeof c.lat === "number" &&
+    Number.isFinite(c.lat) &&
+    c.lat >= -90 &&
+    c.lat <= 90 &&
+    typeof c.lng === "number" &&
+    Number.isFinite(c.lng) &&
+    c.lng >= -180 &&
+    c.lng <= 180
+  ) {
+    return { lat: c.lat, lng: c.lng };
+  }
+  return null;
+}
+
+function parseStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+}
+
 export function parsePostDoc(
   id: string,
   data: Record<string, unknown>,
@@ -166,6 +215,7 @@ export function parsePostDoc(
       typeof data.cardCount === "number" && Number.isFinite(data.cardCount) ? data.cardCount : 0,
     claimedBy: asNullableString(data.claimedBy),
     claimedAt: asNullableNumber(data.claimedAt),
+    geo: parseGeo(data.geo),
     clientCreatedAt,
     createdAtMs: readTimestampMs(data.createdAt, clientCreatedAt),
     hasPendingWrites,
@@ -192,6 +242,8 @@ export function parseCardDoc(
     summary: asString(data.summary),
     peopleCount: asNullableNumber(data.peopleCount),
     locationHint: asNullableString(data.locationHint),
+    street: asNullableString(data.street),
+    geo: parseGeo(data.geo),
     status: asStatus(data.status),
     aiSource: rawAi === "on_device" ? "on_device" : "cloud",
     routeCode: asRouteCode(data.routeCode),
@@ -227,26 +279,139 @@ export async function ensureBoardDoc(boardId: string, isOffline: boolean): Promi
 
 export function subscribeBoardMeta(
   boardId: string,
-  onMeta: (meta: { name: string; area: string | null }) => void,
+  onMeta: (meta: BoardMeta) => void,
 ): Unsubscribe {
   const fallbackName = formatBoardName(boardId);
+  const emptyMeta: BoardMeta = {
+    name: fallbackName,
+    area: null,
+    center: null,
+    radiusM: null,
+    mapVersion: null,
+    streetNames: [],
+    source: null,
+  };
   return onSnapshot(
     doc(db, "boards", boardId),
     (snap) => {
       if (!snap.exists()) {
-        onMeta({ name: fallbackName, area: null });
+        onMeta(emptyMeta);
         return;
       }
       const data = snap.data();
       onMeta({
         name: asString(data.name, fallbackName),
         area: asNullableString(data.area),
+        center: parseCenter(data.center),
+        radiusM: asNullableNumber(data.radiusM),
+        mapVersion: asNullableNumber(data.mapVersion),
+        streetNames: parseStringArray(data.streetNames),
+        source: asNullableString(data.source),
       });
     },
     () => {
-      onMeta({ name: fallbackName, area: null });
+      onMeta(emptyMeta);
     },
   );
+}
+
+const sessionMapCache = new Map<string, DecodedMap | null>();
+const sessionMapInflights = new Map<string, Promise<DecodedMap | null>>();
+
+function isEncodedMapV1(data: unknown): data is EncodedMapV1 {
+  if (typeof data !== "object" || data === null) return false;
+  const obj = data as Record<string, unknown>;
+  return (
+    Array.isArray(obj.streets) &&
+    Array.isArray(obj.buildings) &&
+    Array.isArray(obj.addresses) &&
+    typeof obj.bounds === "object" &&
+    obj.bounds !== null
+  );
+}
+
+/**
+ * Loads `boards/{boardId}/map/v1` once per session and caches the decoded geometry in memory.
+ * Falls back to Firestore's IndexedDB cache when offline.
+ */
+export async function loadBoardMap(
+  boardId: string,
+  isOffline: boolean = false,
+): Promise<DecodedMap | null> {
+  if (sessionMapCache.has(boardId)) {
+    return sessionMapCache.get(boardId) ?? null;
+  }
+
+  const inflight = sessionMapInflights.get(boardId);
+  if (inflight) {
+    return inflight;
+  }
+
+  const mapRef = doc(db, "boards", boardId, "map", "v1");
+  const loadPromise = (async (): Promise<DecodedMap | null> => {
+    try {
+      let snap = isOffline ? await getDocFromCache(mapRef).catch(() => null) : null;
+      if (!snap) {
+        try {
+          snap = await getDoc(mapRef);
+        } catch {
+          snap = await getDocFromCache(mapRef).catch(() => null);
+        }
+      }
+      if (!snap || !snap.exists()) {
+        if (snap && !snap.exists()) {
+          sessionMapCache.set(boardId, null);
+        }
+        return null;
+      }
+      const data = snap.data();
+      if (!isEncodedMapV1(data)) {
+        sessionMapCache.set(boardId, null);
+        return null;
+      }
+      const decoded = decodeMapV1(data);
+      sessionMapCache.set(boardId, decoded);
+      return decoded;
+    } finally {
+      sessionMapInflights.delete(boardId);
+    }
+  })();
+
+  sessionMapInflights.set(boardId, loadPromise);
+  return loadPromise;
+}
+
+export interface CreateMapBoardInput {
+  boardId: string;
+  name: string;
+  area: string;
+  center: { lat: number; lng: number };
+  radiusM: number;
+  uid: string;
+  encoded: EncodedMapV1;
+  streetNames: string[];
+  osmFetchedAt: number;
+}
+
+export async function createMapBoard(input: CreateMapBoardInput): Promise<void> {
+  const boardRef = doc(db, "boards", input.boardId);
+  const mapRef = doc(db, "boards", input.boardId, "map", "v1");
+  const batch = writeBatch(db);
+  batch.set(boardRef, {
+    name: input.name,
+    area: input.area,
+    center: input.center,
+    radiusM: input.radiusM,
+    createdBy: input.uid,
+    createdAt: serverTimestamp(),
+    mapVersion: 1,
+    streetNames: input.streetNames,
+    source: "openstreetmap",
+    osmFetchedAt: input.osmFetchedAt,
+  });
+  batch.set(mapRef, input.encoded);
+  await batch.commit();
+  sessionMapCache.set(input.boardId, decodeMapV1(input.encoded));
 }
 
 export function subscribeCards(
@@ -309,6 +474,7 @@ export interface CreatePostWithCardsInput {
   fallbackReason: string | null;
   latencyMs: number;
   modelVersion: string;
+  geo?: GeoPoint | null;
   isOffline: boolean;
   onDeferredError?: (err: unknown) => void;
 }
@@ -333,6 +499,7 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
     cardCount: input.items.length,
     claimedBy: null,
     claimedAt: null,
+    geo: input.geo ?? null,
     clientCreatedAt: now,
     createdAt: serverTimestamp(),
   });
@@ -348,6 +515,8 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
       summary: item.summary,
       peopleCount: item.peopleCount,
       locationHint: item.locationHint,
+      street: item.street ?? null,
+      geo: input.geo ?? null,
       status: "open",
       aiSource: input.aiSource,
       routeCode: input.routeCode,
@@ -374,6 +543,7 @@ export interface CreatePendingPostInput {
   routeCode: RouteCode;
   routeReason: string;
   fallbackReason: string | null;
+  geo?: GeoPoint | null;
   isOffline: boolean;
   onDeferredError?: (err: unknown) => void;
 }
@@ -397,6 +567,7 @@ export async function createPendingPost(input: CreatePendingPostInput): Promise<
       cardCount: 0,
       claimedBy: null,
       claimedAt: null,
+      geo: input.geo ?? null,
       clientCreatedAt: now,
       createdAt: serverTimestamp(),
     }),
@@ -479,6 +650,8 @@ export function createFirestorePendingQueueStore(): PendingQueueStore {
           summary: item.summary,
           peopleCount: item.peopleCount,
           locationHint: item.locationHint,
+          street: item.street ?? null,
+          geo: post.geo ?? null,
           status: "open",
           aiSource: telemetry.aiSource,
           routeCode: telemetry.routeCode,

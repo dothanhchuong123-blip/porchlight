@@ -81,8 +81,32 @@ export function normalizePeopleCount(raw: unknown): number | null {
   return Math.min(rounded, MAX_PEOPLE_COUNT);
 }
 
-export function clampCardDraft(draft: StructuredCardDraft): StructuredCardDraft {
+export function verifyStreet(
+  raw: unknown,
+  knownStreets?: readonly string[],
+): string | null {
+  if (typeof raw !== "string" || !knownStreets || knownStreets.length === 0) {
+    return null;
+  }
+  const needle = raw.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!needle) return null;
+  for (const street of knownStreets) {
+    const clean = street.trim();
+    if (clean && clean.toLowerCase() === needle) {
+      return clean;
+    }
+  }
+  return null;
+}
+
+export function clampCardDraft(
+  draft: StructuredCardDraft,
+  knownStreets?: readonly string[],
+): StructuredCardDraft {
   const summary = clampSummary(draft.summary) || "Neighborhood update";
+  const street = knownStreets
+    ? verifyStreet(draft.street, knownStreets)
+    : normalizeLocationHint(draft.street);
   return {
     kind: isKind(draft.kind) ? draft.kind : "info",
     category: isCategory(draft.category) ? draft.category : "other",
@@ -90,6 +114,7 @@ export function clampCardDraft(draft: StructuredCardDraft): StructuredCardDraft 
     summary,
     peopleCount: normalizePeopleCount(draft.peopleCount),
     locationHint: normalizeLocationHint(draft.locationHint),
+    street,
   };
 }
 
@@ -98,7 +123,11 @@ export function clampCardDraft(draft: StructuredCardDraft): StructuredCardDraft 
  * Drops unknown enum values rather than rejecting minor drifts, while failing
  * cleanly if no usable card items exist so the caller can fall back to the cloud.
  */
-export function validateStructuredOutput(rawJsonText: string, rawText?: string): ValidationResult {
+export function validateStructuredOutput(
+  rawJsonText: string,
+  rawText?: string,
+  knownStreets?: readonly string[],
+): ValidationResult {
   const trimmed = rawJsonText.trim();
   if (!trimmed) {
     return { ok: false, reason: "Model returned an empty response" };
@@ -174,6 +203,7 @@ export function validateStructuredOutput(rawJsonText: string, rawText?: string):
       summary,
       peopleCount: normalizePeopleCount(rawItem.peopleCount),
       locationHint: normalizeLocationHint(rawItem.locationHint),
+      street: verifyStreet(rawItem.street, knownStreets),
       quote: verifyQuote(rawItem.quote, rawText),
     });
   }

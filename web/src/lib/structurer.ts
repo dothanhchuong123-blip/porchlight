@@ -20,6 +20,7 @@ const cardItemSchema = Schema.object({
     summary: Schema.string({ description: "Neutral one-line summary, max 80 characters" }),
     peopleCount: Schema.integer({ nullable: true, description: "Number of people affected if stated, else null" }),
     locationHint: Schema.string({ nullable: true, description: "Place mentioned in the note verbatim for this item, else null" }),
+    street: Schema.string({ nullable: true, description: "The official street name from the Known streets list that this item is on, else null" }),
     quote: Schema.string({ nullable: true, description: "Shortest exact phrase copied from the message that states this item, max 60 characters" }),
   },
 });
@@ -43,15 +44,17 @@ Rules:
 - urgency: "critical" only for immediate danger to life (trapped, cannot breathe, insulin or oxygen running out today, medical emergency). "high" for urgent needs within a day. Otherwise "normal".
 - summary: neutral, factual, max 80 characters. Do not add advice. Do not invent facts.
 - locationHint: copy only the place relevant to that item; null if none.
+- street: if Known streets are provided, pick the exact official street name from that list that matches the place (for example mapping "elm road" or "the road by the creek" to the official name, e.g. "Elm Rd" or "Bee Tree Road"); else null.
 - peopleCount: integer only if stated or clearly implied for that item; else null.
 - quote: copy the shortest exact words from the message that state this item (no rewording); null if none.
 
 Examples:
 Input: "Mrs. Lopez on Elm Rd needs her insulin kept cold, power out since Tuesday. I have a generator at 14 Oak St."
-Output: {"items":[{"kind":"need","category":"medical","urgency":"critical","summary":"Needs insulin kept cold after power outage","peopleCount":1,"locationHint":"Elm Rd","quote":"needs her insulin kept cold"},{"kind":"offer","category":"power","urgency":"normal","summary":"Generator available to share","peopleCount":null,"locationHint":"14 Oak St","quote":"I have a generator"}]}
+Output: {"items":[{"kind":"need","category":"medical","urgency":"critical","summary":"Needs insulin kept cold after power outage","peopleCount":1,"locationHint":"Elm Rd","street":null,"quote":"needs her insulin kept cold"},{"kind":"offer","category":"power","urgency":"normal","summary":"Generator available to share","peopleCount":null,"locationHint":"14 Oak St","street":null,"quote":"I have a generator"}]}
 
-Input: "Bridge on Pine Creek Rd is washed out, passable only on foot."
-Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Pine Creek Rd bridge washed out, foot traffic only","peopleCount":null,"locationHint":"Pine Creek Rd","quote":"Bridge on Pine Creek Rd is washed out"}]}`;
+Input: "Bridge on the road by the creek is washed out, passable only on foot."
+Known streets: Bee Tree Road, Park Street, Whitson Avenue
+Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Bridge on the road by the creek washed out, foot traffic only","peopleCount":null,"locationHint":"the road by the creek","street":"Bee Tree Road","quote":"Bridge on the road by the creek is washed out"}]}`;
 
 const sharedOnDeviceParams = {
   createOptions: {
@@ -155,11 +158,13 @@ export type StructureResult =
 export interface StructureNoteOptions {
   decision: RouteDecision;
   allowCloudFallback: boolean;
+  knownStreets?: readonly string[];
 }
 
 async function runCloudStructuring(
   prompt: string,
   rawText: string,
+  knownStreets: readonly string[] | undefined,
   routeCode: RouteCode,
   routeReason: string,
   fallbackReason: string | null,
@@ -167,7 +172,7 @@ async function runCloudStructuring(
 ): Promise<StructureResult> {
   try {
     const result = await onlyInCloudModel.generateContent(prompt);
-    const validated = validateStructuredOutput(result.response.text(), rawText);
+    const validated = validateStructuredOutput(result.response.text(), rawText, knownStreets);
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
 
     if (!validated.ok) {
@@ -234,11 +239,25 @@ export async function structureNote(
     };
   }
 
-  const prompt = `Message: """${rawText.slice(0, 2000)}"""`;
+  const cappedStreets = (options.knownStreets ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 80);
+  const streetBlock =
+    cappedStreets.length > 0 ? `\nKnown streets: ${cappedStreets.join(", ")}` : "";
+  const prompt = `Message: """${rawText.slice(0, 2000)}"""${streetBlock}`;
   const startedAtMs = performance.now();
 
   if (decision.route === "cloud") {
-    return runCloudStructuring(prompt, rawText, decision.code, decision.reason, null, startedAtMs);
+    return runCloudStructuring(
+      prompt,
+      rawText,
+      cappedStreets,
+      decision.code,
+      decision.reason,
+      null,
+      startedAtMs,
+    );
   }
 
   // On-device route: enforce local-only execution when offline/simulated offline so cloud isn't attempted.
@@ -248,7 +267,7 @@ export async function structureNote(
     const result = await deviceModel.generateContent(prompt);
     const aiSource: "on_device" | "cloud" =
       result.response.inferenceSource === "on_device" ? "on_device" : "cloud";
-    const validated = validateStructuredOutput(result.response.text(), rawText);
+    const validated = validateStructuredOutput(result.response.text(), rawText, cappedStreets);
 
     if (validated.ok) {
       const sdkFellBackToCloud = aiSource === "cloud";
@@ -271,6 +290,7 @@ export async function structureNote(
       return runCloudStructuring(
         prompt,
         rawText,
+        cappedStreets,
         "cloud_retry_invalid_output",
         "On-device output invalid — retried in cloud",
         reason,
@@ -295,6 +315,7 @@ export async function structureNote(
       return runCloudStructuring(
         prompt,
         rawText,
+        cappedStreets,
         "cloud_retry_invalid_output",
         "On-device error — retried in cloud",
         `On-device inference error: ${message}`,
@@ -317,7 +338,10 @@ export async function structureNote(
 }
 
 /** Dedicated cloud-only structuring used by the pending queue once connectivity returns. */
-export async function structureNoteInCloud(rawText: string): Promise<StructureResult> {
+export async function structureNoteInCloud(
+  rawText: string,
+  knownStreets?: readonly string[],
+): Promise<StructureResult> {
   return structureNote(rawText, {
     decision: {
       route: "cloud",
@@ -325,5 +349,6 @@ export async function structureNoteInCloud(rawText: string): Promise<StructureRe
       reason: "Queued offline — structured in cloud on reconnect",
     },
     allowCloudFallback: true,
+    knownStreets,
   });
 }

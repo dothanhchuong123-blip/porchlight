@@ -43,6 +43,7 @@ describe("validateStructuredOutput", () => {
       summary: "Needs insulin kept cold after power outage",
       peopleCount: 1,
       locationHint: "Elm Rd",
+      street: null,
       quote: null,
     });
     expect(result.items[1]).toEqual({
@@ -52,6 +53,7 @@ describe("validateStructuredOutput", () => {
       summary: "Generator available to share",
       peopleCount: null,
       locationHint: "14 Oak St",
+      street: null,
       quote: null,
     });
   });
@@ -159,5 +161,67 @@ describe("verifyQuote", () => {
   });
   it("drops quotes when no note is given", () => {
     expect(verifyQuote("needs her insulin", undefined)).toBeNull();
+  });
+});
+
+describe("street snapping in validateStructuredOutput", () => {
+  const known = ["Bee Tree Road", "Whitson Avenue", "Park Street"];
+
+  it("keeps a valid street name matching knownStreets case-insensitively", () => {
+    const json = JSON.stringify({
+      items: [
+        {
+          kind: "need",
+          category: "medical",
+          urgency: "critical",
+          summary: "Needs insulin kept cold",
+          peopleCount: 1,
+          locationHint: "the road by the creek",
+          street: "bee tree road",
+        },
+      ],
+    });
+    const res = validateStructuredOutput(json, undefined, known);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.items[0]?.street).toBe("Bee Tree Road");
+  });
+
+  it("drops an invented street name not present in knownStreets", () => {
+    const json = JSON.stringify({
+      items: [
+        {
+          kind: "info",
+          category: "transport",
+          urgency: "normal",
+          summary: "Tree down",
+          locationHint: "Creekside Trail",
+          street: "Imaginary Blvd",
+        },
+      ],
+    });
+    const res = validateStructuredOutput(json, undefined, known);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.items[0]?.street).toBeNull();
+  });
+
+  it("sets street to null when no knownStreets list is provided", () => {
+    const json = JSON.stringify({
+      items: [
+        {
+          kind: "need",
+          category: "water",
+          urgency: "high",
+          summary: "Need water",
+          locationHint: "Bee Tree Road",
+          street: "Bee Tree Road",
+        },
+      ],
+    });
+    const res = validateStructuredOutput(json);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.items[0]?.street).toBeNull();
   });
 });

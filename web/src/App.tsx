@@ -7,6 +7,10 @@ import { StatusBanners } from "./components/StatusBanners";
 import { BoardView, type SelectedItem } from "./features/board/BoardView";
 import { BriefBar } from "./features/board/BriefBar";
 import { CardDetail } from "./features/board/CardDetail";
+import { CreateBoard } from "./features/create/CreateBoard";
+import { NightMap, type PlacedCardItem } from "./features/map/NightMap";
+import { NoticeSheet } from "./features/map/NoticeSheet";
+import { buildStreetGraph, computeMatchRoute, type MatchRoute } from "./features/map/routing";
 import {
   ComposeFlow,
   type ComposeConfirmPayload,
@@ -17,14 +21,15 @@ import {
   createPendingPost,
   createPostWithCards,
   ensureBoardDoc,
+  loadBoardMap,
   setFirestoreNetworkEnabled,
   subscribeBoardMeta,
   subscribeCards,
   subscribePosts,
   updateCardStatus,
 } from "./lib/boardRepo";
-import { computeBrief } from "./lib/display";
-import { formatBoardName, sanitizeBoardId } from "./lib/format";
+import { computeBrief, computeMapHeaderStatus, findPossibleMatch } from "./lib/display";
+import { formatBoardName, formatRelativeTime, sanitizeBoardId } from "./lib/format";
 import {
   ensureSignedIn,
   getStoredDisplayName,
@@ -32,10 +37,13 @@ import {
   isStoredOnboarded,
   saveUserDisplayName,
 } from "./lib/identity";
+import type { DecodedMap } from "./lib/mapdata";
 import { processPendingPosts } from "./lib/pendingQueue";
+import { placeCard, type MapWithOptionalCenter, type Placement } from "./lib/placement";
 import { structureNoteInCloud } from "./lib/structurer";
 import type {
   BoardFilter,
+  BoardMeta,
   CardDoc,
   CardStatus,
   OptimisticStructuringItem,
@@ -66,6 +74,7 @@ type SelectedRef =
 
 export default function App() {
   const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const isCreateMode = useMemo(() => searchParams.get("create") === "1", [searchParams]);
   const boardId = useMemo(() => sanitizeBoardId(searchParams.get("board")), [searchParams]);
   const demoMode = useMemo(() => searchParams.get("demo") === "1", [searchParams]);
   const themeOverride = useMemo(() => {
@@ -82,10 +91,14 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [displayName, setDisplayName] = useState(() => getStoredDisplayName());
   const [isOnboarded, setIsOnboarded] = useState(() => isStoredOnboarded());
-  const [nameDialogOpen, setNameDialogOpen] = useState(() => !isStoredOnboarded());
+  const [nameDialogOpen, setNameDialogOpen] = useState(() => !isStoredOnboarded() && !isCreateMode);
   const [nameDialogSession, setNameDialogSession] = useState(0);
 
-  const [boardName, setBoardName] = useState(() => formatBoardName(boardId));
+  const [boardMeta, setBoardMeta] = useState<BoardMeta | null>(null);
+  const boardName = boardMeta?.name ?? formatBoardName(boardId);
+  const [boardMap, setBoardMap] = useState<DecodedMap | null>(null);
+  const [viewMode, setViewMode] = useState<"map" | "list">("list");
+  const [viewModeTouched, setViewModeTouched] = useState(false);
   const [cards, setCards] = useState<CardDoc[]>([]);
   const [posts, setPosts] = useState<PostDoc[]>([]);
   const [boardLoading, setBoardLoading] = useState(true);
@@ -95,16 +108,27 @@ export default function App() {
   const [navigatorOnline, setNavigatorOnline] = useState(() =>
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
-  const [simulatedOffline, setSimulatedOffline] = useState(false);
+  const [simulatedOffline, setSimulatedOffline] = useState(() => {
+    if (!demoMode) return false;
+    try {
+      return window.sessionStorage.getItem("porchlight.demoOffline") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [cardsFromCache, setCardsFromCache] = useState(true);
   const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
   const [initialCacheTimedOut, setInitialCacheTimedOut] = useState(false);
 
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [selectedRef, setSelectedRef] = useState<SelectedRef>(null);
+  const [desktopComposing, setDesktopComposing] = useState(false);
   const [mobileComposeOpen, setMobileComposeOpen] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [optimisticItems, setOptimisticItems] = useState<OptimisticStructuringItem[]>([]);
+  const [offlineSinceMs, setOfflineSinceMs] = useState<number | null>(null);
+  const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
+  const [clockTick, setClockTick] = useState(0);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -155,6 +179,26 @@ export default function App() {
     (cardsFromCache && (hasConnectedOnce || initialCacheTimedOut));
 
   useEffect(() => {
+    if (isOffline) {
+      setOfflineSinceMs((prev) => prev ?? Date.now());
+    } else {
+      setOfflineSinceMs(null);
+    }
+  }, [isOffline]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockTick((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!demoMode) return;
+    if (simulatedOffline) {
+      void setFirestoreNetworkEnabled(false);
+    }
+  }, [demoMode, simulatedOffline]);
+
+  useEffect(() => {
     return ensureSignedIn(
       (signedInUser) => setUser(signedInUser),
       () => setErrorMessage("Couldn't sign in right now. Check your connection, then try again."),
@@ -162,15 +206,24 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isCreateMode) return;
     void ensureBoardDoc(boardId, isOffline);
-  }, [user, boardId, isOffline]);
+  }, [user, boardId, isOffline, isCreateMode]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || isCreateMode) return;
 
     const unsubMeta = subscribeBoardMeta(boardId, (meta) => {
-      setBoardName(meta.name);
+      setBoardMeta(meta);
+    });
+
+    let mapCancelled = false;
+    void loadBoardMap(boardId, isOffline).then((loaded) => {
+      if (mapCancelled) return;
+      setBoardMap(loaded);
+      if (loaded && !viewModeTouched) {
+        setViewMode("map");
+      }
     });
 
     const unsubCards = subscribeCards(
@@ -180,6 +233,7 @@ export default function App() {
         setCardsFromCache(fromCache);
         if (!fromCache) {
           setHasConnectedOnce(true);
+          setLastSyncedAtMs(Date.now());
         }
         setBoardLoading(false);
         setBoardError(null);
@@ -201,11 +255,12 @@ export default function App() {
     );
 
     return () => {
+      mapCancelled = true;
       unsubMeta();
       unsubCards();
       unsubPosts();
     };
-  }, [user, boardId, subscriptionEpoch]);
+  }, [user, boardId, subscriptionEpoch, isCreateMode]);
 
   const pendingPosts = useMemo(
     () => posts.filter((post) => post.aiSource === "pending"),
@@ -231,7 +286,7 @@ export default function App() {
       currentUid: user.uid,
       clientId: tabClientId,
       store: pendingStore,
-      structureInCloud: structureNoteInCloud,
+      structureInCloud: (rawText) => structureNoteInCloud(rawText, boardMeta?.streetNames),
       inFlightPostIds: inFlightPostIdsRef.current,
     }).then((summary) => {
       if (cancelled) return;
@@ -249,7 +304,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [user, isOffline, boardId, boardName, pendingPosts, pendingStore, tabClientId]);
+  }, [user, isOffline, boardId, boardName, boardMeta?.streetNames, pendingPosts, pendingStore, tabClientId]);
 
   const selectedItem = useMemo<SelectedItem | null>(() => {
     if (!selectedRef) return null;
@@ -272,7 +327,7 @@ export default function App() {
   });
 
   const mobileDetailDialogRef = useModalDialog({
-    isOpen: !isDesktop && selectedItem !== null,
+    isOpen: !isDesktop && selectedItem !== null && !(boardMap && viewMode === "map"),
     onClose: () => setSelectedRef(null),
     lightDismiss: true,
   });
@@ -289,6 +344,11 @@ export default function App() {
   async function handleToggleSimulatedOffline() {
     const nextSimulated = !simulatedOffline;
     setSimulatedOffline(nextSimulated);
+    try {
+      window.sessionStorage.setItem("porchlight.demoOffline", nextSimulated ? "1" : "0");
+    } catch {
+      // Ignore private-mode storage failures.
+    }
     setErrorMessage(null);
     try {
       if (nextSimulated) {
@@ -336,6 +396,7 @@ export default function App() {
         fallbackReason: payload.fallbackReason,
         latencyMs: payload.latencyMs,
         modelVersion: payload.modelVersion,
+        geo: payload.geo,
         isOffline,
         onDeferredError: () => {
           setErrorMessage("Couldn't send your note when signal came back. Try again.");
@@ -362,6 +423,7 @@ export default function App() {
         routeCode: payload.routeCode,
         routeReason: payload.routeReason,
         fallbackReason: payload.fallbackReason,
+        geo: payload.geo,
         isOffline,
         onDeferredError: () => {
           setErrorMessage("Couldn't send a saved note when signal came back.");
@@ -393,8 +455,99 @@ export default function App() {
 
   const brief = useMemo(() => computeBrief(cards), [cards]);
 
+  const effectiveMap = useMemo<MapWithOptionalCenter | null>(
+    () => (boardMap ? { ...boardMap, center: boardMeta?.center ?? null } : null),
+    [boardMap, boardMeta?.center],
+  );
+
+  const placedCards = useMemo<PlacedCardItem[]>(
+    () =>
+      effectiveMap
+        ? cards.map((card) => ({ card, placement: placeCard(card, effectiveMap) }))
+        : [],
+    [cards, effectiveMap],
+  );
+
+  const placementByCardId = useMemo(
+    () => new Map<string, Placement>(placedCards.map((entry) => [entry.card.id, entry.placement])),
+    [placedCards],
+  );
+
+  const unplacedCount = useMemo(
+    () => placedCards.filter((entry) => entry.placement.kind === "unplaced").length,
+    [placedCards],
+  );
+
+  const streetGraph = useMemo(
+    () => (effectiveMap ? buildStreetGraph(effectiveMap) : null),
+    [effectiveMap],
+  );
+
+  const activeRoute = useMemo<MatchRoute | null>(() => {
+    if (!effectiveMap || !streetGraph || selectedItem?.type !== "card") return null;
+    const card = selectedItem.card;
+    const match = findPossibleMatch(card, cards);
+    if (!match) return null;
+    const fromPlacement = placementByCardId.get(card.id);
+    const toPlacement = placementByCardId.get(match.id);
+    if (!fromPlacement || !toPlacement) return null;
+    return computeMatchRoute(fromPlacement, toPlacement, effectiveMap, streetGraph);
+  }, [effectiveMap, streetGraph, selectedItem, cards, placementByCardId]);
+
+  const lastSyncedLabel = useMemo(() => {
+    void clockTick;
+    if (lastSyncedAtMs === null) return null;
+    return formatRelativeTime(lastSyncedAtMs);
+  }, [lastSyncedAtMs, clockTick]);
+
+  const mapHeaderStatus = useMemo(
+    () => computeMapHeaderStatus({ cards, unplacedCount, lastSyncedLabel }),
+    [cards, unplacedCount, lastSyncedLabel],
+  );
+
+  const eyebrowText = useMemo(() => {
+    if (isOffline && offlineSinceMs !== null) {
+      const timeStr = new Intl.DateTimeFormat(undefined, {
+        hour: "numeric",
+        minute: "2-digit",
+      })
+        .format(new Date(offlineSinceMs))
+        .toLowerCase();
+      return `No signal${simulatedOffline ? " (simulated)" : ""} since ${timeStr}`;
+    }
+    return "Connected";
+  }, [isOffline, simulatedOffline, offlineSinceMs]);
+
+  const selectedSheetContext = useMemo(() => {
+    if (!effectiveMap || selectedItem?.type !== "card") return null;
+    const card = selectedItem.card;
+    const placement = placementByCardId.get(card.id) ?? { kind: "unplaced" as const };
+    let stackedCards: CardDoc[] = [card];
+    let streetName: string | null = null;
+
+    if (placement.kind === "house") {
+      stackedCards = placedCards
+        .filter((p) => p.placement.kind === "house" && p.placement.buildingId === placement.buildingId)
+        .map((p) => p.card);
+      const b = effectiveMap.buildingById.get(placement.buildingId);
+      if (b?.streetId) {
+        streetName = effectiveMap.streetById.get(b.streetId)?.name ?? null;
+      }
+    } else if (placement.kind === "street") {
+      streetName = effectiveMap.streetById.get(placement.streetId)?.name ?? null;
+    }
+
+    return {
+      card,
+      placement,
+      stackedCards: stackedCards.length > 0 ? stackedCards : [card],
+      streetName,
+    };
+  }, [effectiveMap, selectedItem, placementByCardId, placedCards]);
+
   const composeProps = {
     boardName,
+    knownStreets: boardMeta?.streetNames,
     displayName,
     onEditName: openNameDialog,
     draftText,
@@ -406,8 +559,14 @@ export default function App() {
     onStartOptimistic: handleStartOptimistic,
     onUpdateOptimistic: handleUpdateOptimistic,
     onClearOptimistic: handleClearOptimistic,
-    onConfirmCards: handleConfirmCards,
-    onQueueOfflinePost: handleQueueOfflinePost,
+    onConfirmCards: async (payload: ComposeConfirmPayload) => {
+      await handleConfirmCards(payload);
+      setDesktopComposing(false);
+    },
+    onQueueOfflinePost: async (payload: ComposeQueuePayload) => {
+      await handleQueueOfflinePost(payload);
+      setDesktopComposing(false);
+    },
   };
 
   const handleStartCompose = useCallback(() => {
@@ -416,58 +575,198 @@ export default function App() {
       return;
     }
     setSelectedRef(null);
+    setDesktopComposing(true);
     const textarea = document.querySelector<HTMLTextAreaElement>(".desktop-side-panel textarea");
     textarea?.focus();
   }, [isDesktop]);
 
+  const selectCard = useCallback((card: CardDoc) => {
+    setDesktopComposing(false);
+    setSelectedRef({ type: "card", id: card.id });
+  }, []);
+
+  const selectPending = useCallback((post: PostDoc) => {
+    setDesktopComposing(false);
+    setSelectedRef({ type: "pending", id: post.id });
+  }, []);
+
+  const isMapMobileShell = Boolean(effectiveMap) && !isDesktop;
+  const isMapDesktopShell = Boolean(effectiveMap) && isDesktop;
+  const showingList = isMapMobileShell && viewMode === "list";
+
+  const switchView = useCallback((next: "map" | "list") => {
+    if (next === "list") setSelectedRef(null);
+    setViewMode(next);
+    setViewModeTouched(true);
+  }, []);
+
+  // From the list, a notice with a place opens on the map, so the two views read as one board.
+  const selectFromList = useCallback(
+    (card: CardDoc) => {
+      const placement = placementByCardId.get(card.id);
+      if (placement && placement.kind !== "unplaced") {
+        setViewMode("map");
+        setViewModeTouched(true);
+      }
+      selectCard(card);
+    },
+    [placementByCardId, selectCard],
+  );
+
+  const nightHeaderEl = (
+    <header className="night-header" data-view={showingList ? "list" : "map"}>
+      <div className="night-header__top">
+        <span className="night-header__eyebrow" aria-live="polite">
+          {eyebrowText}
+        </span>
+        <span className="night-header__actions">
+          {demoMode && isMapMobileShell && (
+            <button
+              type="button"
+              className="night-header__link"
+              aria-pressed={simulatedOffline}
+              onClick={() => void handleToggleSimulatedOffline()}
+            >
+              No signal: {simulatedOffline ? "on" : "off"}
+            </button>
+          )}
+          <a href="?create=1" className="night-header__link">
+            New board
+          </a>
+        </span>
+      </div>
+      <h1 className="night-header__title">{boardName}</h1>
+      <p className="night-header__status">
+        {mapHeaderStatus.lead && <b>{mapHeaderStatus.lead} </b>}
+        {mapHeaderStatus.rest}
+      </p>
+      <div className="night-header__key-wrap" aria-hidden="true">
+        <p className="night-header__caption">Grouped by street</p>
+        <div className="night-header__key">
+          <span>
+            <i className="k-need" />
+            asking
+          </span>
+          <span>
+            <i className="k-offer" />
+            offering
+          </span>
+          <span>
+            <i className="k-upd" />
+            update
+          </span>
+        </div>
+      </div>
+    </header>
+  );
+
+  const viewToggleBar = isMapMobileShell && (
+    <div className="map-view-bar">
+      <div
+        className="view-switch"
+        role="group"
+        aria-label="Show notices as"
+        data-active={viewMode}
+      >
+        <span className="view-switch__thumb" aria-hidden="true" />
+        <button
+          type="button"
+          className="view-switch__btn"
+          aria-pressed={viewMode === "map"}
+          onClick={() => switchView("map")}
+        >
+          Map
+        </button>
+        <button
+          type="button"
+          className="view-switch__btn"
+          aria-pressed={viewMode === "list"}
+          onClick={() => switchView("list")}
+        >
+          List <span className="view-switch__count">{cards.length}</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  if (isCreateMode) {
+    return (
+      <CreateBoard
+        isOnline={navigatorOnline && !simulatedOffline}
+        authorUid={user?.uid ?? null}
+      />
+    );
+  }
+
   return (
-    <div className="app-shell">
-      <a href="#main-board" className="skip-link visually-hidden">
-        Skip to board
-      </a>
+    <>
+      {isMapDesktopShell && effectiveMap ? (
+        <div className="app-shell--map-desktop">
+          <div className="map-desktop-left">
+            {nightHeaderEl}
+            {errorMessage && (
+              <div className="error-banner-wrap">
+                <div className="error-banner" role="alert">
+                  <span>{errorMessage}</span>
+                  <button type="button" className="btn-text" onClick={() => setErrorMessage(null)}>
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="night-map-stage">
+              <NightMap
+                boardName={boardName}
+                map={effectiveMap}
+                placedCards={placedCards}
+                selectedCardId={selectedItem?.type === "card" ? selectedItem.card.id : null}
+                activeRoute={activeRoute}
+                onSelectCard={selectCard}
+                onClearSelection={() => setSelectedRef(null)}
+                onSkipToList={() => {
+                  const listEl = document.getElementById("board-list-view");
+                  listEl?.focus();
+                }}
+                onFirstRenderMs={(ms) => {
+                  console.info(
+                    `[NightMap] first render: ${ms.toFixed(1)} ms (${effectiveMap.buildings.length} buildings, ${effectiveMap.streets.length} streets)`,
+                  );
+                }}
+              />
+            </div>
+          </div>
 
-      <AppHeader
-        boardName={boardName}
-        postCount={cards.length}
-        isOffline={isOffline}
-        simulatedOffline={simulatedOffline}
-      />
+          <aside id="board-list-view" tabIndex={-1} className="map-desktop-right" aria-label="Notices and compose">
+            <div className="map-desktop-right__top">
+              {desktopComposing ? (
+                <button
+                  type="button"
+                  className="btn-text"
+                  onClick={() => setDesktopComposing(false)}
+                >
+                  Back to notices
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => {
+                    setSelectedRef(null);
+                    setDesktopComposing(true);
+                  }}
+                >
+                  Post a need or offer
+                </button>
+              )}
+              <span className="night-header__eyebrow">
+                {cards.length} {cards.length === 1 ? "notice" : "notices"}
+              </span>
+            </div>
 
-      <StatusBanners
-        isOffline={isOffline}
-        simulatedOffline={simulatedOffline}
-        errorMessage={errorMessage}
-        onDismissError={() => setErrorMessage(null)}
-      />
-
-      <main id="main-board" tabIndex={-1} className="app-main">
-        {brief && <BriefBar lead={brief.lead} text={brief.text} />}
-
-        <div className="workspace-grid">
-          <BoardView
-            boardName={boardName}
-            cards={cards}
-            pendingPosts={pendingPosts}
-            optimisticItems={optimisticItems}
-            filter={filter}
-            onFilterChange={setFilter}
-            selected={selectedItem}
-            onSelectCard={(card) => setSelectedRef({ type: "card", id: card.id })}
-            onSelectPending={(post) => setSelectedRef({ type: "pending", id: post.id })}
-            currentUid={user?.uid ?? null}
-            onStartCompose={handleStartCompose}
-            loading={boardLoading}
-            errorMessage={boardError}
-            onRetry={() => {
-              setBoardLoading(true);
-              setBoardError(null);
-              setSubscriptionEpoch((n) => n + 1);
-            }}
-          />
-
-          {isDesktop && (
-            <aside className="desktop-side-panel" aria-label="Post or notice details">
-              {selectedItem ? (
+            <div className="map-desktop-right__body">
+              {desktopComposing ? (
+                <ComposeFlow {...composeProps} />
+              ) : selectedItem ? (
                 <CardDetail
                   selected={selectedItem}
                   currentUid={user?.uid ?? null}
@@ -475,39 +774,237 @@ export default function App() {
                   onClose={() => setSelectedRef(null)}
                 />
               ) : (
-                <ComposeFlow {...composeProps} />
+                <BoardView
+                  boardName={boardName}
+                  cards={cards}
+                  pendingPosts={pendingPosts}
+                  optimisticItems={optimisticItems}
+                  filter={filter}
+                  onFilterChange={setFilter}
+                  selected={selectedItem}
+                  onSelectCard={selectCard}
+                  onSelectPending={selectPending}
+                  currentUid={user?.uid ?? null}
+                  onStartCompose={handleStartCompose}
+                  loading={boardLoading}
+                  errorMessage={boardError}
+                  onRetry={() => {
+                    setBoardLoading(true);
+                    setBoardError(null);
+                    setSubscriptionEpoch((n) => n + 1);
+                  }}
+                />
               )}
-            </aside>
-          )}
+            </div>
+
+            <footer className="map-desktop-right__footer">
+              <OfflineAiStatus ai={ai} size="footer" />
+              {demoMode && (
+                <button
+                  type="button"
+                  className="demo-footer-btn"
+                  aria-pressed={simulatedOffline}
+                  onClick={() => void handleToggleSimulatedOffline()}
+                >
+                  Demo: simulate no signal ({simulatedOffline ? "on" : "off"})
+                </button>
+              )}
+            </footer>
+          </aside>
         </div>
-      </main>
+      ) : isMapMobileShell && effectiveMap ? (
+        <div className="app-shell--map-mobile" data-view={viewMode}>
+          {nightHeaderEl}
+          {viewToggleBar}
 
-      <footer className="app-footer">
-        <OfflineAiStatus ai={ai} size="footer" />
-        {demoMode && (
-          <button
-            type="button"
-            className="demo-footer-btn"
-            aria-pressed={simulatedOffline}
-            onClick={() => void handleToggleSimulatedOffline()}
-          >
-            Demo: simulate no signal ({simulatedOffline ? "on" : "off"})
-          </button>
-        )}
-      </footer>
+          {errorMessage && (
+            <div className="error-banner-wrap">
+              <div className="error-banner" role="alert">
+                <span>{errorMessage}</span>
+                <button type="button" className="btn-text" onClick={() => setErrorMessage(null)}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
 
-      {!isDesktop && (
-        <>
-          <div className="mobile-compose-dock">
+          <main id="main-board" tabIndex={-1} className="night-map-stage">
+            {/* The map stays mounted under the list so its pan and zoom survive a switch. */}
+            <div className="map-layer" inert={showingList} aria-hidden={showingList || undefined}>
+              <NightMap
+                boardName={boardName}
+                map={effectiveMap}
+                placedCards={placedCards}
+                selectedCardId={
+                  !showingList && selectedItem?.type === "card" ? selectedItem.card.id : null
+                }
+                activeRoute={showingList ? null : activeRoute}
+                bottomSheetOpen={!showingList && Boolean(selectedSheetContext)}
+                onSelectCard={selectCard}
+                onClearSelection={() => setSelectedRef(null)}
+                onSkipToList={() => switchView("list")}
+                onFirstRenderMs={(ms) => {
+                  console.info(
+                    `[NightMap] first render: ${ms.toFixed(1)} ms (${effectiveMap.buildings.length} buildings, ${effectiveMap.streets.length} streets)`,
+                  );
+                }}
+              >
+                {!showingList && selectedSheetContext && (
+                  <NoticeSheet
+                    key={selectedSheetContext.card.id}
+                    card={selectedSheetContext.card}
+                    stackedCards={selectedSheetContext.stackedCards}
+                    allCards={cards}
+                    placement={selectedSheetContext.placement}
+                    streetName={selectedSheetContext.streetName}
+                    matchDistanceM={activeRoute?.distanceM ?? null}
+                    currentUid={user?.uid ?? null}
+                    onSelectCard={selectCard}
+                    onUpdateStatus={handleUpdateStatus}
+                    onClose={() => setSelectedRef(null)}
+                  />
+                )}
+              </NightMap>
+            </div>
+
+            <section
+              id="board-list-view"
+              className="list-layer"
+              aria-label="List of notices"
+              inert={!showingList}
+              aria-hidden={!showingList || undefined}
+            >
+              <div className="list-layer__inner">
+                {brief && <BriefBar lead={brief.lead} text={brief.text} />}
+                <BoardView
+                  boardName={boardName}
+                  cards={cards}
+                  pendingPosts={pendingPosts}
+                  optimisticItems={optimisticItems}
+                  filter={filter}
+                  onFilterChange={setFilter}
+                  selected={selectedItem}
+                  onSelectCard={selectFromList}
+                  onSelectPending={selectPending}
+                  currentUid={user?.uid ?? null}
+                  onStartCompose={handleStartCompose}
+                  loading={boardLoading}
+                  errorMessage={boardError}
+                  onRetry={() => {
+                    setBoardLoading(true);
+                    setBoardError(null);
+                    setSubscriptionEpoch((n) => n + 1);
+                  }}
+                />
+                <div className="list-layer__footer">
+                  <OfflineAiStatus ai={ai} size="footer" />
+                </div>
+              </div>
+            </section>
+          </main>
+
+          <div className="mobile-compose-dock mobile-compose-dock--map">
             <button
               type="button"
-              className="btn-primary mobile-compose-dock__btn"
+              className="btn-night-post"
               onClick={() => setMobileComposeOpen(true)}
             >
               Post a need or offer
             </button>
           </div>
+        </div>
+      ) : (
+        <div className="app-shell">
+          <a href="#main-board" className="skip-link visually-hidden">
+            Skip to board
+          </a>
 
+          <AppHeader
+            boardName={boardName}
+            postCount={cards.length}
+            isOffline={isOffline}
+            simulatedOffline={simulatedOffline}
+          />
+
+          <StatusBanners
+            isOffline={isOffline}
+            simulatedOffline={simulatedOffline}
+            errorMessage={errorMessage}
+            onDismissError={() => setErrorMessage(null)}
+          />
+
+          <main id="main-board" tabIndex={-1} className="app-main">
+            {brief && <BriefBar lead={brief.lead} text={brief.text} />}
+
+            <div className="workspace-grid">
+              <BoardView
+                boardName={boardName}
+                cards={cards}
+                pendingPosts={pendingPosts}
+                optimisticItems={optimisticItems}
+                filter={filter}
+                onFilterChange={setFilter}
+                selected={selectedItem}
+                onSelectCard={selectCard}
+                onSelectPending={selectPending}
+                currentUid={user?.uid ?? null}
+                onStartCompose={handleStartCompose}
+                loading={boardLoading}
+                errorMessage={boardError}
+                onRetry={() => {
+                  setBoardLoading(true);
+                  setBoardError(null);
+                  setSubscriptionEpoch((n) => n + 1);
+                }}
+              />
+
+              {isDesktop && (
+                <aside className="desktop-side-panel" aria-label="Post or notice details">
+                  {selectedItem ? (
+                    <CardDetail
+                      selected={selectedItem}
+                      currentUid={user?.uid ?? null}
+                      onUpdateStatus={handleUpdateStatus}
+                      onClose={() => setSelectedRef(null)}
+                    />
+                  ) : (
+                    <ComposeFlow {...composeProps} />
+                  )}
+                </aside>
+              )}
+            </div>
+          </main>
+
+          <footer className="app-footer">
+            <OfflineAiStatus ai={ai} size="footer" />
+            {demoMode && (
+              <button
+                type="button"
+                className="demo-footer-btn"
+                aria-pressed={simulatedOffline}
+                onClick={() => void handleToggleSimulatedOffline()}
+              >
+                Demo: simulate no signal ({simulatedOffline ? "on" : "off"})
+              </button>
+            )}
+          </footer>
+
+          {!isDesktop && (
+            <div className="mobile-compose-dock">
+              <button
+                type="button"
+                className="btn-primary mobile-compose-dock__btn"
+                onClick={() => setMobileComposeOpen(true)}
+              >
+                Post a need or offer
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isDesktop && (
+        <>
           <dialog
             ref={mobileComposeDialogRef}
             className="sheet-dialog sheet-dialog--mobile-full"
@@ -570,6 +1067,6 @@ export default function App() {
           if (isOnboarded) setNameDialogOpen(false);
         }}
       />
-    </div>
+    </>
   );
 }

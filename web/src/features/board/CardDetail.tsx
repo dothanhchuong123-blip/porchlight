@@ -157,6 +157,15 @@ export function CardDetail({
           </dd>
           <dt>Sync</dt>
           <dd>{card.hasPendingWrites ? "Not sent yet, no signal" : "Sent to the board"}</dd>
+          {card.street && (
+            <>
+              <dt>Street</dt>
+              <dd>
+                Street matched: {card.street}
+                {card.locationHint ? ` (from '${card.locationHint}')` : ""}
+              </dd>
+            </>
+          )}
           {card.modelVersion && (
             <>
               <dt>Model</dt>

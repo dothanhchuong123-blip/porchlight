@@ -9,6 +9,7 @@ import {
   KINDS,
   URGENCIES,
   type Category,
+  type GeoPoint,
   type Kind,
   type OnDeviceStatus,
   type OptimisticStructuringItem,
@@ -18,6 +19,79 @@ import {
 } from "../../lib/types";
 import { clampCardDraft, MAX_LOCATION_LENGTH, MAX_SUMMARY_LENGTH } from "../../lib/validator";
 import { MARK_LEAD_MS, MARK_STEP_MS, NoteMarkup } from "./NoteMarkup";
+
+const USE_GPS_STORAGE_KEY = "porchlight.useGps";
+const GPS_READ_TIMEOUT_MS = 8000;
+
+function readStoredUseGps(): boolean {
+  try {
+    return window.localStorage.getItem(USE_GPS_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredUseGps(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(USE_GPS_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    // Ignore storage quota / private mode failures.
+  }
+}
+
+interface GpsReadResult {
+  geo: GeoPoint | null;
+  denied: boolean;
+}
+
+function readGpsPosition(): Promise<GpsReadResult> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    return Promise.resolve({ geo: null, denied: false });
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const guardTimer = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve({ geo: null, denied: false });
+      }
+    }, GPS_READ_TIMEOUT_MS + 200);
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(guardTimer);
+        const { latitude, longitude, accuracy } = pos.coords;
+        if (
+          Number.isFinite(latitude) &&
+          Number.isFinite(longitude) &&
+          Number.isFinite(accuracy) &&
+          accuracy >= 0 &&
+          accuracy <= 5000
+        ) {
+          resolve({
+            geo: { lat: latitude, lng: longitude, accuracyM: Math.round(accuracy) },
+            denied: false,
+          });
+        } else {
+          resolve({ geo: null, denied: false });
+        }
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(guardTimer);
+        resolve({ geo: null, denied: err.code === 1 });
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: GPS_READ_TIMEOUT_MS,
+        maximumAge: 60_000,
+      },
+    );
+  });
+}
 
 function formatSeconds(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
@@ -71,6 +145,7 @@ interface ReviewSession {
   latencyMs: number;
   modelVersion: string;
   warnings: string[];
+  geo: GeoPoint | null;
 }
 
 export interface ComposeConfirmPayload {
@@ -82,6 +157,7 @@ export interface ComposeConfirmPayload {
   fallbackReason: string | null;
   latencyMs: number;
   modelVersion: string;
+  geo: GeoPoint | null;
 }
 
 export interface ComposeQueuePayload {
@@ -89,10 +165,12 @@ export interface ComposeQueuePayload {
   routeCode: RouteCode;
   routeReason: string;
   fallbackReason: string | null;
+  geo: GeoPoint | null;
 }
 
 export interface ComposeFlowProps {
   boardName: string;
+  knownStreets?: readonly string[];
   displayName: string;
   onEditName: () => void;
   draftText: string;
@@ -111,6 +189,7 @@ export interface ComposeFlowProps {
 
 export function ComposeFlow({
   boardName,
+  knownStreets,
   displayName,
   onEditName,
   draftText,
@@ -130,6 +209,7 @@ export function ComposeFlow({
   const textareaId = useId();
   const hintId = useId();
   const errorId = useId();
+  const gpsCheckboxId = useId();
 
   const [step, setStep] = useState<"write" | "structuring" | "review">("write");
   const [structuringLabel, setStructuringLabel] = useState("Sorting in the cloud…");
@@ -140,6 +220,8 @@ export function ComposeFlow({
   const [editingIndices, setEditingIndices] = useState<number[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [useGps, setUseGps] = useState<boolean>(() => readStoredUseGps());
+  const [gpsDeniedNote, setGpsDeniedNote] = useState<string | null>(null);
 
   const effectiveStatus: OnDeviceStatus = onDeviceStatus ?? "unavailable";
   const effectiveOnline = isOnline && !simulatedOffline;
@@ -160,6 +242,7 @@ export function ComposeFlow({
 
   async function beginStructuring() {
     setFormError(null);
+    setGpsDeniedNote(null);
     if (!trimmed) {
       setFormError("Write a few words first.");
       return;
@@ -176,14 +259,23 @@ export function ComposeFlow({
       simulatedOffline,
     });
 
+    const gpsPromise: Promise<GpsReadResult> = useGps
+      ? readGpsPosition()
+      : Promise.resolve({ geo: null, denied: false });
+
     if (decision.route === "queue") {
       setSubmitting(true);
       try {
+        const gpsResult = await gpsPromise;
+        if (gpsResult.denied) {
+          setGpsDeniedNote("Location wasn't shared. We'll place it by the street name.");
+        }
         await onQueueOfflinePost({
           rawText: trimmed,
           routeCode: decision.code,
           routeReason: decision.reason,
           fallbackReason: null,
+          geo: gpsResult.geo,
         });
         onDraftTextChange("");
         setStep("write");
@@ -219,10 +311,18 @@ export function ComposeFlow({
       createdAtMs: Date.now(),
     });
 
-    const result = await structureNote(trimmed, {
-      decision,
-      allowCloudFallback: effectiveOnline,
-    });
+    const [result, gpsResult] = await Promise.all([
+      structureNote(trimmed, {
+        decision,
+        allowCloudFallback: effectiveOnline,
+        knownStreets,
+      }),
+      gpsPromise,
+    ]);
+
+    if (gpsResult.denied) {
+      setGpsDeniedNote("Location wasn't shared. We'll place it by the street name.");
+    }
 
     if (result.status === "queued") {
       onClearOptimistic(tempId);
@@ -233,6 +333,7 @@ export function ComposeFlow({
           routeCode: result.routeCode,
           routeReason: result.routeReason,
           fallbackReason: result.fallbackReason,
+          geo: gpsResult.geo,
         });
         onDraftTextChange("");
         setStep("write");
@@ -259,6 +360,7 @@ export function ComposeFlow({
       latencyMs: result.latencyMs,
       modelVersion: result.modelVersion,
       warnings: result.warnings,
+      geo: gpsResult.geo,
     });
     setEditingIndices([]);
     setActiveItem(null);
@@ -321,7 +423,7 @@ export function ComposeFlow({
     setFormError(null);
     setSubmitting(true);
     try {
-      const sanitizedItems = review.items.map((item) => clampCardDraft(item));
+      const sanitizedItems = review.items.map((item) => clampCardDraft(item, knownStreets));
       await onConfirmCards({
         rawText: review.rawText,
         items: sanitizedItems,
@@ -331,6 +433,7 @@ export function ComposeFlow({
         fallbackReason: review.fallbackReason,
         latencyMs: review.latencyMs,
         modelVersion: review.modelVersion,
+        geo: review.geo,
       });
       if (activeTempId) {
         onClearOptimistic(activeTempId);
@@ -400,6 +503,28 @@ export function ComposeFlow({
             />
           </div>
 
+          <label htmlFor={gpsCheckboxId} className="compose-gps-label">
+            <input
+              id={gpsCheckboxId}
+              type="checkbox"
+              className="compose-gps-checkbox"
+              checked={useGps}
+              onChange={(event) => {
+                const next = event.target.checked;
+                setUseGps(next);
+                writeStoredUseGps(next);
+                if (!next) setGpsDeniedNote(null);
+              }}
+            />
+            <span>This is at my location (uses GPS, works without signal)</span>
+          </label>
+
+          {gpsDeniedNote && (
+            <p className="compose-gps-note" role="status">
+              {gpsDeniedNote}
+            </p>
+          )}
+
           <div className="compose-route-row">
             <span>{routePreviewText}</span>
             {charCount > 1000 && (
@@ -450,6 +575,12 @@ export function ComposeFlow({
             headingId={headingId}
             tallyDelayMs={Math.max(0, listDelayMs - 200)}
           />
+
+          {gpsDeniedNote && (
+            <p className="compose-gps-note" role="status">
+              {gpsDeniedNote}
+            </p>
+          )}
 
           <ul className="review-list">
             {review.items.map((item, idx) => {

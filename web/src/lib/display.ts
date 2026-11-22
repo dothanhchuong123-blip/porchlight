@@ -321,3 +321,52 @@ const ROUTE_CODE_MESSAGES: Record<RouteCode, string> = {
 export function humanizeRouteCode(routeCode: RouteCode): string {
   return ROUTE_CODE_MESSAGES[routeCode] ?? "Sorted in the cloud";
 }
+
+export interface MapHeaderStatus {
+  lead: string;
+  rest: string;
+}
+
+/**
+ * Plain-English header status sentence for the night map (Section 7.4).
+ * Uses only locally observed counts and sync timestamps; never invents phone/relay names.
+ */
+export function computeMapHeaderStatus(params: {
+  cards: readonly CardDoc[];
+  unplacedCount: number;
+  lastSyncedLabel?: string | null;
+}): MapHeaderStatus {
+  const { cards, unplacedCount, lastSyncedLabel } = params;
+  if (cards.length === 0) {
+    return {
+      lead: "",
+      rest: "No posts yet. Post a need or an offer to light up your house.",
+    };
+  }
+
+  const openCards = cards.filter((c) => c.status !== "resolved");
+  const openNeeds = openCards.filter((c) => c.kind === "need");
+  const criticalCount = openNeeds.filter((c) => c.urgency === "critical").length;
+  const openOffers = openCards.filter((c) => c.kind === "offer").length;
+
+  const lead =
+    openNeeds.length > 0
+      ? `${openNeeds.length} ${openNeeds.length === 1 ? "house" : "houses"} asking for help${criticalCount > 0 ? `, ${criticalCount} critical` : ""}.`
+      : "No one is asking for help right now.";
+
+  const restParts: string[] = [];
+  if (openOffers > 0) {
+    restParts.push(`${openOffers} offering.`);
+  }
+  if (lastSyncedLabel) {
+    restParts.push(`Last synced ${lastSyncedLabel}.`);
+  }
+  if (unplacedCount > 0) {
+    restParts.push(`${unplacedCount} ${unplacedCount === 1 ? "post" : "posts"} without a street.`);
+  }
+
+  return {
+    lead,
+    rest: restParts.join(" "),
+  };
+}

@@ -23,6 +23,39 @@ service cloud.firestore {
         || (data.peopleCount is int && data.peopleCount >= 1 && data.peopleCount <= 10000);
     }
 
+    function validLatLng(pt) {
+      return pt is map
+        && pt.lat is number
+        && pt.lat >= -90
+        && pt.lat <= 90
+        && pt.lng is number
+        && pt.lng >= -180
+        && pt.lng <= 180;
+    }
+
+    function optionalGeo(data) {
+      return !('geo' in data)
+        || data.geo == null
+        || (validLatLng(data.geo)
+          && data.geo.accuracyM is number
+          && data.geo.accuracyM >= 0
+          && data.geo.accuracyM <= 5000);
+    }
+
+    function validBoardFields(data) {
+      return data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && optionalString(data, 'area', 120)
+        && (!('center' in data) || data.center == null || validLatLng(data.center))
+        && (!('radiusM' in data) || data.radiusM == null || (data.radiusM is number && data.radiusM >= 50 && data.radiusM <= 5000))
+        && (!('createdBy' in data) || data.createdBy == request.auth.uid)
+        && (!('mapVersion' in data) || (data.mapVersion is int && data.mapVersion >= 1 && data.mapVersion <= 10))
+        && (!('streetNames' in data) || (data.streetNames is list && data.streetNames.size() <= 500))
+        && optionalString(data, 'source', 60)
+        && (!('osmFetchedAt' in data) || data.osmFetchedAt == null || data.osmFetchedAt is number || data.osmFetchedAt is timestamp);
+    }
+
     function validKind(value) {
       return value in ['need', 'offer', 'info'];
     }
@@ -61,7 +94,8 @@ service cloud.firestore {
         && optionalNumber(data, 'latencyMs')
         && optionalString(data, 'modelVersion', 80)
         && optionalString(data, 'claimedBy', 128)
-        && optionalNumber(data, 'claimedAt');
+        && optionalNumber(data, 'claimedAt')
+        && optionalGeo(data);
     }
 
     function validCardFields(data) {
@@ -83,6 +117,7 @@ service cloud.firestore {
         && data.summary.size() <= 80
         && optionalPeopleCount(data)
         && optionalString(data, 'locationHint', 120)
+        && optionalString(data, 'street', 120)
         && validStatus(data.status)
         && data.aiSource in ['on_device', 'cloud']
         && data.routeCode is string
@@ -93,7 +128,8 @@ service cloud.firestore {
         && data.clientCreatedAt is number
         && optionalString(data, 'fallbackReason', 240)
         && optionalNumber(data, 'latencyMs')
-        && optionalString(data, 'modelVersion', 80);
+        && optionalString(data, 'modelVersion', 80)
+        && optionalGeo(data);
     }
 
     match /users/{uid} {
@@ -107,10 +143,32 @@ service cloud.firestore {
 
     match /boards/{boardId} {
       allow read: if signedIn();
-      allow create: if signedIn()
-        && request.resource.data.name is string
-        && request.resource.data.name.size() >= 1
-        && request.resource.data.name.size() <= 80;
+      allow create: if signedIn() && validBoardFields(request.resource.data);
+      allow update: if signedIn()
+        && resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdBy == resource.data.createdBy
+        && validBoardFields(request.resource.data);
+
+      match /map/{mapId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && mapId == 'v1'
+          && request.resource.data.streets is list
+          && request.resource.data.buildings is list
+          && request.resource.data.addresses is list
+          && request.resource.data.bounds is map
+          && request.resource.data.encoding is string
+          && request.resource.data.attribution is string;
+        allow update: if signedIn()
+          && mapId == 'v1'
+          && get(/databases/$(database)/documents/boards/$(boardId)).data.createdBy == request.auth.uid
+          && request.resource.data.streets is list
+          && request.resource.data.buildings is list
+          && request.resource.data.addresses is list
+          && request.resource.data.bounds is map
+          && request.resource.data.encoding is string
+          && request.resource.data.attribution is string;
+      }
 
       match /posts/{postId} {
         allow read: if signedIn();

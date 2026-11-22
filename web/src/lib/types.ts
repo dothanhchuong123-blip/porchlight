@@ -52,6 +52,22 @@ export interface RouteDecision {
   reason: string;
 }
 
+export interface GeoPoint {
+  lat: number;
+  lng: number;
+  accuracyM: number;
+}
+
+export interface BoardMeta {
+  name: string;
+  area: string | null;
+  center: { lat: number; lng: number } | null;
+  radiusM: number | null;
+  mapVersion: number | null;
+  streetNames: string[];
+  source: string | null;
+}
+
 export interface StructuredCardDraft {
   kind: Kind;
   category: Category;
@@ -59,6 +75,7 @@ export interface StructuredCardDraft {
   summary: string;
   peopleCount: number | null;
   locationHint: string | null;
+  street?: string | null;
   /** Exact phrase from the note this card came from. Client-only; drives the compose markup. */
   quote?: string | null;
 }
@@ -77,6 +94,7 @@ export interface PostDoc {
   cardCount: number;
   claimedBy: string | null;
   claimedAt: number | null;
+  geo?: GeoPoint | null;
   clientCreatedAt: number;
   createdAtMs: number;
   hasPendingWrites: boolean;
@@ -92,6 +110,8 @@ export interface CardDoc {
   summary: string;
   peopleCount: number | null;
   locationHint: string | null;
+  street?: string | null;
+  geo?: GeoPoint | null;
   status: CardStatus;
   aiSource: "on_device" | "cloud";
   routeCode: RouteCode;

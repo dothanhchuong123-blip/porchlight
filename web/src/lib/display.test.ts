@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeBrief,
+  computeMapHeaderStatus,
   getCardProvenance,
   groupByStreet,
   humanizeRouteCode,
@@ -144,5 +145,38 @@ describe("getCardProvenance", () => {
   it("says 'their phone' to everyone else", () => {
     expect(getCardProvenance(card, "b")).toBe("sorted on their phone in 4.3s");
     expect(getCardProvenance(card, null)).toBe("sorted on their phone in 4.3s");
+  });
+});
+
+describe("computeMapHeaderStatus", () => {
+  it("formats empty board message", () => {
+    expect(computeMapHeaderStatus({ cards: [], unplacedCount: 0 })).toEqual({
+      lead: "",
+      rest: "No posts yet. Post a need or an offer to light up your house.",
+    });
+  });
+
+  it("formats needs, critical count, offers, sync time, and unplaced count", () => {
+    const cards = [
+      makeCard({ id: "n1", kind: "need", urgency: "critical" }),
+      makeCard({ id: "n2", kind: "need", urgency: "normal" }),
+      makeCard({ id: "o1", kind: "offer" }),
+      makeCard({ id: "o2", kind: "offer" }),
+      makeCard({ id: "o3", kind: "offer" }),
+    ];
+    expect(
+      computeMapHeaderStatus({ cards, unplacedCount: 2, lastSyncedLabel: "2 min ago" }),
+    ).toEqual({
+      lead: "2 houses asking for help, 1 critical.",
+      rest: "3 offering. Last synced 2 min ago. 2 posts without a street.",
+    });
+  });
+
+  it("formats board with no open needs", () => {
+    const cards = [makeCard({ id: "o1", kind: "offer" })];
+    expect(computeMapHeaderStatus({ cards, unplacedCount: 0 })).toEqual({
+      lead: "No one is asking for help right now.",
+      rest: "1 offering.",
+    });
   });
 });
