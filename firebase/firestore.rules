@@ -1,0 +1,158 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function optionalString(data, key, maxLen) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optionalNumber(data, key) {
+      return !(key in data)
+        || data[key] == null
+        || (data[key] is number && data[key] >= 0);
+    }
+
+    function optionalPeopleCount(data) {
+      return !('peopleCount' in data)
+        || data.peopleCount == null
+        || (data.peopleCount is int && data.peopleCount >= 1 && data.peopleCount <= 10000);
+    }
+
+    function validKind(value) {
+      return value in ['need', 'offer', 'info'];
+    }
+
+    function validCategory(value) {
+      return value in ['water', 'food', 'medical', 'power', 'shelter', 'transport', 'rescue', 'supplies', 'other'];
+    }
+
+    function validUrgency(value) {
+      return value in ['critical', 'high', 'normal'];
+    }
+
+    function validStatus(value) {
+      return value in ['open', 'matched', 'resolved'];
+    }
+
+    function validPostFields(data) {
+      return data.rawText is string
+        && data.rawText.size() >= 1
+        && data.rawText.size() <= 2000
+        && data.authorUid is string
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 60
+        && data.aiSource in ['on_device', 'cloud', 'pending']
+        && data.routeCode is string
+        && data.routeCode.size() >= 1
+        && data.routeCode.size() <= 64
+        && data.routeReason is string
+        && data.routeReason.size() <= 160
+        && data.cardCount is int
+        && data.cardCount >= 0
+        && data.cardCount <= 4
+        && data.clientCreatedAt is number
+        && optionalString(data, 'fallbackReason', 240)
+        && optionalNumber(data, 'latencyMs')
+        && optionalString(data, 'modelVersion', 80)
+        && optionalString(data, 'claimedBy', 128)
+        && optionalNumber(data, 'claimedAt');
+    }
+
+    function validCardFields(data) {
+      return data.postId is string
+        && data.postId.size() >= 1
+        && data.postId.size() <= 128
+        && data.rawText is string
+        && data.rawText.size() >= 1
+        && data.rawText.size() <= 2000
+        && data.authorUid is string
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 60
+        && validKind(data.kind)
+        && validCategory(data.category)
+        && validUrgency(data.urgency)
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 80
+        && optionalPeopleCount(data)
+        && optionalString(data, 'locationHint', 120)
+        && validStatus(data.status)
+        && data.aiSource in ['on_device', 'cloud']
+        && data.routeCode is string
+        && data.routeCode.size() >= 1
+        && data.routeCode.size() <= 64
+        && data.routeReason is string
+        && data.routeReason.size() <= 160
+        && data.clientCreatedAt is number
+        && optionalString(data, 'fallbackReason', 240)
+        && optionalNumber(data, 'latencyMs')
+        && optionalString(data, 'modelVersion', 80);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn()
+        && request.auth.uid == uid
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 60;
+    }
+
+    match /boards/{boardId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 80;
+
+      match /posts/{postId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.authorUid == request.auth.uid
+          && validPostFields(request.resource.data);
+        allow update: if signedIn()
+          && resource.data.authorUid == request.auth.uid
+          && request.resource.data.authorUid == resource.data.authorUid
+          && request.resource.data.rawText == resource.data.rawText
+          && request.resource.data.clientCreatedAt == resource.data.clientCreatedAt
+          && (resource.data.aiSource == 'pending' || request.resource.data.aiSource != 'pending')
+          && validPostFields(request.resource.data);
+        allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
+      }
+
+      match /cards/{cardId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.authorUid == request.auth.uid
+          && request.resource.data.status == 'open'
+          && validCardFields(request.resource.data);
+        allow update: if signedIn()
+          && request.resource.data.authorUid == resource.data.authorUid
+          && request.resource.data.postId == resource.data.postId
+          && request.resource.data.rawText == resource.data.rawText
+          && request.resource.data.clientCreatedAt == resource.data.clientCreatedAt
+          && validStatus(request.resource.data.status)
+          && (
+            (resource.data.authorUid == request.auth.uid && validCardFields(request.resource.data))
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          );
+        allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
+      }
+
+      match /briefs/{briefId} {
+        allow read, create: if signedIn();
+      }
+
+      match /matches/{matchId} {
+        allow read, create, update: if signedIn();
+      }
+    }
+  }
+}

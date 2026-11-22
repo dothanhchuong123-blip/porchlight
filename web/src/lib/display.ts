@@ -1,0 +1,323 @@
+import { sortCards } from "./format";
+import type {
+  CardDoc,
+  Kind,
+  PostDoc,
+  RouteCode,
+  StructuredCardDraft,
+  Urgency,
+} from "./types";
+
+export const NO_STREET_LABEL = "No street given";
+
+const SMALL_STREET_WORDS = new Set(["of", "the", "and", "in", "on"]);
+
+function toTitleCase(input: string): string {
+  return input
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (idx > 0 && SMALL_STREET_WORDS.has(lower)) {
+        return lower;
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
+/**
+ * Extracts a normalized street heading from a free-text location hint.
+ * Keeps the first street-like phrase before commas or landmark prepositions,
+ * strips leading house numbers, and converts to Title Case.
+ */
+export function streetOf(locationHint: string | null | undefined): string {
+  if (!locationHint) return NO_STREET_LABEL;
+  const trimmed = locationHint.trim();
+  if (!trimmed) return NO_STREET_LABEL;
+
+  const beforeComma = trimmed.split(",")[0]?.trim() ?? "";
+  const withoutClause = beforeComma.replace(/\s+(?:near|by|at)\b.*$/i, "").trim();
+  const withoutNumber = withoutClause
+    .replace(/^(?:(?:no\.?|#)\s*)?\d+[a-z]?(?:\s*[-–]\s*\d+[a-z]?)?\s+/i, "")
+    .trim();
+
+  if (!withoutNumber) return NO_STREET_LABEL;
+  return toTitleCase(withoutNumber);
+}
+
+export interface StreetGroup {
+  key: string;
+  street: string;
+  cards: CardDoc[];
+  pendingPosts: PostDoc[];
+}
+
+const URGENCY_WEIGHT: Record<Urgency, number> = {
+  critical: 0,
+  high: 1,
+  normal: 2,
+};
+
+function groupRank(group: StreetGroup): { urgency: number; newestMs: number } {
+  let bestUrgency = 3;
+  let newestMs = 0;
+
+  for (const card of group.cards) {
+    if (card.clientCreatedAt > newestMs) {
+      newestMs = card.clientCreatedAt;
+    }
+    if (card.status !== "resolved") {
+      bestUrgency = Math.min(bestUrgency, URGENCY_WEIGHT[card.urgency]);
+    }
+  }
+
+  for (const post of group.pendingPosts) {
+    if (post.clientCreatedAt > newestMs) {
+      newestMs = post.clientCreatedAt;
+    }
+    bestUrgency = Math.min(bestUrgency, URGENCY_WEIGHT.normal);
+  }
+
+  return { urgency: bestUrgency, newestMs };
+}
+
+/**
+ * Groups notices case-insensitively by normalized street name.
+ * "No street given" always sorts last; other streets sort by highest open urgency, then newest.
+ */
+export function groupByStreet(
+  cards: readonly CardDoc[],
+  pendingPosts: readonly PostDoc[] = [],
+): StreetGroup[] {
+  const buckets = new Map<string, StreetGroup>();
+
+  function getOrCreate(streetName: string): StreetGroup {
+    const key = streetName.toLowerCase();
+    let group = buckets.get(key);
+    if (!group) {
+      group = { key, street: streetName, cards: [], pendingPosts: [] };
+      buckets.set(key, group);
+    }
+    return group;
+  }
+
+  for (const card of cards) {
+    getOrCreate(streetOf(card.locationHint)).cards.push(card);
+  }
+
+  for (const post of pendingPosts) {
+    getOrCreate(NO_STREET_LABEL).pendingPosts.push(post);
+  }
+
+  const noStreetKey = NO_STREET_LABEL.toLowerCase();
+  const groups = Array.from(buckets.values()).map((group) => ({
+    ...group,
+    cards: sortCards(group.cards),
+    pendingPosts: [...group.pendingPosts].sort((a, b) => b.clientCreatedAt - a.clientCreatedAt),
+  }));
+
+  groups.sort((a, b) => {
+    if (a.key === noStreetKey && b.key !== noStreetKey) return 1;
+    if (b.key === noStreetKey && a.key !== noStreetKey) return -1;
+
+    const rankA = groupRank(a);
+    const rankB = groupRank(b);
+    if (rankA.urgency !== rankB.urgency) return rankA.urgency - rankB.urgency;
+    return rankB.newestMs - rankA.newestMs;
+  });
+
+  return groups;
+}
+
+export function formatGroupCounts(cards: readonly CardDoc[], pendingCount: number): string {
+  const needs = cards.filter((c) => c.kind === "need").length;
+  const offers = cards.filter((c) => c.kind === "offer").length;
+  const updates = cards.filter((c) => c.kind === "info").length;
+
+  const parts: string[] = [];
+  if (needs > 0) parts.push(`${needs} ${needs === 1 ? "need" : "needs"}`);
+  if (offers > 0) parts.push(`${offers} ${offers === 1 ? "offer" : "offers"}`);
+  if (updates > 0) parts.push(`${updates} ${updates === 1 ? "update" : "updates"}`);
+  if (pendingCount > 0) parts.push(`${pendingCount} ${pendingCount === 1 ? "note" : "notes"}`);
+  return parts.join(" · ");
+}
+
+export function shortenSummary(text: string, max = 40): string {
+  const clean = text.trim();
+  if (clean.length <= max) return clean;
+  const slice = clean.slice(0, max - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = lastSpace >= Math.floor(max * 0.5) ? slice.slice(0, lastSpace) : slice;
+  return `${cut.trimEnd()}…`;
+}
+
+/**
+ * Finds a relevant open/matched counterpart notice for a need or offer.
+ * Prefers same-category matches, then power/medical pairing when explicitly marked matched.
+ */
+export function findPossibleMatch(
+  card: CardDoc,
+  allCards: readonly CardDoc[],
+): CardDoc | null {
+  if (card.status === "resolved" || card.kind === "info") return null;
+  const targetKind: Kind = card.kind === "need" ? "offer" : "need";
+  const candidates = allCards.filter(
+    (other) => other.id !== card.id && other.status !== "resolved" && other.kind === targetKind,
+  );
+  if (candidates.length === 0) return null;
+
+  const sorted = sortCards(candidates);
+  const sameCategory = sorted.find((c) => c.category === card.category);
+  if (sameCategory) return sameCategory;
+
+  if (card.status === "matched") {
+    if (card.category === "medical") {
+      const powerMatch = sorted.find((c) => c.category === "power");
+      if (powerMatch) return powerMatch;
+    }
+    if (card.category === "power") {
+      const medicalMatch = sorted.find((c) => c.category === "medical");
+      if (medicalMatch) return medicalMatch;
+    }
+    return sorted[0] ?? null;
+  }
+
+  return null;
+}
+
+export interface BriefContent {
+  lead?: string;
+  text: string;
+}
+
+/**
+ * Computes the deterministic local board brief shown in the dark bar above the board.
+ */
+export function computeBrief(cards: readonly CardDoc[]): BriefContent | null {
+  if (cards.length === 0) return null;
+
+  const openCards = cards.filter((c) => c.status !== "resolved");
+  const criticalNeeds = sortCards(
+    openCards.filter((c) => c.kind === "need" && c.urgency === "critical"),
+  );
+
+  if (criticalNeeds.length > 0) {
+    const first = criticalNeeds[0];
+    const lead = `${criticalNeeds.length} critical ${criticalNeeds.length === 1 ? "need" : "needs"}.`;
+    const firstSummary = first.summary.trim().replace(/\.+$/, "");
+    let text = `${firstSummary}.`;
+
+    const urgentNeeds = sortCards(
+      openCards.filter((c) => c.kind === "need" && (c.urgency === "critical" || c.urgency === "high")),
+    );
+    for (const need of urgentNeeds) {
+      const match = findPossibleMatch(need, openCards);
+      if (match) {
+        const street = streetOf(match.locationHint);
+        const where = street === NO_STREET_LABEL ? "nearby" : `on ${street}`;
+        text += ` A ${match.category} offer is ${where}.`;
+        break;
+      }
+    }
+
+    return { lead, text };
+  }
+
+  const openNeeds = openCards.filter((c) => c.kind === "need").length;
+  const openOffers = openCards.filter((c) => c.kind === "offer").length;
+  const streets = new Set(
+    cards.map((c) => streetOf(c.locationHint)).filter((s) => s !== NO_STREET_LABEL),
+  );
+  const streetCount = Math.max(1, streets.size);
+
+  return {
+    text: `${openNeeds} open ${openNeeds === 1 ? "need" : "needs"} and ${openOffers} ${openOffers === 1 ? "offer" : "offers"} across ${streetCount} ${streetCount === 1 ? "street" : "streets"}.`,
+  };
+}
+
+export type MarginTone = "critical" | "today" | "go" | "calm";
+
+export function getMarginBadge(
+  card: Pick<StructuredCardDraft, "kind" | "urgency"> & { status?: CardDoc["status"] },
+): { word: string; tone: MarginTone } {
+  if (card.status === "resolved") {
+    return { word: "DONE", tone: "calm" };
+  }
+  if (card.kind === "offer") {
+    return { word: "OFFER", tone: "go" };
+  }
+  if (card.kind === "info") {
+    return { word: "UPDATE", tone: "calm" };
+  }
+  if (card.urgency === "critical") {
+    return { word: "CRITICAL", tone: "critical" };
+  }
+  if (card.urgency === "high") {
+    return { word: "TODAY", tone: "today" };
+  }
+  return { word: "NEED", tone: "calm" };
+}
+
+export function getKindVerb(kind: Kind): string {
+  switch (kind) {
+    case "need":
+      return "Needs";
+    case "offer":
+      return "Can give";
+    case "info":
+      return "Update";
+  }
+}
+
+export function formatCompactLatency(latencyMs: number | null): string | null {
+  if (latencyMs === null || !Number.isFinite(latencyMs)) return null;
+  if (latencyMs < 1000) return `${Math.round(latencyMs)}ms`;
+  return `${(latencyMs / 1000).toFixed(1)}s`;
+}
+
+const QUEUED_ROUTE_CODES = new Set<RouteCode>([
+  "offline_queued",
+  "simulated_offline_queued",
+  "cloud_error_queued",
+]);
+
+/**
+ * Short provenance line for a notice footnote. On-device work happened on the author's phone,
+ * so other viewers read "their phone", never "this phone".
+ */
+export function getCardProvenance(
+  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid">,
+  viewerUid: string | null = null,
+): string {
+  if (card.aiSource === "on_device") {
+    const compact = formatCompactLatency(card.latencyMs);
+    const whose = viewerUid !== null && card.authorUid === viewerUid ? "your" : "their";
+    return compact ? `sorted on ${whose} phone in ${compact}` : `sorted on ${whose} phone`;
+  }
+  if (card.routeCode === "cloud_retry_invalid_output") {
+    return "sorted in the cloud (retry)";
+  }
+  if (QUEUED_ROUTE_CODES.has(card.routeCode)) {
+    return "saved offline, sorted in the cloud later";
+  }
+  return "sorted in the cloud";
+}
+
+const ROUTE_CODE_MESSAGES: Record<RouteCode, string> = {
+  on_device_ready: "On-device model was ready",
+  long_note: "Long note, sent to the cloud",
+  language: "Language the on-device model doesn't support yet",
+  on_device_unavailable: "Offline sorting isn't set up on this device",
+  on_device_downloading: "Offline sorting was still downloading",
+  on_device_unsupported: "This browser can't sort on-device",
+  offline_queued: "No signal and no offline sorting, so it was saved and sorted later",
+  simulated_offline_queued: "No signal and no offline sorting, so it was saved and sorted later",
+  simulated_offline_device: "No signal (simulated), so it was sorted on this phone",
+  cloud_retry_invalid_output: "Phone's answer didn't check out, so we asked the cloud",
+  cloud_error_queued: "Cloud didn't respond, so it was saved and retried later",
+};
+
+export function humanizeRouteCode(routeCode: RouteCode): string {
+  return ROUTE_CODE_MESSAGES[routeCode] ?? "Sorted in the cloud";
+}

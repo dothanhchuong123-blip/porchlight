@@ -1,0 +1,87 @@
+:root {
+  color-scheme: light dark;
+  --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --paper: #F3EFE6;
+  --paper-raised: #FBF9F4;
+  --ink: #1B1A17;
+  --ink-2: #4A463F;
+  --ink-3: #6B655A;
+  --rule: #D9D2C3;
+  --rule-strong: #1B1A17;
+  --critical: #B3261E;
+  --today: #8A5A00;
+  --calm: #6B655A;
+  --go: #1F5E3B;
+  --flag-bg: #FFE9A8;
+  --flag-ink: #5C4300;
+  --focus: #1B4FBF;
+  --on-ink: #F3EFE6;
+  --backdrop: rgba(243, 239, 230, 0.92);
+  /* The porch light: used only when work happens on this device. */
+  --lamp: #D98A1E;
+  --lamp-ink: #7A4E00;
+  --lamp-wash: rgba(217, 138, 30, 0.16);
+
+  --gutter: 16px;
+  --tap-min: 48px;
+  --radius-control: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #161513;
+    --paper-raised: #1F1D1A;
+    --ink: #EFEAE0;
+    --ink-2: #C9C2B5;
+    --ink-3: #A39C8F;
+    --rule: #34312C;
+    --rule-strong: #EFEAE0;
+    --critical: #FF8A80;
+    --today: #F0B44C;
+    --calm: #A39C8F;
+    --go: #7FCB9B;
+    --flag-bg: #4A3B0F;
+    --flag-ink: #FFE29A;
+    --focus: #8AB4FF;
+    --on-ink: #161513;
+    --backdrop: rgba(22, 21, 19, 0.92);
+    --lamp: #F0B44C;
+    --lamp-ink: #F5C46E;
+    --lamp-wash: rgba(240, 180, 76, 0.16);
+  }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #161513;
+  --paper-raised: #1F1D1A;
+  --ink: #EFEAE0;
+  --ink-2: #C9C2B5;
+  --ink-3: #A39C8F;
+  --rule: #34312C;
+  --rule-strong: #EFEAE0;
+  --critical: #FF8A80;
+  --today: #F0B44C;
+  --calm: #A39C8F;
+  --go: #7FCB9B;
+  --flag-bg: #4A3B0F;
+  --flag-ink: #FFE29A;
+  --focus: #8AB4FF;
+  --on-ink: #161513;
+  --backdrop: rgba(22, 21, 19, 0.92);
+  --lamp: #F0B44C;
+  --lamp-ink: #F5C46E;
+  --lamp-wash: rgba(240, 180, 76, 0.16);
+}
+
+@media (min-width: 900px) {
+  :root {
+    --gutter: 32px;
+  }
+}
