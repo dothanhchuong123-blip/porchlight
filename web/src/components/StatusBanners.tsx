@@ -5,6 +5,7 @@ export interface StatusBannersProps {
   simulatedOffline: boolean;
   errorMessage: string | null;
   onDismissError: () => void;
+  variant?: "paper" | "night";
 }
 
 export function StatusBanners({
@@ -12,6 +13,7 @@ export function StatusBanners({
   simulatedOffline,
   errorMessage,
   onDismissError,
+  variant = "paper",
 }: StatusBannersProps) {
   const [prevOffline, setPrevOffline] = useState(isOffline);
   const [showReconnected, setShowReconnected] = useState(false);
@@ -27,11 +29,16 @@ export function StatusBanners({
     return () => window.clearTimeout(timer);
   }, [showReconnected]);
 
+  const offlineClass =
+    variant === "night" ? "offline-banner offline-banner--night" : "offline-banner";
+  const reconnectedClass =
+    variant === "night" ? "reconnected-line reconnected-line--night" : "reconnected-line";
+
   return (
     <>
       <div aria-live="polite" aria-atomic="true">
         {isOffline && (
-          <div className="offline-banner">
+          <div className={offlineClass}>
             <div className="offline-banner__inner">
               No signal{simulatedOffline ? " (simulated)" : ""}. You can still post. Notes are
               saved on this phone and sent when signal returns.
@@ -40,7 +47,7 @@ export function StatusBanners({
         )}
 
         {!isOffline && showReconnected && (
-          <div className="reconnected-line">
+          <div className={reconnectedClass}>
             <div className="reconnected-line__inner">Back online. Sending saved notes…</div>
           </div>
         )}

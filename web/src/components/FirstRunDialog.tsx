@@ -7,6 +7,7 @@ import { OfflineAiStatus } from "./OfflineAiStatus";
 export interface FirstRunDialogProps {
   isOpen: boolean;
   isFirstRun: boolean;
+  continueToCompose?: boolean;
   initialName: string;
   ai: OnDeviceAiController;
   onSave: (displayName: string) => void;
@@ -16,6 +17,7 @@ export interface FirstRunDialogProps {
 export function FirstRunDialog({
   isOpen,
   isFirstRun,
+  continueToCompose = false,
   initialName,
   ai,
   onSave,
@@ -30,11 +32,10 @@ export function FirstRunDialog({
   const [name, setName] = useState(initialName);
   const [submittedEmpty, setSubmittedEmpty] = useState(false);
 
-  const canDismiss = !isFirstRun;
   const dialogRef = useModalDialog({
     isOpen,
     onClose,
-    lightDismiss: canDismiss,
+    lightDismiss: true,
   });
 
   useEffect(() => {
@@ -64,11 +65,9 @@ export function FirstRunDialog({
         <h2 id={titleId} className="firstrun-heading">
           {isFirstRun ? "Before you post" : "Your name on the board"}
         </h2>
-        {canDismiss && (
-          <button type="button" className="btn-text" onClick={onClose}>
-            Close
-          </button>
-        )}
+        <button type="button" className="btn-text" onClick={onClose}>
+          Close
+        </button>
       </div>
 
       <form className="dialog-body" onSubmit={handleSubmit} noValidate>
@@ -113,7 +112,7 @@ export function FirstRunDialog({
 
         <div className="compose-actions">
           <button type="submit" className="btn-primary">
-            {isFirstRun ? "Go to the board" : "Save name"}
+            {isFirstRun ? (continueToCompose ? "Continue to post" : "Go to the board") : "Save name"}
           </button>
         </div>
       </form>

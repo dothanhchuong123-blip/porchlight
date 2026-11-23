@@ -72,6 +72,55 @@ service cloud.firestore {
       return value in ['open', 'matched', 'resolved'];
     }
 
+    function validReviewField(f) {
+      return f in ['kind', 'category', 'urgency', 'peopleCount', 'street'];
+    }
+
+    function validReviewChange(c) {
+      return c is map
+        && validReviewField(c.field)
+        && c.quote is string
+        && c.quote.size() >= 3
+        && c.quote.size() <= 120
+        && ('phone' in c)
+        && ('cloud' in c);
+    }
+
+    function validReviewChangesList(list) {
+      return list is list
+        && list.size() <= 5
+        && (list.size() < 1 || validReviewChange(list[0]))
+        && (list.size() < 2 || validReviewChange(list[1]))
+        && (list.size() < 3 || validReviewChange(list[2]))
+        && (list.size() < 4 || validReviewChange(list[3]))
+        && (list.size() < 5 || validReviewChange(list[4]));
+    }
+
+    function validReviewDoc(data) {
+      return data.state in ['claimed', 'done', 'failed']
+        && data.claimedBy is string
+        && data.claimedBy.size() >= 1
+        && data.claimedBy.size() <= 128
+        && data.claimedAt is number
+        && data.claimedAt >= 0
+        && (!('attempts' in data) || (data.attempts is int && data.attempts >= 1 && data.attempts <= 2))
+        && (
+          data.state != 'done'
+          || (
+            data.model is string
+            && data.model.size() >= 1
+            && data.model.size() <= 120
+            && data.agreed is list
+            && data.agreed.size() <= 5
+            && data.agreed.hasOnly(['kind', 'category', 'urgency', 'peopleCount', 'street'])
+            && validReviewChangesList(data.changes)
+            && data.reviewedAt is number
+            && data.reviewedAt >= 0
+            && (!('outcome' in data) || data.outcome == null || data.outcome in ['accepted', 'dismissed'])
+          )
+        );
+    }
+
     function validPostFields(data) {
       return data.rawText is string
         && data.rawText.size() >= 1
@@ -95,6 +144,8 @@ service cloud.firestore {
         && optionalString(data, 'modelVersion', 80)
         && optionalString(data, 'claimedBy', 128)
         && optionalNumber(data, 'claimedAt')
+        && (!('inputKind' in data) || data.inputKind == null || data.inputKind in ['typed', 'photo'])
+        && (!('readBy' in data) || data.readBy == null || data.readBy in ['on_device', 'cloud'])
         && optionalGeo(data);
     }
 
@@ -129,6 +180,7 @@ service cloud.firestore {
         && optionalString(data, 'fallbackReason', 240)
         && optionalNumber(data, 'latencyMs')
         && optionalString(data, 'modelVersion', 80)
+        && optionalString(data, 'duplicateOf', 128)
         && optionalGeo(data);
     }
 
@@ -210,6 +262,30 @@ service cloud.firestore {
 
       match /matches/{matchId} {
         allow read, create, update: if signedIn();
+      }
+
+      match /reviews/{cardId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.state == 'claimed'
+          && (!('outcome' in request.resource.data) || request.resource.data.outcome == null)
+          && validReviewDoc(request.resource.data);
+        allow update: if signedIn()
+          && validReviewDoc(request.resource.data)
+          && (
+            (
+              resource.data.state in ['claimed', 'failed']
+              && request.resource.data.state in ['claimed', 'done', 'failed']
+              && (!('outcome' in request.resource.data) || request.resource.data.outcome == null)
+            )
+            || (
+              resource.data.state == 'done'
+              && request.resource.data.state == 'done'
+              && request.resource.data.outcome in ['accepted', 'dismissed']
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['outcome'])
+              && get(/databases/$(database)/documents/boards/$(boardId)/cards/$(cardId)).data.authorUid == request.auth.uid
+            )
+          );
       }
     }
   }

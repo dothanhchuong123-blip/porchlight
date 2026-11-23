@@ -1,14 +1,71 @@
 import { sortCards } from "./format";
+import type { Placement } from "./placement";
 import type {
   CardDoc,
+  InputKind,
   Kind,
   PostDoc,
+  ReadBy,
+  ReviewDoc,
+  ReviewOutcome,
   RouteCode,
   StructuredCardDraft,
   Urgency,
 } from "./types";
 
 export const NO_STREET_LABEL = "No street given";
+
+export interface FoldedDuplicates {
+  visible: CardDoc[];
+  reportsByCardId: Map<string, CardDoc[]>;
+}
+
+/**
+ * Folds cards whose `duplicateOf` points to an existing, non-resolved card into the original.
+ * If the original card is missing (deleted) or resolved, the duplicate shows on its own again.
+ */
+export function foldDuplicates(cards: readonly CardDoc[]): FoldedDuplicates {
+  const byId = new Map<string, CardDoc>();
+  for (const card of cards) {
+    byId.set(card.id, card);
+  }
+
+  function resolveActiveOriginal(card: CardDoc): CardDoc | null {
+    const targetId = card.duplicateOf?.trim();
+    if (!targetId || targetId === card.id) return null;
+    const target = byId.get(targetId);
+    if (!target || target.status === "resolved") return null;
+    const parentId = target.duplicateOf?.trim();
+    if (parentId && parentId !== target.id) {
+      const parent = byId.get(parentId);
+      if (parent && parent.status !== "resolved") return null;
+    }
+    return target;
+  }
+
+  const visible: CardDoc[] = [];
+  const reportsByCardId = new Map<string, CardDoc[]>();
+
+  for (const card of cards) {
+    const original = resolveActiveOriginal(card);
+    if (original) {
+      const list = reportsByCardId.get(original.id);
+      if (list) {
+        list.push(card);
+      } else {
+        reportsByCardId.set(original.id, [card]);
+      }
+    } else {
+      visible.push(card);
+    }
+  }
+
+  for (const list of reportsByCardId.values()) {
+    list.sort((a, b) => b.clientCreatedAt - a.clientCreatedAt);
+  }
+
+  return { visible, reportsByCardId };
+}
 
 const SMALL_STREET_WORDS = new Set(["of", "the", "and", "in", "on"]);
 
@@ -90,6 +147,7 @@ export function groupByStreet(
   cards: readonly CardDoc[],
   pendingPosts: readonly PostDoc[] = [],
 ): StreetGroup[] {
+  const { visible } = foldDuplicates(cards);
   const buckets = new Map<string, StreetGroup>();
 
   function getOrCreate(streetName: string): StreetGroup {
@@ -102,7 +160,7 @@ export function groupByStreet(
     return group;
   }
 
-  for (const card of cards) {
+  for (const card of visible) {
     getOrCreate(streetOf(card.locationHint)).cards.push(card);
   }
 
@@ -131,9 +189,10 @@ export function groupByStreet(
 }
 
 export function formatGroupCounts(cards: readonly CardDoc[], pendingCount: number): string {
-  const needs = cards.filter((c) => c.kind === "need").length;
-  const offers = cards.filter((c) => c.kind === "offer").length;
-  const updates = cards.filter((c) => c.kind === "info").length;
+  const { visible } = foldDuplicates(cards);
+  const needs = visible.filter((c) => c.kind === "need").length;
+  const offers = visible.filter((c) => c.kind === "offer").length;
+  const updates = visible.filter((c) => c.kind === "info").length;
 
   const parts: string[] = [];
   if (needs > 0) parts.push(`${needs} ${needs === 1 ? "need" : "needs"}`);
@@ -161,8 +220,9 @@ export function findPossibleMatch(
   allCards: readonly CardDoc[],
 ): CardDoc | null {
   if (card.status === "resolved" || card.kind === "info") return null;
+  const { visible } = foldDuplicates(allCards);
   const targetKind: Kind = card.kind === "need" ? "offer" : "need";
-  const candidates = allCards.filter(
+  const candidates = visible.filter(
     (other) => other.id !== card.id && other.status !== "resolved" && other.kind === targetKind,
   );
   if (candidates.length === 0) return null;
@@ -195,9 +255,10 @@ export interface BriefContent {
  * Computes the deterministic local board brief shown in the dark bar above the board.
  */
 export function computeBrief(cards: readonly CardDoc[]): BriefContent | null {
-  if (cards.length === 0) return null;
+  const { visible } = foldDuplicates(cards);
+  if (visible.length === 0) return null;
 
-  const openCards = cards.filter((c) => c.status !== "resolved");
+  const openCards = visible.filter((c) => c.status !== "resolved");
   const criticalNeeds = sortCards(
     openCards.filter((c) => c.kind === "need" && c.urgency === "critical"),
   );
@@ -227,7 +288,7 @@ export function computeBrief(cards: readonly CardDoc[]): BriefContent | null {
   const openNeeds = openCards.filter((c) => c.kind === "need").length;
   const openOffers = openCards.filter((c) => c.kind === "offer").length;
   const streets = new Set(
-    cards.map((c) => streetOf(c.locationHint)).filter((s) => s !== NO_STREET_LABEL),
+    visible.map((c) => streetOf(c.locationHint)).filter((s) => s !== NO_STREET_LABEL),
   );
   const streetCount = Math.max(1, streets.size);
 
@@ -282,26 +343,206 @@ const QUEUED_ROUTE_CODES = new Set<RouteCode>([
   "cloud_error_queued",
 ]);
 
+export interface PhotoProvenanceMeta {
+  inputKind?: InputKind;
+  readBy?: ReadBy;
+}
+
+export interface ProvenancePart {
+  text: string;
+  onDevice: boolean;
+}
+
+/**
+ * Splits a card's provenance into typed vs photo segments with an explicit `onDevice` flag
+ * so amber is applied strictly to work that ran on a user's device.
+ */
+export function getCardProvenanceParts(
+  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid"> & {
+    authorName?: string;
+  },
+  viewerUid: string | null = null,
+  reviewOutcome: ReviewOutcome | null = null,
+  postMeta: PhotoProvenanceMeta | null = null,
+): ProvenancePart[] {
+  if (postMeta?.inputKind === "photo") {
+    const deviceLabel =
+      viewerUid !== null && card.authorUid === viewerUid
+        ? "this device"
+        : card.authorName?.trim()
+          ? `${card.authorName.trim()}'s phone`
+          : "their phone";
+
+    const cloudSortTail =
+      card.routeCode === "cloud_retry_invalid_output"
+        ? "sorted in the cloud (retry)"
+        : QUEUED_ROUTE_CODES.has(card.routeCode)
+          ? "saved offline and sorted in the cloud later"
+          : "sorted in the cloud";
+
+    const acceptedSuffix: ProvenancePart[] =
+      reviewOutcome === "accepted"
+        ? [{ text: ", corrected by the cloud", onDevice: false }]
+        : [];
+
+    if (postMeta.readBy === "on_device") {
+      if (card.aiSource === "on_device") {
+        return [
+          { text: `read from a photo and sorted on ${deviceLabel}`, onDevice: true },
+          ...acceptedSuffix,
+        ];
+      }
+      return [
+        { text: `read from a photo on ${deviceLabel}`, onDevice: true },
+        { text: `, ${cloudSortTail}`, onDevice: false },
+      ];
+    }
+
+    if (postMeta.readBy === "cloud") {
+      if (card.aiSource === "on_device") {
+        return [
+          { text: "read from a photo in the cloud, ", onDevice: false },
+          { text: `sorted on ${deviceLabel}`, onDevice: true },
+          ...acceptedSuffix,
+        ];
+      }
+      if (card.routeCode === "cloud_retry_invalid_output") {
+        return [{ text: "read from a photo and sorted in the cloud (retry)", onDevice: false }];
+      }
+      if (QUEUED_ROUTE_CODES.has(card.routeCode)) {
+        return [
+          {
+            text: "read from a photo in the cloud, saved offline and sorted in the cloud later",
+            onDevice: false,
+          },
+        ];
+      }
+      return [{ text: "read from a photo and sorted in the cloud", onDevice: false }];
+    }
+
+    if (card.aiSource === "on_device") {
+      return [
+        { text: "from a photo, ", onDevice: false },
+        { text: `sorted on ${deviceLabel}`, onDevice: true },
+        ...acceptedSuffix,
+      ];
+    }
+    return [{ text: `from a photo, ${cloudSortTail}`, onDevice: false }];
+  }
+
+  if (card.aiSource === "on_device") {
+    if (reviewOutcome === "accepted") {
+      return [
+        { text: "sorted on their phone", onDevice: true },
+        { text: ", corrected by the cloud", onDevice: false },
+      ];
+    }
+    const compact = formatCompactLatency(card.latencyMs);
+    const whose = viewerUid !== null && card.authorUid === viewerUid ? "your" : "their";
+    return [
+      {
+        text: compact ? `sorted on ${whose} phone in ${compact}` : `sorted on ${whose} phone`,
+        onDevice: true,
+      },
+    ];
+  }
+  if (card.routeCode === "cloud_retry_invalid_output") {
+    return [{ text: "sorted in the cloud (retry)", onDevice: false }];
+  }
+  if (QUEUED_ROUTE_CODES.has(card.routeCode)) {
+    return [{ text: "saved offline, sorted in the cloud later", onDevice: false }];
+  }
+  return [{ text: "sorted in the cloud", onDevice: false }];
+}
+
 /**
  * Short provenance line for a notice footnote. On-device work happened on the author's phone,
  * so other viewers read "their phone", never "this phone".
  */
 export function getCardProvenance(
-  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid">,
+  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid"> & {
+    authorName?: string;
+  },
   viewerUid: string | null = null,
+  reviewOutcome: ReviewOutcome | null = null,
+  postMeta: PhotoProvenanceMeta | null = null,
 ): string {
-  if (card.aiSource === "on_device") {
-    const compact = formatCompactLatency(card.latencyMs);
-    const whose = viewerUid !== null && card.authorUid === viewerUid ? "your" : "their";
-    return compact ? `sorted on ${whose} phone in ${compact}` : `sorted on ${whose} phone`;
+  return getCardProvenanceParts(card, viewerUid, reviewOutcome, postMeta)
+    .map((part) => part.text)
+    .join("");
+}
+
+export interface ReviewListLine {
+  text: string;
+  isCritical: boolean;
+}
+
+/**
+ * Formats the quiet single-line second-opinion note shown under provenance in the list.
+ * Returns null while claimed, failed, or after the author has accepted/dismissed the suggestion.
+ */
+export function formatReviewListLine(
+  review: Pick<ReviewDoc, "state" | "changes" | "outcome"> | null | undefined,
+): ReviewListLine | null {
+  if (!review || review.state !== "done") return null;
+  if (review.outcome === "accepted" || review.outcome === "dismissed") return null;
+
+  if (review.changes.length === 0) {
+    return { text: "cloud agrees", isCritical: false };
   }
-  if (card.routeCode === "cloud_retry_invalid_output") {
-    return "sorted in the cloud (retry)";
+
+  const primary = review.changes.find((c) => c.field === "urgency") ?? review.changes[0];
+  if (!primary) {
+    return { text: "cloud agrees", isCritical: false };
   }
-  if (QUEUED_ROUTE_CODES.has(card.routeCode)) {
-    return "saved offline, sorted in the cloud later";
+
+  let suggestionLabel: string;
+  if (primary.field === "peopleCount") {
+    suggestionLabel = `${primary.cloud} ${primary.cloud === 1 ? "person" : "people"}`;
+  } else if (primary.field === "street") {
+    suggestionLabel = String(primary.cloud);
+  } else {
+    suggestionLabel = String(primary.cloud).toLowerCase();
   }
-  return "sorted in the cloud";
+
+  const isCritical = primary.field === "urgency" && primary.cloud === "critical";
+  return {
+    text: `cloud suggests ${suggestionLabel} · "${primary.quote}"`,
+    isCritical,
+  };
+}
+
+/**
+ * Formats the board-wide cloud review tally sentence:
+ * "Cloud checked 7 phone sortings: agreed on 6."
+ * Counts only `done` reviews and returns null when there are none.
+ */
+export function computeReviewTally(
+  reviews:
+    | Iterable<Pick<ReviewDoc, "state" | "changes">>
+    | ReadonlyMap<string, Pick<ReviewDoc, "state" | "changes">>
+    | null
+    | undefined,
+): string | null {
+  if (!reviews) return null;
+  const iterable: Iterable<Pick<ReviewDoc, "state" | "changes">> =
+    "values" in reviews && typeof (reviews as ReadonlyMap<string, Pick<ReviewDoc, "state" | "changes">>).values === "function" && !(Array.isArray(reviews))
+      ? (reviews as ReadonlyMap<string, Pick<ReviewDoc, "state" | "changes">>).values()
+      : (reviews as Iterable<Pick<ReviewDoc, "state" | "changes">>);
+
+  let checked = 0;
+  let agreed = 0;
+  for (const r of iterable) {
+    if (r.state !== "done") continue;
+    checked += 1;
+    if (r.changes.length === 0) {
+      agreed += 1;
+    }
+  }
+
+  if (checked === 0) return null;
+  const noun = checked === 1 ? "phone sorting" : "phone sortings";
+  return `Cloud checked ${checked} ${noun}: agreed on ${agreed}.`;
 }
 
 const ROUTE_CODE_MESSAGES: Record<RouteCode, string> = {
@@ -335,16 +576,18 @@ export function computeMapHeaderStatus(params: {
   cards: readonly CardDoc[];
   unplacedCount: number;
   lastSyncedLabel?: string | null;
+  reviewTally?: string | null;
 }): MapHeaderStatus {
-  const { cards, unplacedCount, lastSyncedLabel } = params;
-  if (cards.length === 0) {
+  const { cards, unplacedCount, lastSyncedLabel, reviewTally } = params;
+  const { visible } = foldDuplicates(cards);
+  if (visible.length === 0) {
     return {
       lead: "",
       rest: "No posts yet. Post a need or an offer to light up your house.",
     };
   }
 
-  const openCards = cards.filter((c) => c.status !== "resolved");
+  const openCards = visible.filter((c) => c.status !== "resolved");
   const openNeeds = openCards.filter((c) => c.kind === "need");
   const criticalCount = openNeeds.filter((c) => c.urgency === "critical").length;
   const openOffers = openCards.filter((c) => c.kind === "offer").length;
@@ -364,9 +607,41 @@ export function computeMapHeaderStatus(params: {
   if (unplacedCount > 0) {
     restParts.push(`${unplacedCount} ${unplacedCount === 1 ? "post" : "posts"} without a street.`);
   }
+  if (reviewTally) {
+    restParts.push(reviewTally);
+  }
 
   return {
     lead,
     rest: restParts.join(" "),
   };
+}
+
+/**
+ * Formats an honest place string matching the card's map placement precision.
+ */
+export function formatPlaceLabel(
+  card: Pick<CardDoc, "locationHint" | "street">,
+  placement: Placement | null | undefined,
+  streetName: string | null,
+): string {
+  const fallbackStreet = streetOf(card.locationHint);
+  const cardStreet = card.street?.trim() ? card.street.trim() : null;
+  const labelStreet =
+    streetName ?? cardStreet ?? (fallbackStreet !== NO_STREET_LABEL ? fallbackStreet : null);
+
+  if (placement?.kind === "street") {
+    return labelStreet ? `Somewhere on ${labelStreet}` : "Somewhere on this street";
+  }
+  if (placement?.kind === "house" && placement.precision === "estimated") {
+    const base = card.locationHint ?? labelStreet ?? "This block";
+    return `${base} · approximate location`;
+  }
+  if (placement?.kind === "house" && placement.precision === "gps" && !card.locationHint) {
+    return labelStreet ? `Near ${labelStreet} (GPS)` : "GPS location";
+  }
+  if (placement?.kind === "house") {
+    return card.locationHint ?? labelStreet ?? "Placed on map";
+  }
+  return card.locationHint ?? labelStreet ?? NO_STREET_LABEL;
 }

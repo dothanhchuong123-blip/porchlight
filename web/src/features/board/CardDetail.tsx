@@ -1,27 +1,66 @@
 import { useId } from "react";
 import {
+  findPossibleMatch,
+  formatPlaceLabel,
   getKindVerb,
   getMarginBadge,
   humanizeRouteCode,
   NO_STREET_LABEL,
   streetOf,
 } from "../../lib/display";
-import { CATEGORY_LABELS, formatLatency, formatRelativeTime, STATUS_LABELS } from "../../lib/format";
-import { CARD_STATUSES, type CardDoc, type CardStatus, type PostDoc } from "../../lib/types";
+import {
+  CATEGORY_LABELS,
+  formatLatency,
+  formatRelativeTime,
+  KIND_LABELS,
+  STATUS_LABELS,
+} from "../../lib/format";
+import { findMarks } from "../../lib/marks";
+import type { Placement } from "../../lib/placement";
+import {
+  CARD_STATUSES,
+  type CardDoc,
+  type CardStatus,
+  type PostDoc,
+  type ReviewDoc,
+} from "../../lib/types";
 import type { SelectedItem } from "./BoardView";
+import { SecondOpinionBlock } from "./SecondOpinionBlock";
 
 export interface CardDetailProps {
   selected: SelectedItem;
+  post?: PostDoc | null;
+  allCards?: readonly CardDoc[];
+  stackedCards?: readonly CardDoc[];
+  placement?: Placement | null;
+  streetName?: string | null;
+  matchDistanceM?: number | null;
+  extraReports?: readonly CardDoc[];
+  review?: ReviewDoc | null;
   currentUid: string | null;
+  onSelectCard?: (card: CardDoc) => void;
   onUpdateStatus: (card: CardDoc, nextStatus: CardStatus) => Promise<void>;
+  onAcceptReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
+  onDismissReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onClose: () => void;
   headingId?: string;
 }
 
 export function CardDetail({
   selected,
+  post = null,
+  allCards,
+  stackedCards,
+  placement,
+  streetName = null,
+  matchDistanceM = null,
+  extraReports,
+  review,
   currentUid,
+  onSelectCard,
   onUpdateStatus,
+  onAcceptReview,
+  onDismissReview,
   onClose,
   headingId,
 }: CardDetailProps) {
@@ -29,7 +68,13 @@ export function CardDetail({
   const titleId = headingId ?? generatedHeadingId;
 
   if (selected.type === "pending") {
-    const post: PostDoc = selected.post;
+    const pendingPost: PostDoc = selected.post;
+    const isPendingAuthor = currentUid !== null && pendingPost.authorUid === currentUid;
+    const isPhotoPending = pendingPost.inputKind === "photo";
+    const pendingReadBy =
+      pendingPost.readBy === "on_device"
+        ? `${isPendingAuthor ? "This device" : `${pendingPost.authorName}'s phone`} (Gemini Nano, on-device)`
+        : "Cloud";
     return (
       <div className="detail-stack">
         <div className="detail-top">
@@ -47,23 +92,33 @@ export function CardDetail({
         </h2>
 
         <p className="detail-author">
-          Posted by {post.authorName} · {formatRelativeTime(post.clientCreatedAt)}
+          Posted by {pendingPost.authorName} · {formatRelativeTime(pendingPost.clientCreatedAt)}
         </p>
 
         <div className="quoted-note quoted-note--strong">
-          <span className="quoted-note__label">What they wrote</span>
-          <p>{post.rawText}</p>
+          <span className="quoted-note__label">
+            {isPhotoPending ? "From a photo of a paper note" : "What they wrote"}
+          </span>
+          <p>{pendingPost.rawText}</p>
         </div>
 
         <details className="detail-details">
           <summary>How this was processed</summary>
           <dl className="detail-dl">
+            {isPhotoPending && (
+              <>
+                <dt>Read by</dt>
+                <dd>{pendingReadBy}</dd>
+              </>
+            )}
             <dt>Sorted by</dt>
             <dd>Waiting for signal (cloud)</dd>
             <dt>Why</dt>
-            <dd>{humanizeRouteCode(post.routeCode)}</dd>
+            <dd>{humanizeRouteCode(pendingPost.routeCode)}</dd>
             <dt>Sync</dt>
-            <dd>{post.hasPendingWrites ? "Not sent yet, no signal" : "Sent to the board"}</dd>
+            <dd>
+              {pendingPost.hasPendingWrites ? "Not sent yet, no signal" : "Sent to the board"}
+            </dd>
           </dl>
         </details>
       </div>
@@ -75,15 +130,45 @@ export function CardDetail({
   const badge = getMarginBadge(card);
   const verb = getKindVerb(card.kind);
   const categoryWord = CATEGORY_LABELS[card.category].toLowerCase();
-  const street = streetOf(card.locationHint);
+  const placeLabel = formatPlaceLabel(card, placement ?? null, streetName);
+  const match = allCards ? findPossibleMatch(card, allCards) : null;
+  const matchPlace = match
+    ? match.locationHint ??
+      (streetOf(match.locationHint) !== NO_STREET_LABEL ? streetOf(match.locationHint) : null)
+    : null;
+  const segments = findMarks(card.rawText, [{ quote: null, locationHint: card.locationHint }]);
+  const placeClass =
+    card.aiSource === "on_device" ? "quoted-note__place--device" : "quoted-note__place--cloud";
   const formattedLatency = formatLatency(card.latencyMs);
   const sortedBy =
     card.aiSource === "on_device"
       ? `${isAuthor ? "Your phone" : `${card.authorName}'s phone`} (Gemini Nano, on-device)`
       : `Cloud (${card.modelVersion ?? "gemini-3.5-flash-lite"})`;
 
+  const isPhoto = post?.inputKind === "photo";
+  const readByLabel =
+    post?.readBy === "on_device"
+      ? `${isAuthor ? "This device" : `${card.authorName}'s phone`} (Gemini Nano, on-device)`
+      : "Cloud";
+
   return (
     <div className="detail-stack">
+      {stackedCards && stackedCards.length > 1 && onSelectCard && (
+        <div className="notice-sheet__stack" role="group" aria-label="Notices at this building">
+          {stackedCards.map((item, idx) => (
+            <button
+              key={item.id}
+              type="button"
+              className="notice-sheet__stack-btn"
+              aria-pressed={item.id === card.id}
+              onClick={() => onSelectCard(item)}
+            >
+              #{idx + 1} {KIND_LABELS[item.kind].toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="detail-top">
         <div className="detail-meta-head">
           <span className={`notice-row__margin margin--${badge.tone}`}>{badge.word}</span>
@@ -104,7 +189,7 @@ export function CardDetail({
       </h2>
 
       <p className="detail-place">
-        {street === NO_STREET_LABEL ? "No street given" : card.locationHint ?? street}
+        {placeLabel}
         {card.peopleCount !== null
           ? ` · ${card.peopleCount} ${card.peopleCount === 1 ? "person" : "people"}`
           : ""}
@@ -115,9 +200,62 @@ export function CardDetail({
       </p>
 
       <div className="quoted-note quoted-note--strong">
-        <span className="quoted-note__label">What they wrote</span>
-        <p>{card.rawText}</p>
+        <span className="quoted-note__label">
+          {isPhoto ? "From a photo of a paper note" : "What they wrote"}
+        </span>
+        <p>
+          {segments.map((seg, i) =>
+            seg.placeOf !== null ? (
+              <em key={i} className={placeClass}>
+                {seg.text}
+              </em>
+            ) : (
+              <span key={i}>{seg.text}</span>
+            ),
+          )}
+        </p>
       </div>
+
+      {match && onSelectCard && (
+        <button
+          type="button"
+          className="detail-match"
+          onClick={() => onSelectCard(match)}
+        >
+          <span className="notice-sheet__match-label">
+            Possible match: {match.summary.replace(/[.\s]+$/, "")}
+            {matchPlace ? ` at ${matchPlace}` : ""}, {match.authorName}
+          </span>
+          {matchDistanceM !== null && (
+            <span className="notice-sheet__match-dist">
+              about {Math.max(10, Math.round(matchDistanceM / 10) * 10)} m
+            </span>
+          )}
+        </button>
+      )}
+
+      {extraReports && extraReports.length > 0 && (
+        <div className="extra-reports">
+          <p className="extra-reports__title">
+            Reported by {1 + extraReports.length} neighbors
+          </p>
+          <ul className="extra-reports__list" role="list">
+            {extraReports.map((report) => (
+              <li key={report.id} className="extra-reports__item">
+                {report.authorName} · {formatRelativeTime(report.clientCreatedAt)}: "{report.rawText}"
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <SecondOpinionBlock
+        card={card}
+        review={review}
+        isAuthor={isAuthor}
+        onAcceptReview={onAcceptReview}
+        onDismissReview={onDismissReview}
+      />
 
       {isAuthor ? (
         <div className="field-group">
@@ -143,6 +281,12 @@ export function CardDetail({
       <details className="detail-details">
         <summary>How this was processed</summary>
         <dl className="detail-dl">
+          {isPhoto && (
+            <>
+              <dt>Read by</dt>
+              <dd>{readByLabel}</dd>
+            </>
+          )}
           <dt>Sorted by</dt>
           <dd>{sortedBy}</dd>
           <dt>Why</dt>
@@ -170,6 +314,12 @@ export function CardDetail({
             <>
               <dt>Model</dt>
               <dd>{card.modelVersion}</dd>
+            </>
+          )}
+          {review?.model && (
+            <>
+              <dt>Review</dt>
+              <dd>{review.model}</dd>
             </>
           )}
         </dl>

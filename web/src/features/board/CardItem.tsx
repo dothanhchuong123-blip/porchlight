@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import {
   findPossibleMatch,
-  getCardProvenance,
+  formatReviewListLine,
+  getCardProvenanceParts,
   getKindVerb,
   getMarginBadge,
   NO_STREET_LABEL,
   streetOf,
 } from "../../lib/display";
 import { CATEGORY_LABELS, formatRelativeTime } from "../../lib/format";
-import type { CardDoc, PostDoc } from "../../lib/types";
+import type { CardDoc, PostDoc, ReviewDoc } from "../../lib/types";
 
 function SyncFlag({ hasPendingWrites }: { hasPendingWrites: boolean }) {
   const [prevPending, setPrevPending] = useState(hasPendingWrites);
@@ -40,13 +41,29 @@ function SyncFlag({ hasPendingWrites }: { hasPendingWrites: boolean }) {
 
 export interface CardItemProps {
   card: CardDoc;
+  post?: PostDoc | null;
   allCards: readonly CardDoc[];
+  extraReports?: readonly CardDoc[];
+  review?: ReviewDoc;
   selected: boolean;
+  hovered?: boolean;
+  onHover?: (cardId: string | null) => void;
   onSelect: (card: CardDoc) => void;
   currentUid: string | null;
 }
 
-export function CardItem({ card, allCards, selected, onSelect, currentUid }: CardItemProps) {
+export function CardItem({
+  card,
+  post = null,
+  allCards,
+  extraReports,
+  review,
+  selected,
+  hovered = false,
+  onHover,
+  onSelect,
+  currentUid,
+}: CardItemProps) {
   const badge = getMarginBadge(card);
   const verb = getKindVerb(card.kind);
   const categoryWord = CATEGORY_LABELS[card.category].toLowerCase();
@@ -56,11 +73,18 @@ export function CardItem({ card, allCards, selected, onSelect, currentUid }: Car
   const matchPlace =
     matchStreet && matchStreet !== NO_STREET_LABEL ? `on ${matchStreet}` : "nearby";
   const timeText = formatRelativeTime(card.clientCreatedAt);
-  const provenance = getCardProvenance(card, currentUid);
+  const provenanceParts = getCardProvenanceParts(
+    card,
+    currentUid,
+    review?.outcome ?? null,
+    post,
+  );
+  const reviewLine = card.aiSource === "on_device" ? formatReviewListLine(review) : null;
 
   const rowClasses = [
     "notice-row",
     card.status === "resolved" ? "notice-row--resolved" : "",
+    hovered && !selected ? "notice-row--hovered" : "",
     selected ? "notice-row--selected" : "",
   ]
     .filter(Boolean)
@@ -76,7 +100,11 @@ export function CardItem({ card, allCards, selected, onSelect, currentUid }: Car
     .join(". ");
 
   return (
-    <li className={rowClasses}>
+    <li
+      className={rowClasses}
+      onMouseEnter={() => onHover?.(card.id)}
+      onMouseLeave={() => onHover?.(null)}
+    >
       <article className="notice-row__grid">
         <span className={`notice-row__margin margin--${badge.tone}`}>{badge.word}</span>
 
@@ -109,9 +137,34 @@ export function CardItem({ card, allCards, selected, onSelect, currentUid }: Car
           )}
 
           <p className="notice-row__footnote">
-            {card.authorName} · {timeText} · {provenance}
+            {card.authorName} · {timeText} ·{" "}
+            {provenanceParts.map((part, idx) =>
+              part.onDevice ? (
+                <span key={idx} className="provenance--device">
+                  {part.text}
+                </span>
+              ) : (
+                <span key={idx}>{part.text}</span>
+              ),
+            )}
             <SyncFlag hasPendingWrites={card.hasPendingWrites} />
           </p>
+
+          {extraReports && extraReports.length > 0 && (
+            <p className="notice-row__footnote">
+              Reported by {1 + extraReports.length} neighbors
+            </p>
+          )}
+
+          {reviewLine && (
+            <p
+              className={`notice-row__footnote ${
+                reviewLine.isCritical ? "notice-row__review--critical" : ""
+              }`}
+            >
+              {reviewLine.text}
+            </p>
+          )}
         </div>
       </article>
     </li>

@@ -10,9 +10,10 @@ import { fetchOverpassMap, MAP_RADIUS_M, processOverpassData, type LatLng } from
 export interface CreateBoardProps {
   isOnline: boolean;
   authorUid: string | null;
+  returnBoardId: string;
 }
 
-export function CreateBoard({ isOnline, authorUid }: CreateBoardProps) {
+export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardProps) {
   const addressInputId = useId();
   const boardNameInputId = useId();
 
@@ -158,7 +159,7 @@ export function CreateBoard({ isOnline, authorUid }: CreateBoardProps) {
           <span className="app-header__product">Porchlight</span>
           <div className="app-header__row">
             <h1 className="app-header__title">Start a neighborhood board</h1>
-            <a href="?board=swannanoa-demo" className="btn-text btn-text--muted">
+            <a href={`?board=${encodeURIComponent(returnBoardId)}`} className="btn-text btn-text--muted">
               Back to board
             </a>
           </div>

@@ -107,6 +107,8 @@ export function clampCardDraft(
   const street = knownStreets
     ? verifyStreet(draft.street, knownStreets)
     : normalizeLocationHint(draft.street);
+  const rawDup = typeof draft.duplicateOf === "string" ? draft.duplicateOf.trim() : "";
+  const duplicateOf = rawDup.length > 0 && rawDup.length <= 128 ? rawDup : null;
   return {
     kind: isKind(draft.kind) ? draft.kind : "info",
     category: isCategory(draft.category) ? draft.category : "other",
@@ -115,6 +117,7 @@ export function clampCardDraft(
     peopleCount: normalizePeopleCount(draft.peopleCount),
     locationHint: normalizeLocationHint(draft.locationHint),
     street,
+    ...(duplicateOf ? { duplicateOf } : {}),
   };
 }
 

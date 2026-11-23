@@ -21,11 +21,15 @@ import { db } from "./firebase";
 import { formatBoardName } from "./format";
 import { decodeMapV1, type DecodedMap, type EncodedMapV1 } from "./mapdata";
 import type { PendingQueueStore } from "./pendingQueue";
+import { canClaimReview, type ReviewStore } from "./review";
 import {
   AI_SOURCES,
   CARD_STATUSES,
   CATEGORIES,
   KINDS,
+  REVIEW_FIELDS,
+  REVIEW_OUTCOMES,
+  REVIEW_STATES,
   URGENCIES,
   type AiSource,
   type BoardMeta,
@@ -33,8 +37,15 @@ import {
   type CardStatus,
   type Category,
   type GeoPoint,
+  type InputKind,
   type Kind,
   type PostDoc,
+  type ReadBy,
+  type ReviewChange,
+  type ReviewDoc,
+  type ReviewField,
+  type ReviewOutcome,
+  type ReviewState,
   type RouteCode,
   type StructuredCardDraft,
   type Urgency,
@@ -146,6 +157,14 @@ function asRouteCode(value: unknown): RouteCode {
     : "on_device_unavailable";
 }
 
+function asInputKind(value: unknown): InputKind {
+  return value === "photo" ? "photo" : "typed";
+}
+
+function asReadBy(value: unknown): ReadBy {
+  return value === "on_device" || value === "cloud" ? value : null;
+}
+
 function parseGeo(value: unknown): GeoPoint | null {
   if (typeof value !== "object" || value === null) return null;
   const g = value as Record<string, unknown>;
@@ -215,6 +234,8 @@ export function parsePostDoc(
       typeof data.cardCount === "number" && Number.isFinite(data.cardCount) ? data.cardCount : 0,
     claimedBy: asNullableString(data.claimedBy),
     claimedAt: asNullableNumber(data.claimedAt),
+    inputKind: asInputKind(data.inputKind),
+    readBy: asReadBy(data.readBy),
     geo: parseGeo(data.geo),
     clientCreatedAt,
     createdAtMs: readTimestampMs(data.createdAt, clientCreatedAt),
@@ -243,6 +264,7 @@ export function parseCardDoc(
     peopleCount: asNullableNumber(data.peopleCount),
     locationHint: asNullableString(data.locationHint),
     street: asNullableString(data.street),
+    duplicateOf: asNullableString(data.duplicateOf),
     geo: parseGeo(data.geo),
     status: asStatus(data.status),
     aiSource: rawAi === "on_device" ? "on_device" : "cloud",
@@ -446,7 +468,7 @@ export function subscribePosts(
   const postsQuery = query(
     collection(db, "boards", boardId, "posts"),
     orderBy("clientCreatedAt", "desc"),
-    limit(100),
+    limit(200),
   );
 
   return onSnapshot(
@@ -474,6 +496,8 @@ export interface CreatePostWithCardsInput {
   fallbackReason: string | null;
   latencyMs: number;
   modelVersion: string;
+  inputKind?: InputKind;
+  readBy?: ReadBy;
   geo?: GeoPoint | null;
   isOffline: boolean;
   onDeferredError?: (err: unknown) => void;
@@ -499,6 +523,8 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
     cardCount: input.items.length,
     claimedBy: null,
     claimedAt: null,
+    inputKind: input.inputKind ?? "typed",
+    readBy: input.readBy ?? null,
     geo: input.geo ?? null,
     clientCreatedAt: now,
     createdAt: serverTimestamp(),
@@ -516,6 +542,7 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
       peopleCount: item.peopleCount,
       locationHint: item.locationHint,
       street: item.street ?? null,
+      ...(item.duplicateOf ? { duplicateOf: item.duplicateOf } : {}),
       geo: input.geo ?? null,
       status: "open",
       aiSource: input.aiSource,
@@ -543,6 +570,8 @@ export interface CreatePendingPostInput {
   routeCode: RouteCode;
   routeReason: string;
   fallbackReason: string | null;
+  inputKind?: InputKind;
+  readBy?: ReadBy;
   geo?: GeoPoint | null;
   isOffline: boolean;
   onDeferredError?: (err: unknown) => void;
@@ -567,6 +596,8 @@ export async function createPendingPost(input: CreatePendingPostInput): Promise<
       cardCount: 0,
       claimedBy: null,
       claimedAt: null,
+      inputKind: input.inputKind ?? "typed",
+      readBy: input.readBy ?? null,
       geo: input.geo ?? null,
       clientCreatedAt: now,
       createdAt: serverTimestamp(),
@@ -696,4 +727,208 @@ export function createFirestorePendingQueueStore(): PendingQueueStore {
       });
     },
   };
+}
+
+function asReviewState(value: unknown): ReviewState {
+  return typeof value === "string" && (REVIEW_STATES as readonly string[]).includes(value)
+    ? (value as ReviewState)
+    : "claimed";
+}
+
+function asReviewOutcome(value: unknown): ReviewOutcome | null {
+  return typeof value === "string" && (REVIEW_OUTCOMES as readonly string[]).includes(value)
+    ? (value as ReviewOutcome)
+    : null;
+}
+
+function isReviewField(value: unknown): value is ReviewField {
+  return typeof value === "string" && (REVIEW_FIELDS as readonly string[]).includes(value);
+}
+
+export function parseReviewDoc(
+  cardId: string,
+  data: Record<string, unknown>,
+): ReviewDoc {
+  const agreed: ReviewField[] = Array.isArray(data.agreed)
+    ? data.agreed.filter(isReviewField)
+    : [];
+
+  const changes: ReviewChange[] = [];
+  if (Array.isArray(data.changes)) {
+    for (const raw of data.changes) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const item = raw as Record<string, unknown>;
+      if (!isReviewField(item.field)) continue;
+      if (typeof item.quote !== "string" || item.quote.trim().length < 3) continue;
+      const phone =
+        typeof item.phone === "string" || typeof item.phone === "number"
+          ? item.phone
+          : null;
+      const cloud =
+        typeof item.cloud === "string" || typeof item.cloud === "number"
+          ? item.cloud
+          : null;
+      changes.push({
+        field: item.field,
+        phone,
+        cloud,
+        quote: item.quote,
+      });
+    }
+  }
+
+  return {
+    cardId,
+    state: asReviewState(data.state),
+    claimedBy: asString(data.claimedBy),
+    claimedAt:
+      typeof data.claimedAt === "number" && Number.isFinite(data.claimedAt)
+        ? data.claimedAt
+        : 0,
+    attempts:
+      typeof data.attempts === "number" && Number.isFinite(data.attempts)
+        ? data.attempts
+        : 1,
+    model: asNullableString(data.model),
+    agreed,
+    changes,
+    reviewedAt: asNullableNumber(data.reviewedAt),
+    outcome: asReviewOutcome(data.outcome),
+  };
+}
+
+export function subscribeReviews(
+  boardId: string,
+  onData: (reviewsByCardId: Map<string, ReviewDoc>) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const reviewsCol = collection(db, "boards", boardId, "reviews");
+  return onSnapshot(
+    reviewsCol,
+    (snapshot) => {
+      const map = new Map<string, ReviewDoc>();
+      for (const docSnap of snapshot.docs) {
+        map.set(docSnap.id, parseReviewDoc(docSnap.id, docSnap.data()));
+      }
+      onData(map);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
+}
+
+export function createFirestoreReviewStore(): ReviewStore {
+  return {
+    async tryClaim(boardId, cardId, clientId, nowMs, leaseMs) {
+      const reviewRef = doc(db, "boards", boardId, "reviews", cardId);
+      return runTransaction(db, async (tx) => {
+        const snap = await tx.get(reviewRef);
+        if (!snap.exists()) {
+          tx.set(reviewRef, {
+            state: "claimed",
+            claimedBy: clientId,
+            claimedAt: nowMs,
+            attempts: 1,
+          });
+          return true;
+        }
+
+        const existing = parseReviewDoc(snap.id, snap.data());
+        if (!canClaimReview(existing, nowMs, leaseMs)) {
+          return false;
+        }
+
+        const nextAttempts =
+          existing.state === "failed"
+            ? Math.min(2, (existing.attempts ?? 1) + 1)
+            : (existing.attempts ?? 1);
+
+        tx.set(reviewRef, {
+          state: "claimed",
+          claimedBy: clientId,
+          claimedAt: nowMs,
+          attempts: nextAttempts,
+        });
+        return true;
+      });
+    },
+
+    async completeReview(boardId, cardId, payload) {
+      const reviewRef = doc(db, "boards", boardId, "reviews", cardId);
+      await updateDoc(reviewRef, {
+        state: "done",
+        model: payload.model,
+        agreed: payload.agreed,
+        changes: payload.changes,
+        reviewedAt: payload.reviewedAt,
+        outcome: null,
+      });
+    },
+
+    async failReview(boardId, cardId, clientId) {
+      const reviewRef = doc(db, "boards", boardId, "reviews", cardId);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(reviewRef);
+        if (!snap.exists()) return;
+        const existing = parseReviewDoc(snap.id, snap.data());
+        if (existing.state === "claimed" && existing.claimedBy === clientId) {
+          tx.update(reviewRef, {
+            state: "failed",
+          });
+        }
+      });
+    },
+  };
+}
+
+export async function acceptReviewSuggestion(
+  boardId: string,
+  card: CardDoc,
+  review: ReviewDoc,
+  isOffline: boolean,
+  onDeferredError?: (err: unknown) => void,
+): Promise<void> {
+  const cardRef = doc(db, "boards", boardId, "cards", card.id);
+  const reviewRef = doc(db, "boards", boardId, "reviews", card.id);
+  const patch: Record<string, unknown> = {};
+
+  for (const change of review.changes) {
+    if (change.field === "kind" && typeof change.cloud === "string") {
+      patch.kind = asKind(change.cloud);
+    } else if (change.field === "category" && typeof change.cloud === "string") {
+      patch.category = asCategory(change.cloud);
+    } else if (change.field === "urgency" && typeof change.cloud === "string") {
+      patch.urgency = asUrgency(change.cloud);
+    } else if (change.field === "peopleCount") {
+      patch.peopleCount =
+        typeof change.cloud === "number" && Number.isFinite(change.cloud)
+          ? Math.round(change.cloud)
+          : null;
+    } else if (change.field === "street") {
+      patch.street = typeof change.cloud === "string" ? change.cloud : null;
+    }
+  }
+
+  const batch = writeBatch(db);
+  if (Object.keys(patch).length > 0) {
+    batch.update(cardRef, patch);
+  }
+  batch.update(reviewRef, { outcome: "accepted" });
+
+  await commitOfflineSafe(batch.commit(), isOffline, onDeferredError);
+}
+
+export async function dismissReviewSuggestion(
+  boardId: string,
+  cardId: string,
+  isOffline: boolean,
+  onDeferredError?: (err: unknown) => void,
+): Promise<void> {
+  const reviewRef = doc(db, "boards", boardId, "reviews", cardId);
+  await commitOfflineSafe(
+    updateDoc(reviewRef, { outcome: "dismissed" }),
+    isOffline,
+    onDeferredError,
+  );
 }

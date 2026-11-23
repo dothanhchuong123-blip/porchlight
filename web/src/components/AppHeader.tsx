@@ -3,6 +3,7 @@ export interface AppHeaderProps {
   postCount: number;
   isOffline: boolean;
   simulatedOffline: boolean;
+  onOpenBoards?: () => void;
 }
 
 export function AppHeader({
@@ -10,6 +11,7 @@ export function AppHeader({
   postCount,
   isOffline,
   simulatedOffline,
+  onOpenBoards,
 }: AppHeaderProps) {
   let connectionText = `Connected · ${postCount} ${postCount === 1 ? "notice" : "notices"}`;
   let connectionClass = "app-header__conn app-header__conn--go";
@@ -25,7 +27,16 @@ export function AppHeader({
   return (
     <header className="app-header">
       <div className="app-header__inner">
-        <span className="app-header__product">Porchlight</span>
+        <div className="app-header__top">
+          <span className="app-header__product">Porchlight</span>
+          {onOpenBoards && (
+            <div className="app-header__actions">
+              <button type="button" className="app-header__link" onClick={onOpenBoards}>
+                Boards
+              </button>
+            </div>
+          )}
+        </div>
         <div className="app-header__row">
           <h1 className="app-header__title">{boardName}</h1>
           <span className={connectionClass} aria-live="polite" aria-atomic="true">

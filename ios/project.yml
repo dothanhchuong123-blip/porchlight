@@ -1,0 +1,116 @@
+name: Porchlight
+options:
+  bundleIdPrefix: com.porchlight
+  deploymentTarget:
+    iOS: "26.0"
+  xcodeVersion: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    exactVersion: "12.19.3"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Porchlight:
+    type: application
+    platform: iOS
+    sources:
+      - path: Porchlight
+        excludes:
+          - "**/*.md"
+      - path: GoogleService-Info.plist
+        buildPhase: resources
+    info:
+      path: Porchlight/Info.plist
+      properties:
+        CFBundleDisplayName: Porchlight
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        CFBundleURLTypes:
+          - CFBundleURLName: com.porchlight.app
+            CFBundleURLSchemes:
+              - porchlight
+        UIAppFonts:
+          - PublicSans-Regular.ttf
+          - PublicSans-Medium.ttf
+          - PublicSans-SemiBold.ttf
+          - PublicSans-Bold.ttf
+          - PublicSans-Italic.ttf
+          - JetBrainsMono-Regular.ttf
+          - JetBrainsMono-Medium.ttf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.porchlight.app
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    dependencies:
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseAppCheck
+      - package: Firebase
+        product: FirebaseAILogic
+
+  PorchlightTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: PorchlightTests
+    dependencies:
+      - target: Porchlight
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Porchlight.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Porchlight"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  PorchlightUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PorchlightUITests
+    dependencies:
+      - target: Porchlight
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Porchlight
+
+schemes:
+  Porchlight:
+    build:
+      targets:
+        Porchlight: all
+        PorchlightTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PorchlightTests
+  PorchlightUI:
+    build:
+      targets:
+        Porchlight: all
+        PorchlightUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PorchlightUITests

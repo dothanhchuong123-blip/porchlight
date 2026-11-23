@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   computeBrief,
   computeMapHeaderStatus,
+  computeReviewTally,
+  foldDuplicates,
+  formatGroupCounts,
+  formatPlaceLabel,
+  formatReviewListLine,
   getCardProvenance,
+  getCardProvenanceParts,
   groupByStreet,
   humanizeRouteCode,
   NO_STREET_LABEL,
@@ -146,6 +152,161 @@ describe("getCardProvenance", () => {
     expect(getCardProvenance(card, "b")).toBe("sorted on their phone in 4.3s");
     expect(getCardProvenance(card, null)).toBe("sorted on their phone in 4.3s");
   });
+  it("reads 'sorted on their phone, corrected by the cloud' after an accepted review", () => {
+    expect(getCardProvenance(card, "a", "accepted")).toBe(
+      "sorted on their phone, corrected by the cloud",
+    );
+    expect(getCardProvenance(card, "b", "accepted")).toBe(
+      "sorted on their phone, corrected by the cloud",
+    );
+    expect(getCardProvenanceParts(card, "a", "accepted")).toEqual([
+      { text: "sorted on their phone", onDevice: true },
+      { text: ", corrected by the cloud", onDevice: false },
+    ]);
+  });
+
+  it("keeps existing wording for typed notes across cloud and queued combinations", () => {
+    const cloudCard = {
+      aiSource: "cloud" as const,
+      routeCode: "on_device_unavailable" as const,
+      latencyMs: 1200,
+      authorUid: "a",
+      authorName: "Ray",
+    };
+    const queuedCard = {
+      ...cloudCard,
+      routeCode: "offline_queued" as const,
+    };
+    const retryCard = {
+      ...cloudCard,
+      routeCode: "cloud_retry_invalid_output" as const,
+    };
+
+    expect(getCardProvenance(cloudCard, "a", null, { inputKind: "typed", readBy: null })).toBe(
+      "sorted in the cloud",
+    );
+    expect(getCardProvenanceParts(cloudCard, "a", null, { inputKind: "typed" })).toEqual([
+      { text: "sorted in the cloud", onDevice: false },
+    ]);
+    expect(getCardProvenance(queuedCard, "a", null, { inputKind: "typed" })).toBe(
+      "saved offline, sorted in the cloud later",
+    );
+    expect(getCardProvenance(retryCard, "a", null, { inputKind: "typed" })).toBe(
+      "sorted in the cloud (retry)",
+    );
+  });
+
+  it("formats photo provenance and amber flags for every readBy × aiSource combination", () => {
+    const onDeviceSort = {
+      aiSource: "on_device" as const,
+      routeCode: "on_device_ready" as const,
+      latencyMs: 4100,
+      authorUid: "ray-uid",
+      authorName: "Ray",
+    };
+    const cloudSort = {
+      aiSource: "cloud" as const,
+      routeCode: "on_device_unavailable" as const,
+      latencyMs: 1400,
+      authorUid: "ray-uid",
+      authorName: "Ray",
+    };
+    const queuedSort = {
+      ...cloudSort,
+      routeCode: "offline_queued" as const,
+    };
+
+    // photo + readBy: on_device + aiSource: on_device
+    expect(
+      getCardProvenanceParts(onDeviceSort, "other-uid", null, {
+        inputKind: "photo",
+        readBy: "on_device",
+      }),
+    ).toEqual([{ text: "read from a photo and sorted on Ray's phone", onDevice: true }]);
+    expect(
+      getCardProvenanceParts(onDeviceSort, "ray-uid", null, {
+        inputKind: "photo",
+        readBy: "on_device",
+      }),
+    ).toEqual([{ text: "read from a photo and sorted on this device", onDevice: true }]);
+
+    // photo + readBy: on_device + aiSource: cloud (amber on first half only)
+    expect(
+      getCardProvenanceParts(cloudSort, "ray-uid", null, {
+        inputKind: "photo",
+        readBy: "on_device",
+      }),
+    ).toEqual([
+      { text: "read from a photo on this device", onDevice: true },
+      { text: ", sorted in the cloud", onDevice: false },
+    ]);
+    expect(
+      getCardProvenanceParts(queuedSort, "other-uid", null, {
+        inputKind: "photo",
+        readBy: "on_device",
+      }),
+    ).toEqual([
+      { text: "read from a photo on Ray's phone", onDevice: true },
+      { text: ", saved offline and sorted in the cloud later", onDevice: false },
+    ]);
+
+    // photo + readBy: cloud + aiSource: on_device (amber on second half only)
+    expect(
+      getCardProvenanceParts(onDeviceSort, "ray-uid", null, {
+        inputKind: "photo",
+        readBy: "cloud",
+      }),
+    ).toEqual([
+      { text: "read from a photo in the cloud, ", onDevice: false },
+      { text: "sorted on this device", onDevice: true },
+    ]);
+    expect(
+      getCardProvenanceParts(onDeviceSort, "other-uid", "accepted", {
+        inputKind: "photo",
+        readBy: "cloud",
+      }),
+    ).toEqual([
+      { text: "read from a photo in the cloud, ", onDevice: false },
+      { text: "sorted on Ray's phone", onDevice: true },
+      { text: ", corrected by the cloud", onDevice: false },
+    ]);
+
+    // photo + readBy: cloud + aiSource: cloud (zero amber)
+    expect(
+      getCardProvenanceParts(cloudSort, "ray-uid", null, {
+        inputKind: "photo",
+        readBy: "cloud",
+      }),
+    ).toEqual([{ text: "read from a photo and sorted in the cloud", onDevice: false }]);
+    expect(
+      getCardProvenanceParts(queuedSort, "ray-uid", null, {
+        inputKind: "photo",
+        readBy: "cloud",
+      }),
+    ).toEqual([
+      {
+        text: "read from a photo in the cloud, saved offline and sorted in the cloud later",
+        onDevice: false,
+      },
+    ]);
+
+    // photo + readBy: null + aiSource: on_device / cloud
+    expect(
+      getCardProvenanceParts(onDeviceSort, "other-uid", null, {
+        inputKind: "photo",
+        readBy: null,
+      }),
+    ).toEqual([
+      { text: "from a photo, ", onDevice: false },
+      { text: "sorted on Ray's phone", onDevice: true },
+    ]);
+    expect(
+      getCardProvenanceParts(cloudSort, "ray-uid", null, {
+        inputKind: "photo",
+        readBy: null,
+      }),
+    ).toEqual([{ text: "from a photo, sorted in the cloud", onDevice: false }]);
+  });
 });
 
 describe("computeMapHeaderStatus", () => {
@@ -178,5 +339,221 @@ describe("computeMapHeaderStatus", () => {
       lead: "No one is asking for help right now.",
       rest: "1 offering.",
     });
+  });
+});
+
+describe("foldDuplicates & duplicate-aware counts", () => {
+  it("folds duplicate cards into an existing open original and sorts extra reports newest first", () => {
+    const original = makeCard({ id: "orig", summary: "Need water", clientCreatedAt: 1000 });
+    const dup1 = makeCard({
+      id: "dup1",
+      duplicateOf: "orig",
+      authorName: "Ann",
+      rawText: "We also need water on Whitson",
+      clientCreatedAt: 2000,
+    });
+    const dup2 = makeCard({
+      id: "dup2",
+      duplicateOf: "orig",
+      authorName: "Ben",
+      rawText: "Out of drinking water at 210 Whitson",
+      clientCreatedAt: 3000,
+    });
+
+    const { visible, reportsByCardId } = foldDuplicates([original, dup1, dup2]);
+    expect(visible.map((c) => c.id)).toEqual(["orig"]);
+    expect(reportsByCardId.get("orig")?.map((c) => c.id)).toEqual(["dup2", "dup1"]);
+  });
+
+  it("shows the duplicate on its own again when the original is gone (deleted)", () => {
+    const dup = makeCard({ id: "dup1", duplicateOf: "missing-id" });
+    const { visible, reportsByCardId } = foldDuplicates([dup]);
+    expect(visible.map((c) => c.id)).toEqual(["dup1"]);
+    expect(reportsByCardId.size).toBe(0);
+  });
+
+  it("shows the duplicate on its own again when the original is resolved", () => {
+    const resolvedOrig = makeCard({ id: "orig", status: "resolved" });
+    const dup = makeCard({ id: "dup1", duplicateOf: "orig", status: "open" });
+    const { visible, reportsByCardId } = foldDuplicates([resolvedOrig, dup]);
+    expect(visible.map((c) => c.id)).toEqual(["orig", "dup1"]);
+    expect(reportsByCardId.size).toBe(0);
+  });
+
+  it("leaves folded duplicates out of groupByStreet, formatGroupCounts, computeBrief, and computeMapHeaderStatus", () => {
+    const orig = makeCard({
+      id: "orig",
+      kind: "need",
+      category: "water",
+      urgency: "critical",
+      summary: "Need drinking water for 2 families",
+      locationHint: "210 Whitson Ave",
+    });
+    const dup = makeCard({
+      id: "dup1",
+      duplicateOf: "orig",
+      kind: "need",
+      category: "water",
+      urgency: "critical",
+      summary: "Also out of water at 210 Whitson Ave",
+      locationHint: "210 Whitson Ave",
+    });
+    const offer = makeCard({
+      id: "off1",
+      kind: "offer",
+      category: "water",
+      urgency: "normal",
+      summary: "Bottled water available",
+      locationHint: "14 Whitson Ave",
+    });
+    const all = [orig, dup, offer];
+
+    const groups = groupByStreet(all);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.cards.map((c) => c.id)).toEqual(["orig", "off1"]);
+    expect(formatGroupCounts(all, 0)).toBe("1 need · 1 offer");
+
+    const brief = computeBrief(all);
+    expect(brief).toEqual({
+      lead: "1 critical need.",
+      text: "Need drinking water for 2 families. A water offer is on Whitson Ave.",
+    });
+
+    const header = computeMapHeaderStatus({ cards: all, unplacedCount: 0 });
+    expect(header).toEqual({
+      lead: "1 house asking for help, 1 critical.",
+      rest: "1 offering.",
+    });
+  });
+});
+
+describe("computeReviewTally & formatReviewListLine", () => {
+  it("returns null when there are no done reviews", () => {
+    expect(computeReviewTally([])).toBeNull();
+    expect(
+      computeReviewTally([
+        { state: "claimed", changes: [] },
+        { state: "failed", changes: [] },
+      ]),
+    ).toBeNull();
+  });
+
+  it("counts only done reviews and formats the tally sentence", () => {
+    const reviews = [
+      { state: "done" as const, changes: [] },
+      { state: "done" as const, changes: [] },
+      { state: "done" as const, changes: [] },
+      { state: "done" as const, changes: [] },
+      { state: "done" as const, changes: [] },
+      { state: "done" as const, changes: [] },
+      {
+        state: "done" as const,
+        changes: [
+          {
+            field: "urgency" as const,
+            phone: "normal",
+            cloud: "critical",
+            quote: "3 hours of battery left",
+          },
+        ],
+      },
+      { state: "claimed" as const, changes: [] },
+    ];
+    expect(computeReviewTally(reviews)).toBe(
+      "Cloud checked 7 phone sortings: agreed on 6.",
+    );
+  });
+
+  it("formats list review line for agreement, critical suggestion, and hides claimed", () => {
+    expect(
+      formatReviewListLine({ state: "claimed", changes: [], outcome: null }),
+    ).toBeNull();
+
+    expect(
+      formatReviewListLine({ state: "done", changes: [], outcome: null }),
+    ).toEqual({
+      text: "cloud agrees",
+      isCritical: false,
+    });
+
+    expect(
+      formatReviewListLine({
+        state: "done",
+        changes: [
+          {
+            field: "urgency",
+            phone: "normal",
+            cloud: "critical",
+            quote: "3 hours of battery left",
+          },
+        ],
+        outcome: null,
+      }),
+    ).toEqual({
+      text: 'cloud suggests critical · "3 hours of battery left"',
+      isCritical: true,
+    });
+  });
+});
+
+describe("formatPlaceLabel", () => {
+  it("formats street-only placements honestly", () => {
+    expect(
+      formatPlaceLabel(
+        { locationHint: "Bee Tree Rd by the bridge", street: "Bee Tree Road" },
+        { kind: "street", streetId: "st-bee-tree", from: 100, to: 300 },
+        "Bee Tree Road",
+      ),
+    ).toBe("Somewhere on Bee Tree Road");
+  });
+
+  it("formats estimated house placements as approximate location", () => {
+    expect(
+      formatPlaceLabel(
+        { locationHint: "112 Whitson Ave", street: "Whitson Avenue" },
+        { kind: "house", buildingId: "b-1", precision: "estimated" },
+        "Whitson Avenue",
+      ),
+    ).toBe("112 Whitson Ave · approximate location");
+  });
+
+  it("formats gps placements without locationHint as Near street (GPS)", () => {
+    expect(
+      formatPlaceLabel(
+        { locationHint: null, street: null },
+        { kind: "house", buildingId: "b-2", precision: "gps" },
+        "Park Street",
+      ),
+    ).toBe("Near Park Street (GPS)");
+    expect(
+      formatPlaceLabel(
+        { locationHint: null, street: null },
+        { kind: "house", buildingId: "b-2", precision: "gps" },
+        null,
+      ),
+    ).toBe("GPS location");
+  });
+
+  it("formats address placements using locationHint or street", () => {
+    expect(
+      formatPlaceLabel(
+        { locationHint: "100 Whitson Ave", street: "Whitson Avenue" },
+        { kind: "house", buildingId: "b-3", precision: "address" },
+        "Whitson Avenue",
+      ),
+    ).toBe("100 Whitson Ave");
+  });
+
+  it("formats unplaced or null placement with locationHint fallback or No street given", () => {
+    expect(
+      formatPlaceLabel(
+        { locationHint: "near the post office", street: null },
+        { kind: "unplaced" },
+        null,
+      ),
+    ).toBe("near the post office");
+    expect(formatPlaceLabel({ locationHint: null, street: null }, null, null)).toBe(
+      NO_STREET_LABEL,
+    );
   });
 });

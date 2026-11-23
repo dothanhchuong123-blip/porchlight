@@ -144,6 +144,58 @@ function buildSeedPosts(danaGps: GeoPoint): SeedPostSpec[] {
         },
       ],
     },
+    // Demo data: second note in different words about the same family at 210 Whitson Ave (seeded with no duplicateOf).
+    {
+      postId: "seed-ann-water",
+      rawText:
+        "Checking in for the two households at 210 Whitson Ave — all seven of us are completely out of clean water to drink.",
+      authorName: "Ann",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 3900,
+      modelVersion: "gemini-nano",
+      minutesAgo: 29,
+      cards: [
+        {
+          id: "seed-ann-water_0",
+          kind: "need",
+          category: "water",
+          urgency: "high",
+          summary: "Clean drinking water needed for 7 people at 210 Whitson",
+          peopleCount: 7,
+          locationHint: "210 Whitson Ave",
+          street: "Whitson Avenue",
+        },
+      ],
+    },
+    // Demo data: phone sorting stored with urgency: "normal" and aiSource: "on_device" that the cloud second opinion will correct to "critical".
+    {
+      postId: "seed-elena-oxygen",
+      rawText:
+        "My dad at 112 Whitson Ave is on a home oxygen concentrator with 3 hours of battery left and our power is still out.",
+      authorName: "Elena",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 4400,
+      modelVersion: "gemini-nano",
+      minutesAgo: 18,
+      cards: [
+        {
+          id: "seed-elena-oxygen_0",
+          kind: "need",
+          category: "medical",
+          urgency: "normal",
+          summary: "Home oxygen concentrator running on backup battery",
+          peopleCount: 1,
+          locationHint: "112 Whitson Ave",
+          street: "Whitson Avenue",
+        },
+      ],
+    },
     {
       postId: "seed-marcus-tree",
       rawText:

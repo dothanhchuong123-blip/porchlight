@@ -1,12 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#b84a14" />
-  <text
-    x="16"
-    y="22.5"
-    text-anchor="middle"
-    font-family="Georgia, serif"
-    font-weight="700"
-    font-size="20"
-    fill="#fffaf5"
-  >P</text>
+  <rect width="32" height="32" fill="#0F1317" />
+  <rect x="8" y="9" width="16" height="14" fill="#E3B26B" />
+  <rect x="14" y="23" width="4" height="3" fill="#F1CE93" />
 </svg>

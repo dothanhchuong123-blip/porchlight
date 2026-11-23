@@ -36,15 +36,17 @@ export const AI_SOURCE_LABELS: Record<AiSource, string> = {
   pending: "Waiting",
 };
 
+export const DEFAULT_BOARD_ID = "swannanoa-demo";
+
 export function sanitizeBoardId(raw: string | null): string {
-  if (!raw) return "elm-valley";
+  if (!raw) return DEFAULT_BOARD_ID;
   const cleaned = raw
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 48);
-  return cleaned || "elm-valley";
+  return cleaned || DEFAULT_BOARD_ID;
 }
 
 export function formatBoardName(boardId: string): string {

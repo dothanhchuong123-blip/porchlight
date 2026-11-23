@@ -18,10 +18,42 @@
   gap: 4px;
 }
 
+.app-header__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .app-header__product {
   font-size: 13px;
   line-height: 1.2;
   color: var(--ink-3);
+}
+
+.app-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.app-header__link {
+  min-height: var(--tap-min);
+  padding: 0 4px;
+  margin: -14px 0;
+  border: 0;
+  border-radius: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.app-header__link:hover {
+  color: var(--ink);
 }
 
 .app-header__row {
@@ -105,6 +137,13 @@
   flex-wrap: wrap;
 }
 
+.footer-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .toast-bar {
   position: fixed;
   left: var(--gutter);
@@ -119,7 +158,12 @@
   font-size: 15px;
   font-weight: 500;
   border-radius: 0;
-  animation: toast-up 180ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toast-bar {
+    animation: toast-up 180ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
 }
 
 @keyframes toast-up {
@@ -140,6 +184,7 @@
   }
 
   .desktop-side-panel {
+    --surface-bg: var(--paper-raised);
     display: block;
     position: sticky;
     top: 24px;
@@ -165,7 +210,9 @@
 }
 
 .mobile-compose-dock--map {
+  color-scheme: only dark;
   background-color: var(--map-night);
+  color: var(--map-text);
   border-top-color: var(--map-curb);
   padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
 }
@@ -206,15 +253,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 24px;
+  padding: 12px 24px;
   border-bottom: 1px solid var(--rule);
   background-color: var(--paper-raised);
 }
 
 .map-desktop-right__top .btn-primary {
-  min-height: 44px;
-  padding: 8px 14px;
+  min-height: var(--tap-min);
+  padding: 8px 16px;
   font-size: 14px;
+}
+
+.map-desktop-right__count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
 }
 
 .map-desktop-right__body {

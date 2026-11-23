@@ -2,8 +2,8 @@ import type { CSSProperties } from "react";
 import type { NoteSegment } from "../../lib/marks";
 
 /** Delay between each phrase being marked, in ms. Shared with the review list timing. */
-export const MARK_STEP_MS = 380;
-export const MARK_LEAD_MS = 200;
+export const MARK_STEP_MS = 260;
+export const MARK_LEAD_MS = 140;
 
 export interface NoteMarkupProps {
   rawText: string;

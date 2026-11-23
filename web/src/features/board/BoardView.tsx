@@ -1,9 +1,15 @@
-import { formatGroupCounts, groupByStreet } from "../../lib/display";
+import {
+  foldDuplicates,
+  formatGroupCounts,
+  groupByStreet,
+  NO_STREET_LABEL,
+} from "../../lib/display";
 import type {
   BoardFilter,
   CardDoc,
   OptimisticStructuringItem,
   PostDoc,
+  ReviewDoc,
 } from "../../lib/types";
 import { CardItem, PendingPostItem } from "./CardItem";
 
@@ -14,11 +20,17 @@ export type SelectedItem =
 export interface BoardViewProps {
   boardName: string;
   cards: readonly CardDoc[];
+  postsById?: ReadonlyMap<string, PostDoc>;
+  reportsByCardId?: ReadonlyMap<string, readonly CardDoc[]>;
+  reviewsByCardId?: ReadonlyMap<string, ReviewDoc>;
+  reviewTally?: string | null;
   pendingPosts: readonly PostDoc[];
   optimisticItems: readonly OptimisticStructuringItem[];
   filter: BoardFilter;
   onFilterChange: (next: BoardFilter) => void;
   selected: SelectedItem | null;
+  hoveredCardId?: string | null;
+  onHoverCard?: (cardId: string | null) => void;
   onSelectCard: (card: CardDoc) => void;
   onSelectPending: (post: PostDoc) => void;
   onStartCompose: () => void;
@@ -39,11 +51,17 @@ const FILTER_TABS: Array<{ id: BoardFilter; label: string; emptyLabel: string }>
 export function BoardView({
   boardName,
   cards,
+  postsById,
+  reportsByCardId,
+  reviewsByCardId,
+  reviewTally,
   pendingPosts,
   optimisticItems,
   filter,
   onFilterChange,
   selected,
+  hoveredCardId = null,
+  onHoverCard,
   onSelectCard,
   onSelectPending,
   onStartCompose,
@@ -52,15 +70,19 @@ export function BoardView({
   onRetry,
   currentUid,
 }: BoardViewProps) {
+  const folded = foldDuplicates(cards);
+  const visibleCards = folded.visible;
+  const effectiveReports = reportsByCardId ?? folded.reportsByCardId;
+
   const counts: Record<BoardFilter, number> = {
-    all: cards.length,
-    need: cards.filter((c) => c.kind === "need").length,
-    offer: cards.filter((c) => c.kind === "offer").length,
-    info: cards.filter((c) => c.kind === "info").length,
-    critical: cards.filter((c) => c.urgency === "critical").length,
+    all: visibleCards.length,
+    need: visibleCards.filter((c) => c.kind === "need").length,
+    offer: visibleCards.filter((c) => c.kind === "offer").length,
+    info: visibleCards.filter((c) => c.kind === "info").length,
+    critical: visibleCards.filter((c) => c.urgency === "critical").length,
   };
 
-  const filteredCards = cards.filter((card) => {
+  const filteredCards = visibleCards.filter((card) => {
     if (filter === "all") return true;
     if (filter === "critical") return card.urgency === "critical";
     return card.kind === filter;
@@ -135,7 +157,7 @@ export function BoardView({
       )}
 
       {optimisticItems.length > 0 && (
-        <ul className="notice-list" aria-live="polite">
+        <ul className="notice-list" role="list" aria-live="polite">
           {optimisticItems.map((item) => (
             <li key={item.tempId} className="notice-row notice-row--sorting">
               <div className="notice-row__grid">
@@ -158,14 +180,19 @@ export function BoardView({
         <div className="street-groups">
           {groups.map((group) => {
             const countText = formatGroupCounts(group.cards, group.pendingPosts.length);
+            const isNoStreetGroup = group.key === NO_STREET_LABEL.toLowerCase();
             return (
-              <section key={group.key} className="street-group">
+              <section
+                key={group.key}
+                id={isNoStreetGroup ? "street-group-no-street" : undefined}
+                className="street-group"
+              >
                 <div className="street-group__header">
                   <h2 className="street-group__title">{group.street}</h2>
                   {countText && <span className="street-group__counts">{countText}</span>}
                 </div>
 
-                <ul className="notice-list">
+                <ul className="notice-list" role="list">
                   {group.pendingPosts.map((post) => (
                     <PendingPostItem
                       key={post.id}
@@ -179,8 +206,13 @@ export function BoardView({
                     <CardItem
                       key={card.id}
                       card={card}
-                      allCards={cards}
+                      post={postsById?.get(card.postId)}
+                      allCards={visibleCards}
+                      extraReports={effectiveReports.get(card.id)}
+                      review={reviewsByCardId?.get(card.id)}
                       selected={selected?.type === "card" && selected.card.id === card.id}
+                      hovered={hoveredCardId === card.id}
+                      onHover={onHoverCard}
                       onSelect={onSelectCard}
                       currentUid={currentUid}
                     />
@@ -191,6 +223,8 @@ export function BoardView({
           })}
         </div>
       )}
+
+      {reviewTally && <p className="board-review-tally">{reviewTally}</p>}
     </section>
   );
 }

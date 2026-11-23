@@ -36,6 +36,9 @@ export interface NightMapProps {
   map: DecodedMap;
   placedCards: readonly PlacedCardItem[];
   selectedCardId: string | null;
+  dimmedCardIds?: ReadonlySet<string>;
+  hoveredCardId?: string | null;
+  onHoverCard?: (cardId: string | null) => void;
   activeRoute: MatchRoute | null;
   bottomSheetOpen?: boolean;
   onSelectCard: (card: CardDoc) => void;
@@ -116,8 +119,8 @@ function getBuildingPaint(card: CardDoc): {
   }
   if (card.kind === "info") {
     return {
-      fill: "#3A424C",
-      stroke: "#4A535E",
+      fill: "var(--map-house-upd)",
+      stroke: "var(--map-house-upd-edge)",
       strokeWidth: 0.9,
       porchFill: null,
       isCritical: false,
@@ -126,9 +129,9 @@ function getBuildingPaint(card: CardDoc): {
   if (card.urgency === "critical") {
     return {
       fill: "var(--map-crit)",
-      stroke: "#B9552C",
+      stroke: "var(--map-crit-deep)",
       strokeWidth: 1,
-      porchFill: "#F3A27C",
+      porchFill: "var(--map-crit-porch)",
       isCritical: true,
     };
   }
@@ -136,7 +139,7 @@ function getBuildingPaint(card: CardDoc): {
     fill: "var(--map-lit)",
     stroke: "var(--map-lit-deep)",
     strokeWidth: 1,
-    porchFill: "#F1CE93",
+    porchFill: "var(--map-lit-porch)",
     isCritical: false,
   };
 }
@@ -171,6 +174,9 @@ export function NightMap({
   map,
   placedCards,
   selectedCardId,
+  dimmedCardIds,
+  hoveredCardId = null,
+  onHoverCard,
   activeRoute,
   bottomSheetOpen = false,
   onSelectCard,
@@ -661,9 +667,13 @@ export function NightMap({
   };
 
   const handlePlacementKeyDown = (key: string, e: React.KeyboardEvent<SVGGElement>, card: CardDoc) => {
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === "Enter") {
       e.preventDefault();
       onSelectCard(card);
+      return;
+    }
+    if (e.key === " ") {
+      e.preventDefault();
       return;
     }
     if (
@@ -683,8 +693,37 @@ export function NightMap({
     }
   };
 
+  const handlePlacementKeyUp = (e: React.KeyboardEvent<SVGGElement>, card: CardDoc) => {
+    if (e.key === " ") {
+      e.preventDefault();
+      onSelectCard(card);
+    }
+  };
+
+  const zoomAtViewportCenter = useCallback(
+    (scaleFactor: number) => {
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      zoomAtClientPoint(rect.left + rect.width * 0.5, rect.top + rect.height * 0.5, scaleFactor, true);
+    },
+    [zoomAtClientPoint],
+  );
+
+  const handleFitView = useCallback(() => {
+    userInteractedRef.current = false;
+    animateViewBox(initialViewBox);
+  }, [animateViewBox, initialViewBox]);
+
   const defaultMetresPerPx = initialViewBox.w / Math.max(1, size.w);
   const currentMetresPerPx = viewBox.w / Math.max(1, size.w);
+  const labelMetresPerPx = Math.min(
+    defaultMetresPerPx * 1.15,
+    Math.max(currentMetresPerPx, defaultMetresPerPx * 0.65),
+  );
+  const canZoomIn = viewBox.w > minViewW + 1;
+  const canZoomOut = viewBox.w < maxViewW - 1;
 
   const orderedStreets = useMemo(() => sortStreetsForDraw(map.streets), [map.streets]);
   const streetPaths = useMemo(
@@ -708,8 +747,8 @@ export function NightMap({
   );
 
   const curbDeltaM = 2 * currentMetresPerPx;
-  const labelFontSize = 9.5 * defaultMetresPerPx;
-  const labelDy = 3.2 * defaultMetresPerPx;
+  const labelFontSize = 9.5 * labelMetresPerPx;
+  const labelDy = 3.2 * labelMetresPerPx;
   const houseNumFontSize = 7.5 * currentMetresPerPx;
   const countFontSize = 8.5 * currentMetresPerPx;
   const porchSizeM = 3 * currentMetresPerPx;
@@ -818,6 +857,8 @@ export function NightMap({
           {streetPlacements.map((sp) => {
             const key = `sp-${sp.card.id}`;
             const isSelected = sp.card.id === selectedCardId;
+            const isHovered = !isSelected && sp.card.id === hoveredCardId;
+            const isDimmed = Boolean(dimmedCardIds?.has(sp.card.id)) && !isSelected;
             const color = getStreetStrokeColor(sp.card);
             return (
               <g
@@ -829,13 +870,17 @@ export function NightMap({
                 role="button"
                 tabIndex={0}
                 className="map-interactive"
+                opacity={isDimmed ? 0.22 : undefined}
                 aria-label={buildAriaLabel(sp.card)}
                 onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => onHoverCard?.(sp.card.id)}
+                onMouseLeave={() => onHoverCard?.(null)}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectCard(sp.card);
                 }}
                 onKeyDown={(e) => handlePlacementKeyDown(key, e, sp.card)}
+                onKeyUp={(e) => handlePlacementKeyUp(e, sp.card)}
               >
                 {sp.paths.map((d, i) => (
                   <g key={i}>
@@ -852,6 +897,18 @@ export function NightMap({
                         fill="none"
                         stroke="var(--map-text)"
                         strokeWidth={5}
+                        vectorEffect="non-scaling-stroke"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                    {isHovered && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="var(--map-text)"
+                        strokeWidth={3.75}
+                        strokeOpacity={0.75}
                         vectorEffect="non-scaling-stroke"
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -881,6 +938,10 @@ export function NightMap({
             const d = ringToSvgPath(building.ring);
             const paint = getBuildingPaint(topCard);
             const isSelected = cards.some((c) => c.id === selectedCardId);
+            const isHovered = !isSelected && hoveredCardId !== null && cards.some((c) => c.id === hoveredCardId);
+            const isDimmed =
+              Boolean(dimmedCardIds && cards.length > 0 && cards.every((c) => dimmedCardIds.has(c.id))) &&
+              !isSelected;
             const isEstimated = precision === "estimated";
             const houseNumLabel =
               building.houseNumberText ??
@@ -896,13 +957,17 @@ export function NightMap({
                 role="button"
                 tabIndex={0}
                 className="map-interactive"
+                opacity={isDimmed ? 0.22 : undefined}
                 aria-label={buildAriaLabel(topCard)}
                 onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => onHoverCard?.(topCard.id)}
+                onMouseLeave={() => onHoverCard?.(null)}
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectCard(topCard);
                 }}
                 onKeyDown={(e) => handlePlacementKeyDown(key, e, topCard)}
+                onKeyUp={(e) => handlePlacementKeyUp(e, topCard)}
               >
                 <circle
                   cx={building.centroid[0]}
@@ -911,7 +976,7 @@ export function NightMap({
                   fill="transparent"
                 />
 
-                {paint.isCritical && (
+                {paint.isCritical && !isDimmed && (
                   <>
                     <rect
                       x={building.centroid[0] - pingSizeM * 0.5}
@@ -936,6 +1001,18 @@ export function NightMap({
                     fill="none"
                     stroke="var(--map-text)"
                     strokeWidth={3}
+                    vectorEffect="non-scaling-stroke"
+                    strokeLinejoin="round"
+                  />
+                )}
+
+                {isHovered && (
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="var(--map-text)"
+                    strokeWidth={1.75}
+                    strokeOpacity={0.75}
                     vectorEffect="non-scaling-stroke"
                     strokeLinejoin="round"
                   />
@@ -1026,6 +1103,35 @@ export function NightMap({
           </g>
         )}
       </svg>
+
+      <div className="night-map__controls" role="group" aria-label="Map zoom controls">
+        <button
+          type="button"
+          className="night-map__ctrl-btn"
+          aria-label="Zoom in"
+          disabled={!canZoomIn}
+          onClick={() => zoomAtViewportCenter(0.65)}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="night-map__ctrl-btn"
+          aria-label="Zoom out"
+          disabled={!canZoomOut}
+          onClick={() => zoomAtViewportCenter(1 / 0.65)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="night-map__ctrl-btn night-map__ctrl-btn--fit"
+          aria-label="Reset view to all notices"
+          onClick={handleFitView}
+        >
+          Fit
+        </button>
+      </div>
 
       <div className="night-map__attribution">{MAP_ATTRIBUTION}</div>
       {children}

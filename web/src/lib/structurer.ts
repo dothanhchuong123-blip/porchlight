@@ -1,12 +1,19 @@
-import { getGenerativeModel, InferenceMode, Schema } from "firebase/ai";
+import {
+  getGenerativeModel,
+  InferenceMode,
+  Schema,
+  type GenerativeModel,
+  type Part,
+} from "firebase/ai";
 import { ai } from "./firebase";
+import { PHOTO_READ_TIMEOUT_MS } from "./photo";
 import type {
   OnDeviceStatus,
   RouteCode,
   RouteDecision,
   StructuredCardDraft,
 } from "./types";
-import { CATEGORIES, KINDS, URGENCIES } from "./types";
+import { CATEGORIES, KINDS, REVIEW_FIELDS, URGENCIES } from "./types";
 import { validateStructuredOutput } from "./validator";
 
 export const CLOUD_MODEL_NAME = "gemini-3.5-flash-lite";
@@ -92,8 +99,215 @@ const onlyInCloudModel = getGenerativeModel(ai, {
   onDeviceParams: sharedOnDeviceParams,
 });
 
-/** Reads Chrome's built-in model availability directly because Firebase AI Logic does not expose it. */
-export async function getOnDeviceStatus(): Promise<OnDeviceStatus> {
+const duplicateCheckSchema = Schema.object({
+  properties: {
+    sameAs: Schema.string({
+      nullable: true,
+      description:
+        "The candidate id that represents the same request or offer from the same household or place, else null",
+    }),
+    quote: Schema.string({
+      nullable: true,
+      description:
+        "Shortest exact words copied verbatim from the new note that show it is the same request, else null",
+    }),
+  },
+});
+
+const DUPLICATE_SYSTEM_PROMPT = `You check whether a new neighbor note is reporting the same need, offer, or update as an existing candidate notice on the board.
+Return JSON matching { "sameAs": string | null, "quote": string | null }.
+
+Rules:
+- Same need from the same household or place counts as the same.
+- Same category on a different street does not.
+- When unsure, return { "sameAs": null, "quote": null }.
+- sameAs must be one of the candidate ids given, or null.
+- quote must be the shortest exact words copied verbatim from the new note that show it is the same request (3 to 120 characters, no rewording).`;
+
+const duplicateOnDeviceParams = {
+  createOptions: {
+    expectedInputs: [{ type: "text" as const, languages: ["en"] }],
+    expectedOutputs: [{ type: "text" as const, languages: ["en"] }],
+    initialPrompts: [
+      {
+        role: "system" as const,
+        content: [{ type: "text" as const, value: DUPLICATE_SYSTEM_PROMPT }],
+      },
+    ],
+  },
+  promptOptions: { responseConstraint: duplicateCheckSchema },
+};
+
+const duplicateInCloudParams = {
+  model: CLOUD_MODEL_NAME,
+  systemInstruction: DUPLICATE_SYSTEM_PROMPT,
+  generationConfig: {
+    responseMimeType: "application/json",
+    responseSchema: duplicateCheckSchema,
+  },
+};
+
+const duplicatePreferOnDeviceModel = getGenerativeModel(ai, {
+  mode: InferenceMode.PREFER_ON_DEVICE,
+  inCloudParams: duplicateInCloudParams,
+  onDeviceParams: duplicateOnDeviceParams,
+});
+
+const duplicateOnlyOnDeviceModel = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  inCloudParams: duplicateInCloudParams,
+  onDeviceParams: duplicateOnDeviceParams,
+});
+
+export async function runDuplicateInference(
+  prompt: string,
+  allowCloudFallback: boolean,
+): Promise<{ text: string; aiSource: "on_device" | "cloud" }> {
+  const model = allowCloudFallback ? duplicatePreferOnDeviceModel : duplicateOnlyOnDeviceModel;
+  const result = await model.generateContent(prompt);
+  const aiSource: "on_device" | "cloud" =
+    result.response.inferenceSource === "on_device" ? "on_device" : "cloud";
+  return {
+    text: result.response.text(),
+    aiSource,
+  };
+}
+
+const reviewReasonSchema = Schema.object({
+  properties: {
+    field: Schema.enumString({ enum: [...REVIEW_FIELDS] }),
+    quote: Schema.string({
+      description:
+        "Shortest exact words copied verbatim from that note (3 to 120 characters, no paraphrasing) that justify this field value",
+    }),
+  },
+});
+
+const reviewCardItemSchema = Schema.object({
+  properties: {
+    id: Schema.string({ description: "The exact card id given in the input" }),
+    kind: Schema.enumString({ enum: [...KINDS] }),
+    category: Schema.enumString({ enum: [...CATEGORIES] }),
+    urgency: Schema.enumString({ enum: [...URGENCIES] }),
+    peopleCount: Schema.integer({
+      nullable: true,
+      description: "Number of people affected if stated or clearly implied, else null",
+    }),
+    street: Schema.string({
+      nullable: true,
+      description: "Exact official street name from Known streets if matched, else null",
+    }),
+    reasons: Schema.array({
+      items: reviewReasonSchema,
+      description:
+        "Verbatim quotes from the note explaining urgency and any other field values",
+    }),
+  },
+});
+
+const reviewBatchSchema = Schema.object({
+  properties: {
+    items: Schema.array({
+      items: reviewCardItemSchema,
+      minItems: 1,
+      maxItems: 10,
+    }),
+  },
+});
+
+const REVIEW_SYSTEM_PROMPT = `You independently sort each disaster-affected neighbor's raw note into structured fields inside { "items": [...] }.
+For each input note (identified by id), return:
+- id: exact id from the input.
+- kind: "need" if someone needs help or items, "offer" if someone can give help or items, else "info".
+- category: one of water, food, medical, power, shelter, transport, rescue, supplies, other.
+- urgency: "critical" only for immediate danger to life (trapped, cannot breathe, insulin or oxygen concentrator or medical device battery running out today, medical emergency). "high" for urgent needs within a day (such as a household out of drinking water). Otherwise "normal".
+- peopleCount: integer only if stated or clearly implied in the note; else null.
+- street: if Known streets are provided, pick the exact official street name from that list that matches the place in the note; else null.
+- reasons: array of { "field", "quote" } for "urgency" and for any other field (kind, category, peopleCount, street) supported by a phrase in the note. Each quote MUST be copied verbatim (exact substring, 3 to 100 characters, no rewording) from that card's raw note. For example, if a note says "with 3 hours of battery left", use quote "3 hours of battery left" for urgency.`;
+
+const reviewOnlyInCloudModel = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_IN_CLOUD,
+  inCloudParams: {
+    model: CLOUD_MODEL_NAME,
+    systemInstruction: REVIEW_SYSTEM_PROMPT,
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseSchema: reviewBatchSchema,
+    },
+  },
+  onDeviceParams: sharedOnDeviceParams,
+});
+
+export async function runCloudReviewBatch(
+  prompt: string,
+): Promise<{ text: string; model: string; latencyMs: number }> {
+  const startedAtMs = performance.now();
+  const result = await reviewOnlyInCloudModel.generateContent(prompt);
+  const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
+  return {
+    text: result.response.text(),
+    model: readModelVersion(result.response, "cloud"),
+    latencyMs,
+  };
+}
+
+export const PHOTO_OFFLINE_NO_MODEL_MESSAGE =
+  "Reading a photo needs this device's model or a signal. You can type the note instead.";
+
+const PHOTO_READ_SYSTEM_PROMPT = `You transcribe handwritten or paper notes from a photo of a community bulletin board, sign-up sheet, or paper note.
+
+Output format:
+- Return plain text only. No markdown, no numbering, no bullet points, no commentary.
+- Put each separate note on the paper in its own block.
+- Separate blocks with a single line containing only: ---
+- Return at most 6 notes.
+
+Rules:
+- Copy the handwriting word for word. Do not fix spelling, do not summarize, and do not add anything.
+- Write [unclear] for any word you cannot read. Never guess names, numbers, or addresses.
+- Skip printed headers, signage, and logos. Keep names, phone-like numbers, and addresses only if they are written in the note.
+- If there is no handwriting or note in the photo, return exactly: NO NOTES`;
+
+const photoOnDeviceParams = {
+  createOptions: {
+    expectedInputs: [
+      { type: "image" as const },
+      { type: "text" as const, languages: ["en"] },
+    ],
+    expectedOutputs: [{ type: "text" as const, languages: ["en"] }],
+    initialPrompts: [
+      {
+        role: "system" as const,
+        content: [{ type: "text" as const, value: PHOTO_READ_SYSTEM_PROMPT }],
+      },
+    ],
+  },
+};
+
+const photoInCloudParams = {
+  model: CLOUD_MODEL_NAME,
+  systemInstruction: PHOTO_READ_SYSTEM_PROMPT,
+};
+
+export const readPhotoPreferOnDevice = getGenerativeModel(ai, {
+  mode: InferenceMode.PREFER_ON_DEVICE,
+  inCloudParams: photoInCloudParams,
+  onDeviceParams: photoOnDeviceParams,
+});
+
+export const readPhotoOnlyOnDevice = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_ON_DEVICE,
+  inCloudParams: photoInCloudParams,
+  onDeviceParams: photoOnDeviceParams,
+});
+
+export const readPhotoOnlyInCloud = getGenerativeModel(ai, {
+  mode: InferenceMode.ONLY_IN_CLOUD,
+  inCloudParams: photoInCloudParams,
+  onDeviceParams: photoOnDeviceParams,
+});
+
+async function readLanguageModelAvailability(createOptions: object): Promise<OnDeviceStatus> {
   const LM = (
     globalThis as unknown as {
       LanguageModel?: { availability(options?: object): Promise<string> };
@@ -101,10 +315,7 @@ export async function getOnDeviceStatus(): Promise<OnDeviceStatus> {
   ).LanguageModel;
   if (!LM) return "unsupported";
   try {
-    const state = await LM.availability({
-      expectedInputs: [{ type: "text", languages: ["en"] }],
-      expectedOutputs: [{ type: "text", languages: ["en"] }],
-    });
+    const state = await LM.availability(createOptions);
     return state === "unavailable" ||
       state === "downloadable" ||
       state === "downloading" ||
@@ -114,6 +325,22 @@ export async function getOnDeviceStatus(): Promise<OnDeviceStatus> {
   } catch {
     return "unavailable";
   }
+}
+
+/** Reads Chrome's built-in model availability directly because Firebase AI Logic does not expose it. */
+export async function getOnDeviceStatus(): Promise<OnDeviceStatus> {
+  return readLanguageModelAvailability({
+    expectedInputs: [{ type: "text", languages: ["en"] }],
+    expectedOutputs: [{ type: "text", languages: ["en"] }],
+  });
+}
+
+/** Reads Chrome's built-in multimodal availability separately from text-only availability. */
+export async function getOnDevicePhotoStatus(): Promise<OnDeviceStatus> {
+  return readLanguageModelAvailability({
+    expectedInputs: [{ type: "image" }, { type: "text", languages: ["en"] }],
+    expectedOutputs: [{ type: "text", languages: ["en"] }],
+  });
 }
 
 /** Call from a user gesture so Chrome can download Gemini Nano locally. */
@@ -351,4 +578,273 @@ export async function structureNoteInCloud(
     allowCloudFallback: true,
     knownStreets,
   });
+}
+
+export interface ReadPhotoProgress {
+  text: string;
+  source: "on_device" | "cloud" | null;
+}
+
+export interface ReadPhotoOptions {
+  imageBase64: string;
+  mimeType: "image/jpeg" | "image/png";
+  photoOnDeviceStatus: OnDeviceStatus;
+  allowCloud: boolean;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  onProgress?: (progress: ReadPhotoProgress) => void;
+}
+
+export type ReadPhotoResult =
+  | {
+      ok: true;
+      rawTranscript: string;
+      readBy: "on_device" | "cloud";
+      modelVersion: string;
+      latencyMs: number;
+    }
+  | {
+      ok: false;
+      reason: "offline_no_model" | "timeout" | "error" | "aborted";
+      message: string;
+    };
+
+function raceWithDeadline<T>(
+  promise: Promise<T>,
+  deadlineMs: number,
+  signal: AbortSignal,
+): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Aborted", "AbortError"));
+  }
+  const remainingMs = deadlineMs - Date.now();
+  if (remainingMs <= 0) {
+    return Promise.reject(new Error("PHOTO_READ_TIMEOUT"));
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      cleanup();
+      reject(new DOMException("Aborted", "AbortError"));
+    };
+    const timer = globalThis.setTimeout(() => {
+      cleanup();
+      reject(new Error("PHOTO_READ_TIMEOUT"));
+    }, remainingMs);
+
+    function cleanup() {
+      globalThis.clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+    }
+
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        cleanup();
+        resolve(value);
+      },
+      (err) => {
+        cleanup();
+        reject(err);
+      },
+    );
+  });
+}
+
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  return err instanceof Error && (err.name === "AbortError" || err.message === "Aborted");
+}
+
+function isTimeoutError(err: unknown): boolean {
+  return err instanceof Error && err.message === "PHOTO_READ_TIMEOUT";
+}
+
+async function streamPhotoTranscript(
+  model: GenerativeModel,
+  parts: Part[],
+  timeoutMs: number,
+  userSignal: AbortSignal | undefined,
+  onProgress: ((progress: ReadPhotoProgress) => void) | undefined,
+): Promise<{
+  rawTranscript: string;
+  readBy: "on_device" | "cloud";
+  modelVersion: string;
+  latencyMs: number;
+}> {
+  const startedAtMs = performance.now();
+  const deadlineMs = Date.now() + timeoutMs;
+  const attemptController = new AbortController();
+
+  const forwardAbort = () => attemptController.abort();
+  if (userSignal) {
+    if (userSignal.aborted) {
+      attemptController.abort();
+    } else {
+      userSignal.addEventListener("abort", forwardAbort, { once: true });
+    }
+  }
+
+  const timeoutHandle = globalThis.setTimeout(() => {
+    attemptController.abort();
+  }, timeoutMs);
+
+  try {
+    const streamResult = await raceWithDeadline(
+      model.generateContentStream(parts, {
+        signal: attemptController.signal,
+        timeout: timeoutMs,
+      }),
+      deadlineMs,
+      attemptController.signal,
+    );
+
+    let accumulated = "";
+    const iterator = streamResult.stream[Symbol.asyncIterator]();
+    while (true) {
+      const next = await raceWithDeadline(
+        iterator.next(),
+        deadlineMs,
+        attemptController.signal,
+      );
+      if (next.done) break;
+      const chunk = next.value;
+      const chunkText = chunk.text();
+      if (chunkText) {
+        accumulated += chunkText;
+      }
+      const chunkSource: "on_device" | "cloud" | null =
+        chunk.inferenceSource === "on_device"
+          ? "on_device"
+          : chunk.inferenceSource
+            ? "cloud"
+            : null;
+      onProgress?.({ text: accumulated, source: chunkSource });
+    }
+
+    const finalResponse = await raceWithDeadline(
+      streamResult.response,
+      deadlineMs,
+      attemptController.signal,
+    );
+    const readBy: "on_device" | "cloud" =
+      finalResponse.inferenceSource === "on_device" ? "on_device" : "cloud";
+    const finalText = finalResponse.text();
+    const rawTranscript = finalText || accumulated;
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
+
+    return {
+      rawTranscript,
+      readBy,
+      modelVersion: readModelVersion(finalResponse, readBy),
+      latencyMs,
+    };
+  } finally {
+    globalThis.clearTimeout(timeoutHandle);
+    userSignal?.removeEventListener("abort", forwardAbort);
+  }
+}
+
+/**
+ * Pass 1 multimodal photo reading with streaming output and per-pass inferenceSource tracking.
+ * Never attempts cloud inference when `allowCloud` is false.
+ */
+export async function readPhotoNotes(options: ReadPhotoOptions): Promise<ReadPhotoResult> {
+  const {
+    imageBase64,
+    mimeType,
+    photoOnDeviceStatus,
+    allowCloud,
+    timeoutMs = PHOTO_READ_TIMEOUT_MS,
+    signal,
+    onProgress,
+  } = options;
+
+  if (!allowCloud && photoOnDeviceStatus !== "available") {
+    return {
+      ok: false,
+      reason: "offline_no_model",
+      message: PHOTO_OFFLINE_NO_MODEL_MESSAGE,
+    };
+  }
+
+  const parts: Part[] = [
+    { type: "inlineData", inlineData: { mimeType, data: imageBase64 } },
+    { type: "text", text: "Read every handwritten note in this photo." },
+  ];
+
+  const primaryModel = !allowCloud
+    ? readPhotoOnlyOnDevice
+    : photoOnDeviceStatus === "available"
+      ? readPhotoPreferOnDevice
+      : readPhotoOnlyInCloud;
+
+  try {
+    const result = await streamPhotoTranscript(primaryModel, parts, timeoutMs, signal, onProgress);
+    if (!allowCloud && result.readBy !== "on_device") {
+      return {
+        ok: false,
+        reason: "offline_no_model",
+        message: PHOTO_OFFLINE_NO_MODEL_MESSAGE,
+      };
+    }
+    console.info(
+      `[PhotoRead] completed in ${result.latencyMs} ms (${result.readBy}, ${result.modelVersion})`,
+    );
+    return {
+      ok: true,
+      ...result,
+    };
+  } catch (err) {
+    if (isAbortError(err, signal)) {
+      return { ok: false, reason: "aborted", message: "" };
+    }
+
+    if (!allowCloud) {
+      return {
+        ok: false,
+        reason: isTimeoutError(err) ? "timeout" : "error",
+        message: PHOTO_OFFLINE_NO_MODEL_MESSAGE,
+      };
+    }
+
+    const canRetryCloud =
+      primaryModel !== readPhotoOnlyInCloud || !isTimeoutError(err);
+    if (!canRetryCloud) {
+      return {
+        ok: false,
+        reason: "timeout",
+        message: "Couldn't read that photo right now. You can try again or type the note instead.",
+      };
+    }
+
+    // Retry once in the cloud when online if on-device timed out/errored or cloud hit a transient error.
+    onProgress?.({ text: "", source: null });
+    try {
+      const retryResult = await streamPhotoTranscript(
+        readPhotoOnlyInCloud,
+        parts,
+        timeoutMs,
+        signal,
+        onProgress,
+      );
+      console.info(
+        `[PhotoRead] cloud retry completed in ${retryResult.latencyMs} ms (${retryResult.readBy}, ${retryResult.modelVersion})`,
+      );
+      return {
+        ok: true,
+        ...retryResult,
+      };
+    } catch (retryErr) {
+      if (isAbortError(retryErr, signal)) {
+        return { ok: false, reason: "aborted", message: "" };
+      }
+      return {
+        ok: false,
+        reason: isTimeoutError(retryErr) ? "timeout" : "error",
+        message:
+          "Couldn't read that photo right now. You can try again or type the note instead.",
+      };
+    }
+  }
 }

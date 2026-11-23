@@ -118,6 +118,7 @@ textarea {
 }
 
 dialog.sheet-dialog {
+  --surface-bg: var(--paper-raised);
   margin: auto;
   padding: 0;
   width: min(480px, calc(100vw - 32px));
@@ -140,6 +141,7 @@ dialog.sheet-dialog:modal {
 
 dialog.sheet-dialog::backdrop {
   background-color: var(--backdrop);
+  overflow: hidden;
   overscroll-behavior: contain;
 }
 
@@ -156,20 +158,14 @@ dialog.sheet-dialog::backdrop {
     background-color: var(--paper-raised);
   }
 
-  dialog.sheet-dialog--mobile-full[open] {
-    animation: sheet-up 180ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.sheet-dialog--mobile-full[open] {
+      animation: sheet-up 180ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    }
   }
 }
 
 @keyframes sheet-up {
   from { transform: translateY(16px); }
   to { transform: translateY(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
 }

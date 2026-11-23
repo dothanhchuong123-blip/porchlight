@@ -1,0 +1,198 @@
+import Foundation
+
+enum CardKind: String, CaseIterable, Codable, Sendable {
+    case need
+    case offer
+    case info
+}
+
+enum CardCategory: String, CaseIterable, Codable, Sendable {
+    case water
+    case food
+    case medical
+    case power
+    case shelter
+    case transport
+    case rescue
+    case supplies
+    case other
+}
+
+enum CardUrgency: String, CaseIterable, Codable, Sendable {
+    case critical
+    case high
+    case normal
+}
+
+enum CardStatus: String, CaseIterable, Codable, Sendable {
+    case open
+    case matched
+    case resolved
+}
+
+enum AiSource: String, CaseIterable, Codable, Sendable {
+    case onDevice = "on_device"
+    case cloud = "cloud"
+    case pending = "pending"
+}
+
+enum OnDeviceStatus: String, CaseIterable, Codable, Sendable {
+    case unsupported
+    case unavailable
+    case downloadable
+    case downloading
+    case available
+}
+
+enum RouteTarget: String, Codable, Sendable {
+    case onDevice = "on_device"
+    case cloud = "cloud"
+    case queue = "queue"
+}
+
+enum RouteCode: String, CaseIterable, Codable, Sendable {
+    case onDeviceReady = "on_device_ready"
+    case longNote = "long_note"
+    case language = "language"
+    case onDeviceUnavailable = "on_device_unavailable"
+    case onDeviceDownloading = "on_device_downloading"
+    case onDeviceUnsupported = "on_device_unsupported"
+    case offlineQueued = "offline_queued"
+    case simulatedOfflineDevice = "simulated_offline_device"
+    case simulatedOfflineQueued = "simulated_offline_queued"
+    case cloudRetryInvalidOutput = "cloud_retry_invalid_output"
+    case cloudErrorQueued = "cloud_error_queued"
+}
+
+struct RouteDecision: Equatable, Sendable {
+    let route: RouteTarget
+    let code: RouteCode
+    let reason: String
+}
+
+enum BoardFilter: String, CaseIterable, Identifiable, Sendable {
+    case all
+    case need
+    case offer
+    case critical
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: return "All"
+        case .need: return "Needs"
+        case .offer: return "Offers"
+        case .critical: return "Critical"
+        }
+    }
+}
+
+struct BoardMeta: Equatable, Sendable {
+    let name: String
+    let area: String?
+    let streetNames: [String]
+
+    static func empty(boardId: String) -> BoardMeta {
+        BoardMeta(name: DisplayHelpers.formatBoardName(boardId), area: nil, streetNames: [])
+    }
+}
+
+struct StructuredCardDraft: Identifiable, Equatable, Sendable {
+    let id: UUID
+    var kind: CardKind
+    var category: CardCategory
+    var urgency: CardUrgency
+    var summary: String
+    var peopleCount: Int?
+    var locationHint: String?
+    var street: String?
+    var quote: String?
+
+    init(
+        id: UUID = UUID(),
+        kind: CardKind,
+        category: CardCategory,
+        urgency: CardUrgency,
+        summary: String,
+        peopleCount: Int? = nil,
+        locationHint: String? = nil,
+        street: String? = nil,
+        quote: String? = nil
+    ) {
+        self.id = id
+        self.kind = kind
+        self.category = category
+        self.urgency = urgency
+        self.summary = summary
+        self.peopleCount = peopleCount
+        self.locationHint = locationHint
+        self.street = street
+        self.quote = quote
+    }
+}
+
+struct PostDoc: Identifiable, Equatable, Sendable {
+    let id: String
+    let rawText: String
+    let authorUid: String
+    let authorName: String
+    let aiSource: AiSource
+    let routeCode: RouteCode
+    let routeReason: String
+    let fallbackReason: String?
+    let latencyMs: Int?
+    let modelVersion: String?
+    let cardCount: Int
+    let claimedBy: String?
+    let claimedAt: Int64?
+    let clientCreatedAt: Int64
+    let createdAtMs: Int64
+    let hasPendingWrites: Bool
+}
+
+struct CardDoc: Identifiable, Equatable, Sendable {
+    let id: String
+    let postId: String
+    let rawText: String
+    let kind: CardKind
+    let category: CardCategory
+    let urgency: CardUrgency
+    let summary: String
+    let peopleCount: Int?
+    let locationHint: String?
+    let street: String?
+    let duplicateOf: String?
+    let status: CardStatus
+    let aiSource: AiSource
+    let routeCode: RouteCode
+    let routeReason: String
+    let fallbackReason: String?
+    let latencyMs: Int?
+    let modelVersion: String?
+    let authorUid: String
+    let authorName: String
+    let clientCreatedAt: Int64
+    let createdAtMs: Int64
+    let hasPendingWrites: Bool
+}
+
+enum StructureResult: Equatable, Sendable {
+    case structured(
+        items: [StructuredCardDraft],
+        aiSource: AiSource,
+        routeCode: RouteCode,
+        routeReason: String,
+        fallbackReason: String?,
+        latencyMs: Int,
+        modelVersion: String,
+        warnings: [String]
+    )
+    case queued(
+        routeCode: RouteCode,
+        routeReason: String,
+        fallbackReason: String?,
+        latencyMs: Int?,
+        error: String?
+    )
+}

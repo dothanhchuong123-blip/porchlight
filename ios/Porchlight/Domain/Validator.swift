@@ -1,0 +1,231 @@
+import Foundation
+
+enum ValidationResult: Equatable, Sendable {
+    case success(items: [StructuredCardDraft], warnings: [String])
+    case failure(reason: String)
+
+    var isOK: Bool {
+        if case .success = self { return true }
+        return false
+    }
+}
+
+enum Validator {
+    static let maxCards = 4
+    static let maxSummaryLength = 80
+    static let maxLocationLength = 120
+    static let maxPeopleCount = 10_000
+    static let maxQuoteLength = 120
+
+    private static func collapseWhitespace(_ string: String) -> String {
+        string.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func trimTrailingWhitespace(_ string: String) -> String {
+        var result = string
+        while let last = result.last, last.isWhitespace {
+            result.removeLast()
+        }
+        return result
+    }
+
+    /// Keeps a model-provided quote only if it really appears in the note.
+    /// Small models paraphrase; a paraphrased "quote" would highlight nothing, so it is dropped.
+    static func verifyQuote(_ raw: Any?, rawText: String?) -> String? {
+        guard let rawStr = raw as? String, let rawText else { return nil }
+        let collapsed = collapseWhitespace(rawStr)
+        let stripped = collapsed.replacingOccurrences(
+            of: #"^["'“”]+|["'“”.,;]+$"#,
+            with: "",
+            options: .regularExpression
+        )
+        guard stripped.count >= 3, stripped.count <= maxQuoteLength else { return nil }
+        let haystack = rawText
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .lowercased()
+        return haystack.contains(stripped.lowercased()) ? stripped : nil
+    }
+
+    static func clampSummary(_ raw: String) -> String {
+        let collapsed = collapseWhitespace(raw)
+        if collapsed.count <= maxSummaryLength {
+            return collapsed
+        }
+        let prefix = String(collapsed.prefix(maxSummaryLength - 1))
+        return "\(trimTrailingWhitespace(prefix))…"
+    }
+
+    static func normalizeLocationHint(_ raw: Any?) -> String? {
+        guard let rawStr = raw as? String else { return nil }
+        let collapsed = collapseWhitespace(rawStr)
+        guard !collapsed.isEmpty else { return nil }
+        let lowered = collapsed.lowercased()
+        if lowered == "null" || lowered == "none" || lowered == "n/a" {
+            return nil
+        }
+        if collapsed.count <= maxLocationLength {
+            return collapsed
+        }
+        let prefix = String(collapsed.prefix(maxLocationLength - 1))
+        return "\(trimTrailingWhitespace(prefix))…"
+    }
+
+    static func normalizePeopleCount(_ raw: Any?) -> Int? {
+        guard let num = raw as? NSNumber else { return nil }
+        if CFGetTypeID(num) == CFBooleanGetTypeID() { return nil }
+        let dbl = num.doubleValue
+        guard dbl.isFinite else { return nil }
+        let rounded = Int(floor(dbl + 0.5))
+        guard rounded >= 1 else { return nil }
+        return min(rounded, maxPeopleCount)
+    }
+
+    static func verifyStreet(_ raw: Any?, knownStreets: [String]?) -> String? {
+        guard let rawStr = raw as? String, let knownStreets, !knownStreets.isEmpty else {
+            return nil
+        }
+        let needle = collapseWhitespace(rawStr).lowercased()
+        guard !needle.isEmpty else { return nil }
+        for street in knownStreets {
+            let clean = street.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !clean.isEmpty && clean.lowercased() == needle {
+                return clean
+            }
+        }
+        return nil
+    }
+
+    static func clampCardDraft(
+        _ draft: StructuredCardDraft,
+        knownStreets: [String]? = nil
+    ) -> StructuredCardDraft {
+        let clampedSummary = clampSummary(draft.summary)
+        let summary = clampedSummary.isEmpty ? "Neighborhood update" : clampedSummary
+        let street: String? = if let knownStreets {
+            verifyStreet(draft.street, knownStreets: knownStreets)
+        } else {
+            normalizeLocationHint(draft.street)
+        }
+        return StructuredCardDraft(
+            id: draft.id,
+            kind: draft.kind,
+            category: draft.category,
+            urgency: draft.urgency,
+            summary: summary,
+            peopleCount: normalizePeopleCount(draft.peopleCount),
+            locationHint: normalizeLocationHint(draft.locationHint),
+            street: street,
+            quote: draft.quote
+        )
+    }
+
+    private static func normalizeToken(_ value: Any?) -> String? {
+        guard let str = value as? String else { return nil }
+        let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func validateStructuredOutput(
+        _ rawJsonText: String,
+        rawText: String? = nil,
+        knownStreets: [String]? = nil
+    ) -> ValidationResult {
+        let trimmed = rawJsonText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return .failure(reason: "Model returned an empty response")
+        }
+
+        guard let data = trimmed.data(using: .utf8) else {
+            return .failure(reason: "Model output was not valid JSON")
+        }
+
+        let parsed: Any
+        do {
+            parsed = try JSONSerialization.jsonObject(with: data, options: [])
+        } catch {
+            return .failure(reason: "Model output was not valid JSON")
+        }
+
+        guard let obj = parsed as? [String: Any], let rawItems = obj["items"] as? [Any] else {
+            return .failure(reason: "Model output lacked an items array")
+        }
+
+        guard !rawItems.isEmpty else {
+            return .failure(reason: "Model returned zero card items")
+        }
+
+        var warnings: [String] = []
+        let slice = Array(rawItems.prefix(maxCards))
+        if rawItems.count > maxCards {
+            warnings.append("Clamped \(rawItems.count) items to \(maxCards)")
+        }
+
+        var validItems: [StructuredCardDraft] = []
+
+        for (index, element) in slice.enumerated() {
+            guard let rawItem = element as? [String: Any] else {
+                warnings.append("Dropped item \(index + 1): not an object")
+                continue
+            }
+
+            guard let rawKind = normalizeToken(rawItem["kind"]),
+                  let kind = CardKind(rawValue: rawKind) else {
+                warnings.append("Dropped item \(index + 1): unknown or missing kind")
+                continue
+            }
+
+            guard let rawSummary = rawItem["summary"] as? String else {
+                warnings.append("Dropped item \(index + 1): missing summary")
+                continue
+            }
+
+            let summary = clampSummary(rawSummary)
+            guard !summary.isEmpty else {
+                warnings.append("Dropped item \(index + 1): blank summary")
+                continue
+            }
+
+            let rawCategory = normalizeToken(rawItem["category"])
+            let category: CardCategory
+            if let rawCategory, let parsedCat = CardCategory(rawValue: rawCategory) {
+                category = parsedCat
+            } else {
+                category = .other
+                if let rawCategory {
+                    warnings.append("Item \(index + 1): dropped unknown category \"\(rawCategory)\", used \"other\"")
+                }
+            }
+
+            let rawUrgency = normalizeToken(rawItem["urgency"])
+            let urgency: CardUrgency
+            if let rawUrgency, let parsedUrgency = CardUrgency(rawValue: rawUrgency) {
+                urgency = parsedUrgency
+            } else {
+                urgency = .normal
+                if let rawUrgency {
+                    warnings.append("Item \(index + 1): dropped unknown urgency \"\(rawUrgency)\", used \"normal\"")
+                }
+            }
+
+            validItems.append(
+                StructuredCardDraft(
+                    kind: kind,
+                    category: category,
+                    urgency: urgency,
+                    summary: summary,
+                    peopleCount: normalizePeopleCount(rawItem["peopleCount"]),
+                    locationHint: normalizeLocationHint(rawItem["locationHint"]),
+                    street: verifyStreet(rawItem["street"], knownStreets: knownStreets),
+                    quote: verifyQuote(rawItem["quote"], rawText: rawText)
+                )
+            )
+        }
+
+        if validItems.isEmpty {
+            return .failure(reason: "No valid cards extracted from model output")
+        }
+
+        return .success(items: validItems, warnings: warnings)
+    }
+}

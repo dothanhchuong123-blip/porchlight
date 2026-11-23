@@ -24,6 +24,10 @@ export type CardStatus = (typeof CARD_STATUSES)[number];
 export const AI_SOURCES = ["on_device", "cloud", "pending"] as const;
 export type AiSource = (typeof AI_SOURCES)[number];
 
+export const INPUT_KINDS = ["typed", "photo"] as const;
+export type InputKind = (typeof INPUT_KINDS)[number];
+export type ReadBy = "on_device" | "cloud" | null;
+
 export type OnDeviceStatus =
   | "unsupported"
   | "unavailable"
@@ -78,6 +82,8 @@ export interface StructuredCardDraft {
   street?: string | null;
   /** Exact phrase from the note this card came from. Client-only; drives the compose markup. */
   quote?: string | null;
+  /** ID of an existing card this draft duplicates, if confirmed by the author. */
+  duplicateOf?: string | null;
 }
 
 export interface PostDoc {
@@ -94,6 +100,8 @@ export interface PostDoc {
   cardCount: number;
   claimedBy: string | null;
   claimedAt: number | null;
+  inputKind?: InputKind;
+  readBy?: ReadBy;
   geo?: GeoPoint | null;
   clientCreatedAt: number;
   createdAtMs: number;
@@ -111,6 +119,7 @@ export interface CardDoc {
   peopleCount: number | null;
   locationHint: string | null;
   street?: string | null;
+  duplicateOf?: string | null;
   geo?: GeoPoint | null;
   status: CardStatus;
   aiSource: "on_device" | "cloud";
@@ -137,3 +146,32 @@ export interface OptimisticStructuringItem {
 }
 
 export type BoardFilter = "all" | "need" | "offer" | "info" | "critical";
+
+export const REVIEW_FIELDS = ["kind", "category", "urgency", "peopleCount", "street"] as const;
+export type ReviewField = (typeof REVIEW_FIELDS)[number];
+
+export const REVIEW_STATES = ["claimed", "done", "failed"] as const;
+export type ReviewState = (typeof REVIEW_STATES)[number];
+
+export const REVIEW_OUTCOMES = ["accepted", "dismissed"] as const;
+export type ReviewOutcome = (typeof REVIEW_OUTCOMES)[number];
+
+export interface ReviewChange {
+  field: ReviewField;
+  phone: string | number | null;
+  cloud: string | number | null;
+  quote: string;
+}
+
+export interface ReviewDoc {
+  cardId: string;
+  state: ReviewState;
+  claimedBy: string;
+  claimedAt: number;
+  attempts?: number;
+  model: string | null;
+  agreed: ReviewField[];
+  changes: ReviewChange[];
+  reviewedAt: number | null;
+  outcome: ReviewOutcome | null;
+}

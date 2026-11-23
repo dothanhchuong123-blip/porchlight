@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { getOnDeviceStatus, prepareOnDeviceModel } from "./structurer";
+import { getOnDevicePhotoStatus, getOnDeviceStatus, prepareOnDeviceModel } from "./structurer";
 import type { OnDeviceStatus } from "./types";
 
 export interface OnDeviceAiController {
   status: OnDeviceStatus | null;
+  photoStatus: OnDeviceStatus | null;
   progress: number | null;
   error: string | null;
   refresh: () => Promise<void>;
@@ -11,24 +12,33 @@ export interface OnDeviceAiController {
 }
 
 /**
- * Tracks Chrome Gemini Nano availability, polls while a download is active,
- * and allows re-attaching a progress listener to an already-running download.
+ * Tracks Chrome Gemini Nano availability (text and multimodal photo independently),
+ * polls while a download is active, and allows re-attaching a progress listener.
  */
 export function useOnDeviceAi(): OnDeviceAiController {
   const [status, setStatus] = useState<OnDeviceStatus | null>(null);
+  const [photoStatus, setPhotoStatus] = useState<OnDeviceStatus | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const next = await getOnDeviceStatus();
-    setStatus(next);
+    const [nextText, nextPhoto] = await Promise.all([
+      getOnDeviceStatus(),
+      getOnDevicePhotoStatus(),
+    ]);
+    setStatus(nextText);
+    setPhotoStatus(nextPhoto);
   }, []);
 
   useEffect(() => {
     let active = true;
-    void getOnDeviceStatus().then((next) => {
-      if (active) setStatus(next);
-    });
+    void Promise.all([getOnDeviceStatus(), getOnDevicePhotoStatus()]).then(
+      ([nextText, nextPhoto]) => {
+        if (!active) return;
+        setStatus(nextText);
+        setPhotoStatus(nextPhoto);
+      },
+    );
     return () => {
       active = false;
     };
@@ -56,5 +66,5 @@ export function useOnDeviceAi(): OnDeviceAiController {
     }
   }, [refresh]);
 
-  return { status, progress, error, refresh, startDownload };
+  return { status, photoStatus, progress, error, refresh, startDownload };
 }
