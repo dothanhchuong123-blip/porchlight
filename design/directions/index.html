@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Porchlight — Three Design Directions</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #101318;
+  --surface: #171C24;
+  --surface-2: #1F2631;
+  --ink: #F2ECE1;
+  --ink-2: #A8B1BE;
+  --border: #2C3544;
+  --amber-bg: #261E11;
+  --amber-ink: #F7BE5E;
+  --amber-border: #C47A0A;
+  --focus-ring: #8AB8FF;
+}
+@media (prefers-color-scheme: light) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="dark"])) {
+    --bg: #EAE5DC;
+    --surface: #FFFFFF;
+    --surface-2: #F5F1E8;
+    --ink: #171512;
+    --ink-2: #524B42;
+    --border: #CFC6B6;
+    --amber-bg: #FDECC8;
+    --amber-ink: #7A3D00;
+    --amber-border: #C47A0A;
+    --focus-ring: #1E4B9E;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button, a { font: inherit; color: inherit; }
+button {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink);
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.page-header {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 26px 24px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.eyebrow {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+h1 {
+  margin: 6px 0 8px;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.subtitle {
+  margin: 0;
+  max-width: 78ch;
+  color: var(--ink-2);
+  font-size: 15px;
+}
+
+.controls-bar {
+  margin-top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+.btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.btn-group button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.btn-replay {
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  border-color: var(--amber-border);
+}
+
+.gallery {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(375px, 1fr));
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 1240px) {
+  .gallery { grid-template-columns: repeat(auto-fit, minmax(375px, 1fr)); }
+}
+@media (max-width: 440px) {
+  .gallery { grid-template-columns: 1fr; padding: 16px 12px 40px; }
+}
+
+.dir-col {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dir-col__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.dir-title {
+  margin: 0;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 22px;
+  font-weight: 600;
+}
+.glow-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  white-space: nowrap;
+}
+.glow-pill--yes {
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  border-color: var(--amber-border);
+}
+.dir-fonts {
+  margin: 0;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+.dir-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dir-link {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+}
+.dir-link--primary {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+
+.phone-slot {
+  width: 375px;
+  max-width: 100%;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+  background: #0B0F14;
+}
+.phone-slot iframe {
+  display: block;
+  width: 375px;
+  max-width: 100%;
+  height: 780px;
+  border: 0;
+}
+
+.audience-fit {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+</style>
+</head>
+<body>
+<header class="page-header">
+  <span class="eyebrow">Porchlight · Design Directions Comparison · Swannanoa Demo Data</span>
+  <h1>Three concepts for phone and coordinator</h1>
+  <p class="subtitle">Side-by-side interactive 375 px mockups built with Google Fonts (OFL-licensed) and zero icons or emoji. Amber is reserved strictly for work that ran on this device.</p>
+
+  <div class="controls-bar">
+    <div class="btn-group" role="group" aria-label="Sync screen across all three directions">
+      <button type="button" data-sync-view="board" aria-pressed="true">Board (375)</button>
+      <button type="button" data-sync-view="offline" aria-pressed="false">Board Offline (375)</button>
+      <button type="button" data-sync-view="sorting" aria-pressed="false">Watch it sort — Sorting</button>
+      <button type="button" data-sync-view="landed" aria-pressed="false">Watch it sort — Landed</button>
+      <button type="button" data-sync-view="detail" aria-pressed="false">Card detail (375)</button>
+      <button type="button" class="btn-replay" id="replay-all">Replay all 3 sort animations</button>
+    </div>
+
+    <div class="btn-group" role="group" aria-label="Theme comparison override">
+      <button type="button" data-sync-theme="default" aria-pressed="true">Default themes</button>
+      <button type="button" data-sync-theme="light" aria-pressed="false">All Light (Sunlight)</button>
+      <button type="button" data-sync-theme="dark" aria-pressed="false">All Dark</button>
+    </div>
+  </div>
+</header>
+
+<main class="gallery">
+  <!-- Column A -->
+  <section class="dir-col" aria-label="Direction A: Night Porch">
+    <div class="dir-col__top">
+      <h2 class="dir-title">A. Night Porch</h2>
+      <span class="glow-pill glow-pill--yes">Uses glow — your call</span>
+    </div>
+    <p class="dir-fonts">Fonts (OFL): Fraunces, Plus Jakarta Sans, JetBrains Mono</p>
+    <div class="dir-links">
+      <a class="dir-link dir-link--primary" href="a-night-porch/index.html">Open Night Porch (4 screens)</a>
+      <a class="dir-link" href="a-night-porch/NOTES.md">Spec NOTES.md</a>
+    </div>
+    <div class="phone-slot">
+      <iframe id="frame-a" title="Night Porch interactive 375px mockup" src="a-night-porch/index.html?screen=board&chrome=0"></iframe>
+    </div>
+    <p class="audience-fit">Full-bleed dark street map where homes needing help shine like warm porch lamps and notices rise like ivory door-notes. Older neighbors read large serif quotes one house at a time, while coordinators see the entire neighborhood glow at a glance, with a Morning Light mode for sun glare.</p>
+  </section>
+
+  <!-- Column B -->
+  <section class="dir-col" aria-label="Direction B: Paper Board">
+    <div class="dir-col__top">
+      <h2 class="dir-title">B. Paper Board</h2>
+      <span class="glow-pill">No glow</span>
+    </div>
+    <p class="dir-fonts">Fonts (OFL): Bitter, Kalam, IBM Plex Sans, IBM Plex Mono</p>
+    <div class="dir-links">
+      <a class="dir-link dir-link--primary" href="b-paper-board/index.html">Open Paper Board (4 screens)</a>
+      <a class="dir-link" href="b-paper-board/NOTES.md">Spec NOTES.md</a>
+    </div>
+    <div class="phone-slot">
+      <iframe id="frame-b" title="Paper Board interactive 375px mockup" src="b-paper-board/index.html?screen=board&chrome=0"></iframe>
+    </div>
+    <p class="audience-fit">Warm church-corkboard aesthetic built around ruled 3x5 index cards with neighbor quotes in open handwriting above crisp printed fields. It connects directly to photographing handwritten bulletin notes during outages and feels immediately familiar to non-technical residents and relief teams.</p>
+  </section>
+
+  <!-- Column C -->
+  <section class="dir-col" aria-label="Direction C: Field Radio">
+    <div class="dir-col__top">
+      <h2 class="dir-title">C. Field Radio</h2>
+      <span class="glow-pill">No glow</span>
+    </div>
+    <p class="dir-fonts">Fonts (OFL): Barlow Condensed, Barlow, JetBrains Mono</p>
+    <div class="dir-links">
+      <a class="dir-link dir-link--primary" href="c-field-radio/index.html">Open Field Radio (4 screens)</a>
+      <a class="dir-link" href="c-field-radio/NOTES.md">Spec NOTES.md</a>
+    </div>
+    <div class="phone-slot">
+      <iframe id="frame-c" title="Field Radio interactive 375px mockup" src="c-field-radio/index.html?screen=board&chrome=0"></iframe>
+    </div>
+    <p class="audience-fit">High-contrast emergency signage with condensed uppercase headers, 2px frames, and an obsidian-and-amber local telemetry readout. Engineered for blinding midday sun on cracked phones so critical medical needs and offline device sorting stand out across an arm's length.</p>
+  </section>
+</main>
+
+<script>
+const FRAMES = [
+  { id: "frame-a", defaultTheme: "dark" },
+  { id: "frame-b", defaultTheme: "light" },
+  { id: "frame-c", defaultTheme: "light" }
+];
+
+let currentThemeMode = "default";
+let replayTimer = null;
+
+function broadcast(payloadFn) {
+  for (const f of FRAMES) {
+    const iframe = document.getElementById(f.id);
+    if (iframe && iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: "porchlight-sync", ...payloadFn(f) }, "*");
+    }
+  }
+}
+
+document.querySelectorAll("[data-sync-view]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    clearTimeout(replayTimer);
+    document.querySelectorAll("[data-sync-view]").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+    const v = btn.dataset.syncView;
+    if (v === "board") broadcast(() => ({ screen: "board", offline: "0" }));
+    if (v === "offline") broadcast(() => ({ screen: "board", offline: "1" }));
+    if (v === "sorting") broadcast(() => ({ screen: "sort", step: "sorting" }));
+    if (v === "landed") broadcast(() => ({ screen: "sort", step: "landed" }));
+    if (v === "detail") broadcast(() => ({ screen: "detail" }));
+  });
+});
+
+document.getElementById("replay-all").addEventListener("click", () => {
+  clearTimeout(replayTimer);
+  document.querySelectorAll("[data-sync-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.syncView === "sorting" ? "true" : "false"));
+  broadcast(() => ({ screen: "sort", step: "sorting" }));
+  replayTimer = setTimeout(() => {
+    document.querySelectorAll("[data-sync-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.syncView === "landed" ? "true" : "false"));
+    broadcast(() => ({ screen: "sort", step: "landed" }));
+  }, 1500);
+});
+
+document.querySelectorAll("[data-sync-theme]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    currentThemeMode = btn.dataset.syncTheme;
+    document.querySelectorAll("[data-sync-theme]").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+    broadcast((f) => ({
+      theme: currentThemeMode === "default" ? f.defaultTheme : currentThemeMode
+    }));
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script>
+try {
+  var p = new URLSearchParams(window.location.search);
+  var t = p.get("theme");
+  var s = (t === "light" || t === "dark") ? t : "light";
+  document.querySelector('meta[name="color-scheme"]').content = s;
+} catch (e) {
+  document.querySelector('meta[name="color-scheme"]').content = "light";
+}
+</script>
+<title>Porchlight — Direction B: Paper Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light dark;
+  --font-serif: "Bitter", Georgia, serif;
+  --font-hand: "Kalam", cursive;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Cork & Cream Light Tokens (default) */
+  --bg-studio: #D5C9B4;
+  --bg-board: #E8DFCE;
+  --bg-board-grain: rgba(110, 88, 56, 0.08);
+  --bg-card: #FFFDF7;
+  --bg-card-photo: #FAF2E1;
+  --bg-card-sub: #F6F0E2;
+  --ink: #1F1B16;
+  --ink-pen: #1B2840;
+  --ink-2: #574F45;
+  --ink-board-2: #4A4237;
+  --border-card: #D3C8B5;
+  --rule-red: #D98E87;
+  --rule-blue: #DDE5EE;
+
+  /* Amber: Porch Light — strictly on-device work ONLY */
+  --amber-bg: #FCECC9;
+  --amber-border: #C47A0A;
+  --amber-ink: #6E3D00;
+  --amber-ink-plain: #7A4400;
+  --amber-hl: #FCE5AA;
+
+  /* Semantic pairs (word + shape + color) */
+  --critical-bg: #FDE9E7;
+  --critical-ink: #961911;
+  --critical-bar: #A61D14;
+
+  --today-bg: #ECE7DD;
+  --today-ink: #3E3932;
+
+  --offer-bg: #E4F3EC;
+  --offer-ink: #14573B;
+  --offer-bar: #1A6E4B;
+
+  --cloud-bg: #E7F0FA;
+  --cloud-ink: #1C478B;
+  --cloud-border: #9BBCE6;
+
+  --offline-bg: #241F19;
+  --offline-ink: #F5EFE4;
+  --offline-amber: #F7BE5E;
+
+  /* Paper map colors */
+  --map-ground: #EFE7D6;
+  --map-road: #FFFDF7;
+  --map-curb: #B7AA94;
+  --map-house: #DFD5C2;
+  --map-house-edge: #BEB29B;
+  --map-label: #4A4237;
+  --map-route: #14573B;
+
+  --focus-ring: #1C478B;
+  --shadow-card: 0 3px 10px rgba(45, 34, 18, 0.08);
+  --shadow-stack: 4px 4px 0 #F4EFE3, 5px 5px 0 #C8BCA8, 0 5px 12px rgba(45, 34, 18, 0.09);
+  --radius-card: 4px;
+  --radius-tab: 8px;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --bg-studio: #0F0D0B;
+  --bg-board: #191612;
+  --bg-board-grain: rgba(255, 240, 215, 0.04);
+  --bg-card: #25211B;
+  --bg-card-photo: #2C261D;
+  --bg-card-sub: #1E1B16;
+  --ink: #F3EDE2;
+  --ink-pen: #EAE4D8;
+  --ink-2: #B8AEA0;
+  --ink-board-2: #C2B8A9;
+  --border-card: #423B31;
+  --rule-red: #8A4A44;
+  --rule-blue: #343C46;
+
+  --amber-bg: #362811;
+  --amber-border: #D99526;
+  --amber-ink: #F5BC5B;
+  --amber-ink-plain: #F5BC5B;
+  --amber-hl: #4A3512;
+
+  --critical-bg: #3B1B18;
+  --critical-ink: #FF8A7A;
+  --critical-bar: #FF7A6B;
+
+  --today-bg: #312C25;
+  --today-ink: #D8CFC0;
+
+  --offer-bg: #153124;
+  --offer-ink: #7ED4AE;
+  --offer-bar: #58C294;
+
+  --cloud-bg: #172A44;
+  --cloud-ink: #8BB8FF;
+  --cloud-border: #3B6094;
+
+  --offline-bg: #12100D;
+  --offline-ink: #F3EDE2;
+  --offline-amber: #F5BC5B;
+
+  --map-ground: #1F1B16;
+  --map-road: #2D2720;
+  --map-curb: #4B4337;
+  --map-house: #28231C;
+  --map-house-edge: #463E33;
+  --map-label: #C2B8A9;
+  --map-route: #7ED4AE;
+
+  --focus-ring: #8BB8FF;
+  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-stack: 4px 4px 0 #1E1A15, 5px 5px 0 #4B4337, 0 6px 14px rgba(0, 0, 0, 0.35);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg-studio);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button {
+  cursor: pointer;
+  border: 1px solid transparent;
+  background: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-card);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Studio switcher bar */
+.studio-bar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-card);
+  padding: 10px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.studio-bar__left, .studio-bar__right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.studio-bar__title { font-family: var(--font-serif); font-size: 16px; font-weight: 700; margin-right: 6px; }
+.studio-btn {
+  min-height: 44px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--border-card);
+  background: var(--bg-card-sub);
+  color: var(--ink);
+  text-decoration: none;
+}
+.studio-btn[aria-pressed="true"] { background: var(--ink); color: var(--bg-card); border-color: var(--ink); }
+.studio-btn--amber[aria-pressed="true"] { background: var(--amber-bg); color: var(--amber-ink); border-color: var(--amber-border); }
+body[data-chrome="0"] .studio-bar { display: none; }
+
+.stage { padding: 24px 16px 48px; display: flex; justify-content: center; }
+body[data-chrome="0"] .stage { padding: 0; }
+
+/* Corkboard canvas texture via pure CSS gradients (no images) */
+.cork-surface {
+  background-color: var(--bg-board);
+  background-image:
+    radial-gradient(var(--bg-board-grain) 1px, transparent 1px),
+    radial-gradient(var(--bg-board-grain) 1px, transparent 1px);
+  background-size: 18px 18px;
+  background-position: 0 0, 9px 9px;
+}
+
+.device-frame {
+  width: 375px;
+  max-width: 100%;
+  min-height: 812px;
+  color: var(--ink);
+  border: 1px solid var(--border-card);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 22px 54px rgba(31, 27, 22, 0.22);
+}
+.device-frame[data-mode="desktop"] { width: 100%; max-width: 1440px; min-height: 900px; border-radius: 12px; }
+body[data-chrome="0"] .device-frame { border: none; border-radius: 0; box-shadow: none; min-height: 100vh; }
+@media (max-width: 440px) {
+  .stage { padding: 0; }
+  .device-frame { width: 100%; border: none; border-radius: 0; box-shadow: none; }
+}
+.view-pane[hidden] { display: none !important; }
+
+/* Tactile Index Card Base */
+.index-card {
+  position: relative;
+  background-color: var(--bg-card);
+  background-image:
+    linear-gradient(to bottom, transparent 41px, var(--rule-red) 41px, var(--rule-red) 42.5px, transparent 42.5px),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--rule-blue) 27px, var(--rule-blue) 28px);
+  background-position: 0 0, 0 43px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 10px 14px 13px;
+  text-align: left;
+  width: 100%;
+  display: block;
+}
+.index-card--photo {
+  background-color: var(--bg-card-photo);
+}
+.index-card--stacked {
+  box-shadow: var(--shadow-stack);
+}
+.index-card--crit { border-top: 4px solid var(--critical-bar); }
+.index-card--offer { border-top: 4px solid var(--offer-bar); }
+.index-card--sync {
+  border-top: 4px solid var(--ink);
+  background-image:
+    linear-gradient(225deg, var(--bg-board) 12px, var(--border-card) 12px, var(--border-card) 13px, transparent 13px),
+    linear-gradient(to bottom, transparent 41px, var(--rule-red) 41px, var(--rule-red) 42.5px, transparent 42.5px),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 27px, var(--rule-blue) 27px, var(--rule-blue) 28px);
+  background-position: 0 0, 0 0, 0 43px;
+}
+
+.card-tape {
+  display: inline-block;
+  padding: 2px 8px;
+  margin-bottom: 6px;
+  background: var(--amber-hl);
+  border: 1px dashed var(--amber-border);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--amber-ink);
+}
+.card-header-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding-bottom: 8px;
+}
+.card-header-strip .stamp {
+  white-space: nowrap;
+}
+.card-where {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+/* Neighbor's words in handwritten Kalam >= 18px */
+.hand-quote {
+  margin: 8px 0 8px;
+  font-family: var(--font-hand);
+  font-size: 19px;
+  font-weight: 400;
+  line-height: 1.48;
+  color: var(--ink-pen);
+}
+
+.card-typed-fields {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-card);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.index-card--photo .card-typed-fields { background: var(--bg-card-photo); }
+.card-summary-line {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.card-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Rubber stamps & typed labels */
+.stamp {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+}
+.stamp--crit { background: var(--critical-bg); color: var(--critical-ink); border: 1px solid rgba(150, 25, 17, 0.25); }
+.stamp--today { background: var(--today-bg); color: var(--today-ink); border: 1px solid var(--border-card); }
+.stamp--offer { background: var(--offer-bg); color: var(--offer-ink); border: 1px solid rgba(20, 87, 59, 0.25); }
+.stamp--device {
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  border: 1px solid var(--amber-border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.stamp--cloud {
+  background: var(--cloud-bg);
+  color: var(--cloud-ink);
+  border: 1px solid var(--cloud-border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.stamp--sync {
+  background: var(--offline-bg);
+  color: var(--offline-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* ==================== SCREEN 1: BOARD PHONE ==================== */
+.board-phone {
+  min-height: 812px;
+  padding: 14px 14px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.board-masthead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.board-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-board-2);
+}
+.board-h1 {
+  margin: 3px 0 0;
+  font-family: var(--font-serif);
+  font-size: 31px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.board-deck-sub {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-board-2);
+  font-weight: 500;
+}
+
+.btn-ink {
+  background: var(--ink);
+  color: var(--bg-card);
+  font-weight: 700;
+  font-size: 13.5px;
+  padding: 0 14px;
+  border-radius: var(--radius-card);
+  white-space: nowrap;
+}
+.btn-paper {
+  background: var(--bg-card);
+  color: var(--ink);
+  border: 1px solid var(--border-card);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 0 12px;
+  border-radius: var(--radius-card);
+}
+
+/* Offline tape banner */
+.offline-tape {
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+.offline-tape[hidden] { display: none; }
+.offline-tape__left {
+  background: var(--offline-bg);
+  color: var(--offline-ink);
+  padding: 9px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.offline-tape__right {
+  background: var(--offline-bg);
+  color: var(--offline-amber);
+  padding: 9px 11px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  border-left: 1px dashed rgba(245, 239, 228, 0.35);
+  display: flex;
+  align-items: center;
+}
+
+/* Folded paper map card */
+.folded-map-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  padding: 10px 12px;
+  box-shadow: var(--shadow-card);
+}
+.folded-map-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.folded-map-wrap {
+  margin-top: 8px;
+  border: 1px solid var(--border-card);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.folded-map-wrap[hidden] { display: none; }
+.map-svg { display: block; width: 100%; height: auto; max-width: 100%; }
+
+/* Folder tab filters */
+.folder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.folder-tab {
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--bg-card-sub);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-tab) var(--radius-tab) 2px 2px;
+  font-family: var(--font-serif);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.folder-tab[aria-pressed="true"] {
+  background: var(--bg-card);
+  color: var(--ink);
+  border-bottom: 3px solid var(--ink);
+}
+
+.card-stack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* ==================== SCREEN 2: WATCH IT SORT ==================== */
+.sort-phone {
+  min-height: 812px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.step-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.step-tab {
+  min-height: 44px;
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--bg-card-sub);
+  border: 1px solid var(--border-card);
+  color: var(--ink-2);
+}
+.step-tab[aria-pressed="true"] {
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  border-color: var(--amber-border);
+}
+
+.notepad-sheet {
+  background-color: var(--bg-card);
+  background-image:
+    linear-gradient(to bottom, transparent 49px, var(--rule-red) 49px, var(--rule-red) 50.5px, transparent 50.5px),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 31px, var(--rule-blue) 31px, var(--rule-blue) 32px);
+  background-position: 0 0, 0 51px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: 14px;
+}
+.note-textarea {
+  margin-top: 10px;
+  width: 100%;
+  min-height: 150px;
+  border: 1px solid var(--border-card);
+  background: rgba(255, 255, 255, 0.45);
+  color: var(--ink-pen);
+  font-family: var(--font-hand);
+  font-size: 19px;
+  line-height: 1.5;
+  padding: 10px 12px;
+  border-radius: 3px;
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .note-textarea {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.hand-live {
+  margin: 12px 0 8px;
+  font-family: var(--font-hand);
+  font-size: 19.5px;
+  line-height: 1.72;
+  color: var(--ink-pen);
+}
+
+/* Signature animation: Highlighter Stroke & Pinned Cards */
+.ink-sweep-track {
+  margin-top: 10px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--today-bg);
+  border: 1px solid var(--border-card);
+  overflow: hidden;
+}
+.ink-sweep-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--amber-border);
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .notepad-sheet[data-phase="sorting"] .ink-sweep-fill {
+    animation: sweepHighlighter 1.35s ease-in-out infinite;
+  }
+  @keyframes sweepHighlighter {
+    0% { transform: scaleX(0.08); }
+    65% { transform: scaleX(0.92); }
+    100% { transform: scaleX(1); }
+  }
+}
+
+.hl-mark {
+  background: var(--amber-hl);
+  color: var(--ink);
+  padding: 2px 5px;
+  border-bottom: 2px solid var(--amber-border);
+  border-radius: 2px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.hl-mark.is-active {
+  background: var(--amber-border);
+  color: #FFFFFF;
+}
+.hl-place {
+  font-style: normal;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pinned-results { display: flex; flex-direction: column; gap: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pinned-results.is-animating .index-card {
+    animation: pinCardSettle 340ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+  }
+  .pinned-results.is-animating .index-card:nth-child(2) { animation-delay: 120ms; }
+  @keyframes pinCardSettle {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+.gps-row {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: var(--bg-card-sub);
+  border: 1px solid var(--border-card);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.btn-amber-stamp {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  background: var(--amber-bg);
+  color: var(--amber-ink);
+  border: 2px solid var(--amber-border);
+  font-family: var(--font-serif);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+/* ==================== SCREEN 3: CARD DETAIL ==================== */
+.detail-phone {
+  min-height: 812px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.detail-ledger {
+  margin: 10px 0 12px;
+  border-top: 1px solid var(--border-card);
+  border-bottom: 1px solid var(--border-card);
+  padding: 10px 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 12px;
+  background: var(--bg-card);
+}
+.ledger-k {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-2);
+}
+.ledger-v {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.opinion-slip {
+  background: var(--bg-card-sub);
+  border: 1px solid var(--border-card);
+  border-radius: 3px;
+  padding: 11px;
+  margin-bottom: 12px;
+}
+.opinion-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; }
+.opinion-table caption { text-align: left; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
+.opinion-table th, .opinion-table td {
+  padding: 6px;
+  border-top: 1px solid var(--border-card);
+  text-align: left;
+  vertical-align: top;
+}
+.col-phone { background: var(--amber-bg); color: var(--amber-ink); font-weight: 700; }
+.col-cloud { background: var(--cloud-bg); color: var(--cloud-ink); font-weight: 700; }
+.row-diff td, .row-diff th { background: var(--critical-bg); }
+.cell-crit { color: var(--critical-ink); font-weight: 700; }
+.quote-clue td {
+  background: var(--critical-bg);
+  color: var(--critical-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border-top: none;
+  padding-top: 0;
+}
+
+.proc-details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-serif);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.proc-dl {
+  margin: 6px 0 0;
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  gap: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.proc-dl dt { color: var(--ink-2); }
+.proc-dl dd { margin: 0; font-weight: 500; }
+
+/* ==================== SCREEN 4: DESKTOP 1440 ==================== */
+.desktop-board {
+  display: grid;
+  grid-template-columns: 38% 62%;
+  min-height: 900px;
+}
+.desk-left {
+  padding: 24px;
+  border-right: 1px solid var(--border-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: rgba(255, 253, 247, 0.28);
+}
+:root:has(> head > meta[name="color-scheme"][content="dark"]) .desk-left {
+  background: rgba(15, 13, 11, 0.35);
+}
+.desk-right {
+  padding: 24px 28px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.desk-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.brief-slip {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-left: 4px solid var(--cloud-ink);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-card);
+}
+
+@media (forced-colors: active) {
+  .index-card, .notepad-sheet, .opinion-slip, .folded-map-card, .stamp, .offline-tape {
+    border: 1px solid CanvasText;
+  }
+  button[aria-pressed="true"] { outline: 2px solid Highlight; }
+}
+</style>
+</head>
+<body data-chrome="1">
+<nav class="studio-bar" aria-label="Mockup view controls">
+  <div class="studio-bar__left">
+    <span class="studio-bar__title">B. Paper Board</span>
+    <button type="button" class="studio-btn" data-screen-btn="board" aria-pressed="true">Board 375</button>
+    <button type="button" class="studio-btn" data-screen-btn="sort" aria-pressed="false">Watch it sort 375</button>
+    <button type="button" class="studio-btn" data-screen-btn="detail" aria-pressed="false">Card detail 375</button>
+    <button type="button" class="studio-btn" data-screen-btn="desktop" aria-pressed="false">Desktop 1440</button>
+  </div>
+  <div class="studio-bar__right">
+    <button type="button" class="studio-btn studio-btn--amber" id="toggle-offline" aria-pressed="false">Offline: Off</button>
+    <button type="button" class="studio-btn" id="toggle-theme" aria-pressed="false">Theme: Light</button>
+    <a class="studio-btn" href="../index.html">Back to all 3</a>
+  </div>
+</nav>
+
+<main class="stage">
+  <div class="device-frame cork-surface" id="device-frame" data-mode="phone">
+
+    <!-- ==================== SCREEN 1: BOARD PHONE ==================== -->
+    <section class="view-pane board-phone" id="view-board" aria-label="Swannanoa noticeboard on phone">
+      <header class="board-masthead">
+        <div>
+          <span class="board-kicker" id="b-sync-label">Swannanoa Relief Board · Synced</span>
+          <h1 class="board-h1">Swannanoa</h1>
+          <p class="board-deck-sub">4 needs (2 critical) · 3 offers · 1 waiting to sync</p>
+        </div>
+        <button type="button" class="btn-ink" id="btn-to-sort">Post a note</button>
+      </header>
+
+      <div class="offline-tape" id="b-offline-tape" role="status" hidden>
+        <div class="offline-tape__left">No signal · cards saved on this phone</div>
+        <div class="offline-tape__right">This phone still sorts</div>
+      </div>
+
+      <!-- Folded neighborhood paper map strip -->
+      <div class="folded-map-card">
+        <div class="folded-map-top">
+          <div>
+            <strong style="font-family:var(--font-serif); font-size:14px;">Street map · Whitson &amp; Park</strong>
+            <div style="font-size:12px; color:var(--ink-2);">150 m route between 100 Whitson and 204 Park</div>
+          </div>
+          <button type="button" class="btn-paper" id="toggle-paper-map" aria-expanded="false">Show map</button>
+        </div>
+        <div class="folded-map-wrap" id="b-phone-map-wrap" hidden>
+          <svg class="map-svg" id="b-map-phone-svg" data-kind="map" viewBox="0 0 347 190" role="img" aria-label="Swannanoa paper street map"></svg>
+        </div>
+      </div>
+
+      <div class="folder-tabs" role="group" aria-label="Filter index cards">
+        <button type="button" class="folder-tab" data-filter="all" aria-pressed="true">All 6</button>
+        <button type="button" class="folder-tab" data-filter="critical" aria-pressed="false">Critical 2</button>
+        <button type="button" class="folder-tab" data-filter="need" aria-pressed="false">Needs 3</button>
+        <button type="button" class="folder-tab" data-filter="offer" aria-pressed="false">Offers 2</button>
+      </div>
+
+      <ul class="card-stack" id="b-phone-cards" role="list"></ul>
+    </section>
+
+    <!-- ==================== SCREEN 2: WATCH IT SORT ==================== -->
+    <section class="view-pane sort-phone" id="view-sort" aria-label="Watch this phone sort a handwritten note" hidden>
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h1 style="margin:0; font-family:var(--font-serif); font-size:25px;">Pin a new card</h1>
+        <button type="button" class="btn-paper" data-nav="board">Back to board</button>
+      </div>
+
+      <div class="step-tabs" role="group" aria-label="Sorting preview states">
+        <button type="button" class="step-tab" data-sort-step="typed" aria-pressed="true">1. Typed</button>
+        <button type="button" class="step-tab" data-sort-step="sorting" aria-pressed="false">2. Sorting</button>
+        <button type="button" class="step-tab" data-sort-step="landed" aria-pressed="false">3. Landed</button>
+      </div>
+
+      <!-- State 1 -->
+      <div id="b-sort-typed">
+        <div class="notepad-sheet">
+          <div class="card-header-strip">
+            <span class="stamp stamp--device">No signal · this phone sorts locally</span>
+            <span class="card-where">Maya on Whitson Ave</span>
+          </div>
+          <label for="b-compose-text" style="display:block; margin-top:8px; font-family:var(--font-serif); font-size:13.5px; font-weight:700;">Write in your own words</label>
+          <textarea class="note-textarea" id="b-compose-text">Mrs. Lopez at 100 Whitson Ave needs her insulin kept cold, power has been out since Tuesday night. Also I have a gas generator at 204 Park St with extra cords if anyone needs medical power.</textarea>
+
+          <div class="gps-row">
+            <div>
+              <strong style="display:block; font-size:13px;">Pin GPS location</strong>
+              <span style="font-size:12px; color:var(--ink-2);">Works offline without cell service</span>
+            </div>
+            <button type="button" role="switch" aria-checked="true" class="btn-paper" id="b-gps-switch">On</button>
+          </div>
+
+          <button type="button" class="btn-amber-stamp" id="b-run-sort">Sort on this phone</button>
+          <button type="button" class="btn-paper" style="width:100%; margin-top:8px;">Take photo of a paper note</button>
+        </div>
+      </div>
+
+      <!-- State 2 -->
+      <div id="b-sort-sorting" hidden>
+        <div class="notepad-sheet" data-phase="sorting" aria-live="polite">
+          <div class="card-header-strip">
+            <span class="stamp stamp--device">Sorting on this phone…</span>
+            <span class="card-where">Gemini Nano · offline</span>
+          </div>
+          <p class="hand-live">“Mrs. Lopez at 100 Whitson Ave needs her insulin kept cold, power has been out since Tuesday night. Also I have a gas generator at 204 Park St with extra cords if anyone needs medical power.”</p>
+          <div class="ink-sweep-track" aria-hidden="true"><div class="ink-sweep-fill"></div></div>
+          <p style="margin:10px 0 0; font-family:var(--font-mono); font-size:12px; color:var(--amber-ink); font-weight:600;">Highlighting streets, needs, and offers on this phone…</p>
+        </div>
+        <button type="button" class="btn-paper" style="width:100%; margin-top:10px;" id="b-jump-landed">Show index cards</button>
+      </div>
+
+      <!-- State 3 -->
+      <div id="b-sort-landed" hidden>
+        <div class="notepad-sheet" data-phase="landed" aria-live="polite">
+          <div class="card-header-strip">
+            <span class="stamp stamp--device">Sorted on this phone in 4.1s</span>
+            <span class="card-where">Note stayed on phone</span>
+          </div>
+          <p class="hand-live">
+            “<span class="hl-mark" data-ref="0">Mrs. Lopez at <em class="hl-place">100 Whitson Ave</em> needs her insulin kept cold, power has been out since Tuesday night.</span> Also <span class="hl-mark" data-ref="1">I have a gas generator at <em class="hl-place">204 Park St</em> with extra cords if anyone needs medical power.</span>”
+          </p>
+          <p style="margin:0; font-size:12.5px; font-weight:600; color:var(--ink-2);">2 index cards written from your note: 1 critical need, 1 offer</p>
+        </div>
+
+        <div class="pinned-results is-animating" id="b-pinned-results">
+          <button type="button" class="index-card index-card--crit" data-card-pick="0">
+            <div class="card-header-strip">
+              <span class="stamp stamp--crit">Critical · Need · Medical</span>
+              <span class="card-where">100 Whitson Ave · 1 person</span>
+            </div>
+            <p class="hand-quote" style="font-size:18px; margin:4px 0;">“Mrs. Lopez at 100 Whitson Ave needs her insulin kept cold…”</p>
+            <div class="card-typed-fields">
+              <p class="card-summary-line">Insulin needs to stay cold, no power since Tuesday</p>
+              <div class="card-stamps"><span class="stamp stamp--device">Card 1 from quote above</span></div>
+            </div>
+          </button>
+
+          <button type="button" class="index-card index-card--offer" data-card-pick="1">
+            <div class="card-header-strip">
+              <span class="stamp stamp--offer">Offer · Power</span>
+              <span class="card-where">204 Park St</span>
+            </div>
+            <p class="hand-quote" style="font-size:18px; margin:4px 0;">“I have a gas generator at 204 Park St with extra cords…”</p>
+            <div class="card-typed-fields">
+              <p class="card-summary-line">Gas generator and cords for medical power</p>
+              <div class="card-stamps"><span class="stamp stamp--device">Card 2 from quote above</span></div>
+            </div>
+          </button>
+        </div>
+
+        <button type="button" class="btn-amber-stamp" id="b-replay-sort">Replay highlight animation</button>
+        <button type="button" class="btn-ink" style="width:100%;" data-nav="board">Pin 2 cards to Swannanoa</button>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN 3: CARD DETAIL ==================== -->
+    <section class="view-pane detail-phone" id="view-detail" aria-label="Index card detail" hidden>
+      <div class="index-card">
+        <div class="card-header-strip">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <span class="stamp stamp--today" id="b-detail-pill">Need · Medical</span>
+            <span class="stamp stamp--device">On Elena's phone</span>
+          </div>
+          <button type="button" class="btn-paper" data-nav="board">Close</button>
+        </div>
+
+        <h1 class="hand-quote" style="font-size:21px; margin:10px 0 8px;">“My dad at <em class="hl-place" style="background:var(--amber-hl); padding:0 4px;">112 Whitson Ave</em> is on a home oxygen concentrator with 3 hours of battery left and our power is still out.”</h1>
+
+        <p class="card-summary-line" style="margin-bottom:8px;">Summary: Home oxygen concentrator running on backup battery</p>
+
+        <div class="detail-ledger">
+          <div><span class="ledger-k">Location</span><span class="ledger-v">112 Whitson Ave (approx.)</span></div>
+          <div><span class="ledger-k">People</span><span class="ledger-v">1 person</span></div>
+          <div><span class="ledger-k">Posted by</span><span class="ledger-v">Elena · 18 min ago</span></div>
+          <div><span class="ledger-k">Possible match</span><span class="ledger-v">Dana generator (180 m)</span></div>
+        </div>
+
+        <div class="opinion-slip">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <h2 style="margin:0; font-family:var(--font-serif); font-size:15px;">Second opinion</h2>
+            <span class="stamp stamp--cloud">Cloud checked</span>
+          </div>
+          <table class="opinion-table">
+            <caption>Phone card fields compared with cloud review</caption>
+            <thead>
+              <tr>
+                <th scope="col">Field</th>
+                <th scope="col" class="col-phone">This phone</th>
+                <th scope="col" class="col-cloud">Cloud</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Type</th><td class="col-phone">Need</td><td class="col-cloud">Need</td></tr>
+              <tr><th scope="row">Category</th><td class="col-phone">Medical</td><td class="col-cloud">Medical</td></tr>
+              <tr class="row-diff"><th scope="row">Urgency</th><td class="col-phone">Normal</td><td class="col-cloud cell-crit">Critical</td></tr>
+              <tr class="quote-clue"><td colspan="3">Clue: “3 hours of battery left”</td></tr>
+              <tr><th scope="row">People</th><td class="col-phone">1 person</td><td class="col-cloud">1 person</td></tr>
+            </tbody>
+          </table>
+          <p id="b-opinion-msg" style="margin:8px 0 0; font-size:12.5px; font-weight:600; color:var(--ink-2);" aria-live="polite">Cloud suggests updating Urgency to Critical.</p>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <button type="button" id="b-accept-cloud" style="flex:1; background:var(--cloud-ink); color:#FFFFFF; font-size:13px; font-weight:700;">Use the cloud's answer</button>
+            <button type="button" class="btn-paper" id="b-keep-mine">Keep mine</button>
+          </div>
+        </div>
+
+        <details class="proc-details" open>
+          <summary>How this was processed</summary>
+          <dl class="proc-dl">
+            <dt>Sorted by</dt><dd>Elena's phone (Gemini Nano, on-device)</dd>
+            <dt>Why</dt><dd>On-device model was ready</dd>
+            <dt>Time</dt><dd>4.4s</dd>
+            <dt>Sync</dt><dd>Sent to the board</dd>
+            <dt>Street</dt><dd>Whitson Avenue (from '112 Whitson Ave')</dd>
+            <dt>Review</dt><dd>gemini-3.5-flash-lite (cloud)</dd>
+          </dl>
+        </details>
+      </div>
+    </section>
+
+    <!-- ==================== SCREEN 4: DESKTOP 1440 ==================== -->
+    <section class="view-pane desktop-board" id="view-desktop" aria-label="Coordinator corkboard desktop" hidden>
+      <aside class="desk-left" aria-label="Board summary and map">
+        <div>
+          <span class="board-kicker">Swannanoa Community Corkboard</span>
+          <h1 class="board-h1" style="font-size:36px;">Swannanoa</h1>
+          <p class="board-deck-sub">4 needs (2 critical) · 3 offers · 1 road update · 1 waiting to sync</p>
+        </div>
+
+        <div class="brief-slip">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span class="stamp stamp--cloud">Cloud situation brief</span>
+            <span style="font-family:var(--font-mono); font-size:11px; color:var(--ink-2);">5 phone sortings checked: 4 agreed</span>
+          </div>
+          <p style="margin:0; font-size:13.5px; line-height:1.45;">2 critical medical needs on Whitson Ave and South Ave. Dana's generator at 204 Park St is 150 m from Mrs. Lopez.</p>
+        </div>
+
+        <div class="folded-map-card">
+          <strong style="display:block; font-family:var(--font-serif); font-size:14px; margin-bottom:8px;">Pinned street map</strong>
+          <svg class="map-svg" id="b-map-desktop-svg" data-kind="map" viewBox="0 0 460 270" role="img" aria-label="Swannanoa pinned paper street map"></svg>
+        </div>
+
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-ink" style="flex:1;" data-nav="sort">Pin a new note</button>
+          <button type="button" class="btn-paper" id="b-desk-offline" aria-pressed="false">Simulate no signal</button>
+        </div>
+      </aside>
+
+      <div class="desk-right">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+          <div class="folder-tabs" role="group" aria-label="Desktop board filters">
+            <button type="button" class="folder-tab" aria-pressed="true">All 8</button>
+            <button type="button" class="folder-tab" aria-pressed="false">Critical 2</button>
+            <button type="button" class="folder-tab" aria-pressed="false">Needs 4</button>
+            <button type="button" class="folder-tab" aria-pressed="false">Offers 3</button>
+            <button type="button" class="folder-tab" aria-pressed="false">From photo 1</button>
+          </div>
+          <span class="stamp stamp--device">Amber = sorted on a phone</span>
+        </div>
+
+        <ul class="desk-grid" id="b-desktop-cards" role="list"></ul>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<script>
+const CARDS = [
+  {
+    id: "lopez",
+    tone: "crit",
+    badge: "Critical · Need · Medical",
+    badgeCls: "stamp--crit",
+    where: "100 Whitson Ave · 15 min ago",
+    quote: "“Mrs. Lopez at 100 Whitson Ave needs her insulin kept cold, power has been out since Tuesday night.”",
+    summary: "1 person · Matched: Dana generator at 204 Park St (150 m)",
+    photo: false,
+    stacked: false,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--device", text: "Sorted on Mrs. Lopez's phone · 4.3s" },
+      { cls: "stamp--cloud", text: "Cloud agrees" }
+    ]
+  },
+  {
+    id: "hayes",
+    tone: "crit",
+    badge: "Critical · Need · Power",
+    badgeCls: "stamp--crit",
+    where: "125 South Ave · 24 min ago",
+    quote: "“125 South Ave — Mr. Hayes on home oxygen, 2 hours of battery left. Need generator or backup power today.”",
+    summary: "1 person · Backup power needed for home oxygen",
+    photo: true,
+    stacked: false,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--device", text: "Read from photo & sorted on this phone · 5.1s" }
+    ]
+  },
+  {
+    id: "elena",
+    tone: "need",
+    badge: "Need · Medical",
+    badgeCls: "stamp--today",
+    where: "112 Whitson Ave · 18 min ago",
+    quote: "“My dad at 112 Whitson Ave is on a home oxygen concentrator with 3 hours of battery left and our power is still out.”",
+    summary: "1 person · Home oxygen running on backup battery",
+    photo: false,
+    stacked: false,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--device", text: "Sorted on Elena's phone · 4.4s" },
+      { cls: "stamp--cloud", text: "Cloud suggests Critical" }
+    ]
+  },
+  {
+    id: "ray",
+    tone: "need",
+    badge: "Today · Need · Water",
+    badgeCls: "stamp--today",
+    where: "210 Whitson Ave · 38 min ago",
+    quote: "“Two families at 210 Whitson Ave are out of drinking water, 7 people total including two kids.”",
+    summary: "7 people · Reported by 2 neighbors (Ray & Ann)",
+    photo: false,
+    stacked: true,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--today", text: "Reported by 2 neighbors" },
+      { cls: "stamp--device", text: "Sorted on Ray's phone · 3.2s" },
+      { cls: "stamp--cloud", text: "Cloud agrees" }
+    ]
+  },
+  {
+    id: "dana",
+    tone: "offer",
+    badge: "Offer · Power",
+    badgeCls: "stamp--offer",
+    where: "204 Park St (GPS) · 22 min ago",
+    quote: "“I have a gas generator on Park St and extra extension cords if a neighbor needs cold storage or medical power.”",
+    summary: "Generator and cords available · Matches 100 Whitson Ave",
+    photo: false,
+    stacked: false,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--device", text: "Sorted on Dana's phone · 4.1s" }
+    ]
+  },
+  {
+    id: "maya",
+    tone: "sync",
+    badge: "Offer · Supplies",
+    badgeCls: "stamp--offer",
+    where: "118 Whitson Ave · 2 min ago",
+    quote: "“Have 4 blankets and bottled water on Whitson Ave for anyone without heat.”",
+    summary: "4 blankets and bottled water available",
+    photo: false,
+    stacked: false,
+    syncPending: true,
+    stamps: [
+      { cls: "stamp--sync", text: "Waiting to sync — no signal" },
+      { cls: "stamp--device", text: "Sorted on this phone · 3.8s" }
+    ]
+  },
+  {
+    id: "marcus",
+    tone: "update",
+    badge: "Update · Transport",
+    badgeCls: "stamp--cloud",
+    where: "Bee Tree Rd · 54 min ago",
+    quote: "“Big oak tree came down across Bee Tree Rd by the creek bridge, cars cannot get through.”",
+    summary: "Road blocked at creek bridge",
+    photo: false,
+    stacked: false,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--cloud", text: "Sorted in the cloud · 2.1s" }
+    ]
+  },
+  {
+    id: "ruth",
+    tone: "offer",
+    badge: "Offer · Food",
+    badgeCls: "stamp--offer",
+    where: "105 Whitson Ave · 95 min ago",
+    quote: "“We have propane stove going at 105 Whitson Ave, warm casseroles ready for up to 10 neighbors.”",
+    summary: "Warm casseroles for up to 10 people",
+    photo: false,
+    stacked: false,
+    syncPending: false,
+    stamps: [
+      { cls: "stamp--cloud", text: "Sorted in the cloud · 1.9s" }
+    ]
+  }
+];
+
+function drawPaperMap(svgEl, w, h) {
+  const NS = "http://www.w3.org/2000/svg";
+  svgEl.innerHTML = "";
+  const sx = w / 347;
+  const sy = h / 190;
+  const el = (tag, attrs, parent = svgEl) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+    parent.appendChild(n);
+    return n;
+  };
+  el("rect", { x: 0, y: 0, width: w, height: h, fill: "var(--map-ground)" });
+  const streets = [
+    { name: "Whitson Ave", pts: [[165 * sx, -6], [176 * sx, h + 6]], lbl: [160 * sx, 84 * sy, 86] },
+    { name: "Park St", pts: [[-6, 56 * sy], [w + 6, 56 * sy]], lbl: [288 * sx, 72 * sy, 0] },
+    { name: "South Ave", pts: [[34 * sx, 144 * sy], [330 * sx, 144 * sy]], lbl: [248 * sx, 147 * sy, 0] },
+    { name: "Bee Tree Rd", pts: [[-6, 26 * sy], [105 * sx, 48 * sy], [168 * sx, 56 * sy]], lbl: [38 * sx, 34 * sy, 12] }
+  ];
+  for (const s of streets) {
+    const d = "M" + s.pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" L");
+    el("path", { d, stroke: "var(--map-curb)", "stroke-width": 13, fill: "none" });
+  }
+  for (const s of streets) {
+    const d = "M" + s.pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" L");
+    el("path", { d, stroke: "var(--map-road)", "stroke-width": 11, fill: "none" });
+  }
+  // Route between 100 Whitson and 204 Park
+  el("path", {
+    d: `M${146 * sx} ${40 * sy} L${146 * sx} ${56 * sy} L${266 * sx} ${56 * sy} L${266 * sx} ${40 * sy}`,
+    fill: "none", stroke: "var(--map-route)", "stroke-width": 2, "stroke-dasharray": "4 3"
+  });
+  // Houses
+  const markers = [
+    { x: 138 * sx, y: 34 * sy, fill: "var(--critical-bar)", label: "100" },
+    { x: 196 * sx, y: 98 * sy, fill: "var(--amber-border)", label: "112" },
+    { x: 140 * sx, y: 120 * sy, fill: "var(--amber-border)", label: "210 x2" },
+    { x: 96 * sx, y: 152 * sy, fill: "var(--critical-bar)", label: "125" },
+    { x: 258 * sx, y: 34 * sy, fill: "var(--offer-bar)", label: "204" }
+  ];
+  for (const m of markers) {
+    el("rect", { x: m.x, y: m.y, width: 15, height: 10, rx: 1.5, fill: m.fill, stroke: "var(--ink)", "stroke-width": 1 });
+    el("text", { x: m.x + 7.5, y: m.y - 4, "text-anchor": "middle", "font-family": "IBM Plex Mono", "font-size": 8.5, "font-weight": 600, fill: "var(--ink)" }).textContent = m.label;
+  }
+  for (const s of streets) {
+    el("text", {
+      x: s.lbl[0].toFixed(1), y: s.lbl[1].toFixed(1),
+      transform: `rotate(${s.lbl[2]} ${s.lbl[0].toFixed(1)} ${s.lbl[1].toFixed(1)})`,
+      "font-family": "IBM Plex Sans", "font-size": 9, "font-weight": 700, fill: "var(--map-label)"
+    }).textContent = s.name;
+  }
+}
+
+function makeIndexCard(c) {
+  const li = document.createElement("li");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = [
+    "index-card",
+    c.tone === "crit" ? "index-card--crit" : c.tone === "offer" ? "index-card--offer" : c.tone === "sync" ? "index-card--sync" : "",
+    c.photo ? "index-card--photo" : "",
+    c.stacked ? "index-card--stacked" : ""
+  ].filter(Boolean).join(" ");
+
+  btn.addEventListener("click", () => {
+    if (c.id === "elena") setScreen("detail");
+  });
+
+  if (c.photo) {
+    const tape = document.createElement("span");
+    tape.className = "card-tape";
+    tape.textContent = "From a photo of a paper note";
+    btn.appendChild(tape);
+  }
+
+  const strip = document.createElement("div");
+  strip.className = "card-header-strip";
+  const st = document.createElement("span");
+  st.className = `stamp ${c.badgeCls}`;
+  st.textContent = c.badge;
+  const wh = document.createElement("span");
+  wh.className = "card-where";
+  wh.textContent = c.where;
+  strip.append(st, wh);
+
+  const q = document.createElement("p");
+  q.className = "hand-quote";
+  q.textContent = c.quote;
+
+  const fields = document.createElement("div");
+  fields.className = "card-typed-fields";
+  const sum = document.createElement("p");
+  sum.className = "card-summary-line";
+  sum.textContent = c.summary;
+  const stamps = document.createElement("div");
+  stamps.className = "card-stamps";
+  for (const s of c.stamps) {
+    const sp = document.createElement("span");
+    sp.className = `stamp ${s.cls}`;
+    sp.textContent = s.text;
+    stamps.appendChild(sp);
+  }
+  fields.append(sum, stamps);
+  btn.append(strip, q, fields);
+  li.appendChild(btn);
+  return li;
+}
+
+let activeFilter = "all";
+let isOffline = false;
+let currentTheme = "light";
+let sortStep = "typed";
+
+function renderCards() {
+  const phoneUl = document.getElementById("b-phone-cards");
+  phoneUl.innerHTML = "";
+  const phoneSubset = CARDS.slice(0, 6).filter(c => {
+    if (activeFilter === "all") return true;
+    if (activeFilter === "critical") return c.tone === "crit";
+    if (activeFilter === "need") return c.tone === "crit" || c.tone === "need";
+    if (activeFilter === "offer") return c.tone === "offer" || c.tone === "sync";
+    return true;
+  });
+  for (const c of phoneSubset) phoneUl.appendChild(makeIndexCard(c));
+
+  const deskUl = document.getElementById("b-desktop-cards");
+  deskUl.innerHTML = "";
+  for (const c of CARDS) deskUl.appendChild(makeIndexCard(c));
+}
+
+function setScreen(scr) {
+  const frame = document.getElementById("device-frame");
+  frame.dataset.mode = scr === "desktop" ? "desktop" : "phone";
+  for (const id of ["board", "sort", "detail", "desktop"]) {
+    document.getElementById("view-" + id).hidden = id !== scr;
+  }
+  document.querySelectorAll("[data-screen-btn]").forEach(b => {
+    b.setAttribute("aria-pressed", b.dataset.screenBtn === scr ? "true" : "false");
+  });
+}
+
+function setOffline(next) {
+  isOffline = Boolean(next);
+  document.getElementById("b-offline-tape").hidden = !isOffline;
+  document.getElementById("b-sync-label").textContent = isOffline ? "No signal since 6:12 pm · Saved locally" : "Swannanoa Relief Board · Synced";
+  const offBtn = document.getElementById("toggle-offline");
+  offBtn.setAttribute("aria-pressed", String(isOffline));
+  offBtn.textContent = isOffline ? "Offline: On" : "Offline: Off";
+  const dBtn = document.getElementById("b-desk-offline");
+  dBtn.setAttribute("aria-pressed", String(isOffline));
+  dBtn.textContent = isOffline ? "Simulated no signal: On" : "Simulate no signal";
+}
+
+function setTheme(next) {
+  currentTheme = next === "dark" ? "dark" : "light";
+  document.querySelector('meta[name="color-scheme"]').content = currentTheme;
+  const btn = document.getElementById("toggle-theme");
+  btn.setAttribute("aria-pressed", String(currentTheme === "dark"));
+  btn.textContent = currentTheme === "dark" ? "Theme: Dark" : "Theme: Light";
+}
+
+function setSortStep(step) {
+  sortStep = step;
+  for (const s of ["typed", "sorting", "landed"]) {
+    document.getElementById("b-sort-" + s).hidden = s !== step;
+  }
+  document.querySelectorAll("[data-sort-step]").forEach(b => {
+    b.setAttribute("aria-pressed", b.dataset.sortStep === step ? "true" : "false");
+  });
+  if (step === "landed") {
+    const res = document.getElementById("b-pinned-results");
+    res.classList.remove("is-animating");
+    void res.offsetWidth;
+    res.classList.add("is-animating");
+  }
+}
+
+document.querySelectorAll("[data-screen-btn]").forEach(b => b.addEventListener("click", () => setScreen(b.dataset.screenBtn)));
+document.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => setScreen(b.dataset.nav)));
+document.getElementById("btn-to-sort").addEventListener("click", () => setScreen("sort"));
+document.getElementById("toggle-offline").addEventListener("click", () => setOffline(!isOffline));
+document.getElementById("b-desk-offline").addEventListener("click", () => setOffline(!isOffline));
+document.getElementById("toggle-theme").addEventListener("click", () => setTheme(currentTheme === "light" ? "dark" : "light"));
+
+document.getElementById("toggle-paper-map").addEventListener("click", (e) => {
+  const wrap = document.getElementById("b-phone-map-wrap");
+  const open = wrap.hidden;
+  wrap.hidden = !open;
+  e.currentTarget.setAttribute("aria-expanded", String(open));
+  e.currentTarget.textContent = open ? "Hide map" : "Show map";
+});
+
+document.querySelectorAll("[data-filter]").forEach(b => {
+  b.addEventListener("click", () => {
+    activeFilter = b.dataset.filter;
+    document.querySelectorAll("[data-filter]").forEach(x => x.setAttribute("aria-pressed", x === b ? "true" : "false"));
+    renderCards();
+  });
+});
+
+document.querySelectorAll("[data-sort-step]").forEach(b => b.addEventListener("click", () => setSortStep(b.dataset.sortStep)));
+document.getElementById("b-run-sort").addEventListener("click", () => {
+  setSortStep("sorting");
+  setTimeout(() => { if (sortStep === "sorting") setSortStep("landed"); }, 1500);
+});
+document.getElementById("b-jump-landed").addEventListener("click", () => setSortStep("landed"));
+document.getElementById("b-replay-sort").addEventListener("click", () => {
+  setSortStep("sorting");
+  setTimeout(() => setSortStep("landed"), 1400);
+});
+
+document.querySelectorAll("[data-card-pick]").forEach(card => {
+  const ref = card.dataset.cardPick;
+  const toggle = (on) => {
+    document.querySelectorAll(`.hl-mark[data-ref="${ref}"]`).forEach(el => el.classList.toggle("is-active", on));
+  };
+  card.addEventListener("mouseenter", () => toggle(true));
+  card.addEventListener("mouseleave", () => toggle(false));
+  card.addEventListener("click", () => toggle(true));
+});
+
+document.getElementById("b-gps-switch").addEventListener("click", (e) => {
+  const on = e.currentTarget.getAttribute("aria-checked") === "true";
+  e.currentTarget.setAttribute("aria-checked", String(!on));
+  e.currentTarget.textContent = !on ? "On" : "Off";
+});
+
+document.getElementById("b-accept-cloud").addEventListener("click", () => {
+  document.getElementById("b-detail-pill").className = "stamp stamp--crit";
+  document.getElementById("b-detail-pill").textContent = "Critical · Need · Medical";
+  document.getElementById("b-opinion-msg").textContent = "Applied the cloud's answer. Card updated to Critical.";
+});
+document.getElementById("b-keep-mine").addEventListener("click", () => {
+  document.getElementById("b-detail-pill").className = "stamp stamp--today";
+  document.getElementById("b-detail-pill").textContent = "Need · Medical";
+  document.getElementById("b-opinion-msg").textContent = "Kept Elena's phone answer.";
+});
+
+function applyParams(p) {
+  if (p.chrome === "0") document.body.dataset.chrome = "0";
+  if (p.theme === "light" || p.theme === "dark") setTheme(p.theme);
+  if (p.offline === "1") setOffline(true);
+  if (p.offline === "0") setOffline(false);
+  if (p.mode === "map") {
+    document.getElementById("b-phone-map-wrap").hidden = false;
+    document.getElementById("toggle-paper-map").textContent = "Hide map";
+  } else if (p.mode === "list") {
+    document.getElementById("b-phone-map-wrap").hidden = true;
+    document.getElementById("toggle-paper-map").textContent = "Show map";
+  }
+  if (p.screen) setScreen(p.screen);
+  if (p.step) setSortStep(p.step);
+}
+
+const qp = new URLSearchParams(window.location.search);
+applyParams({
+  chrome: qp.get("chrome"),
+  theme: qp.get("theme"),
+  offline: qp.get("offline"),
+  mode: qp.get("mode"),
+  screen: qp.get("screen"),
+  step: qp.get("step")
+});
+
+window.addEventListener("message", (ev) => {
+  if (ev.data && ev.data.type === "porchlight-sync") applyParams(ev.data);
+});
+
+renderCards();
+drawPaperMap(document.getElementById("b-map-phone-svg"), 347, 190);
+drawPaperMap(document.getElementById("b-map-desktop-svg"), 460, 270);
+</script>
+</body>
+</html>

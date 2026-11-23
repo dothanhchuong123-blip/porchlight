@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Porchlight Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --night: #0c0f13;
+    --road: #181d24;
+    --house: #1c2229;
+    --house-edge: #262d36;
+    --map-label: #67717c;
+    --map-text: #ece6da;
+    --map-text-2: #9aa2ab;
+
+    --lamp: #f0ad48;          /* porch light: ran on this device */
+    --lamp-edge: #dd8f1f;     /* the amber edge on light paper */
+    --lamp-ink: #8a5300;
+    --fire: #ff6b3d;          /* a lit porch that needs help now */
+    --share: #8fc9b4;         /* offering, on the night map */
+
+    --paper: #f6f2ea;
+    --paper-2: #efe9de;
+    --ink: #1a1814;
+    --ink-2: #514b43;
+    --ink-3: #857d72;
+    --rule: #e3dccf;
+    --critical: #bf3418;
+    --share-ink: #2c6a4f;
+    --cloud-ink: #3b5878;
+
+    --serif: "Newsreader", Georgia, serif;
+    --sans: "Instrument Sans", -apple-system, system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #1d1c1a;
+    color: var(--ink);
+    font-family: var(--sans);
+    -webkit-font-smoothing: antialiased;
+    display: flex; align-items: center; justify-content: center; gap: 56px;
+    min-height: 100vh; padding: 32px;
+  }
+
+  /* ---------- phone ---------- */
+  .phone {
+    position: relative; width: 390px; height: 844px; flex: none;
+    border-radius: 48px; overflow: hidden; background: var(--night);
+    box-shadow: 0 0 0 10px #0a0a0a, 0 0 0 11px #333, 0 40px 80px rgba(0,0,0,.5);
+  }
+  @media (max-width: 560px) {
+    body { padding: 0; display: block; background: var(--night); }
+    .phone { width: 100vw; height: 100dvh; border-radius: 0; box-shadow: none; }
+    .aside { display: none; }
+  }
+
+  /* ---------- map ---------- */
+  .map { position: absolute; inset: 0 0 auto 0; height: 560px; }
+  .map svg { display: block; width: 100%; height: 100%; }
+  .road { fill: none; stroke: var(--road); stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; }
+  .road.minor { stroke-width: 10; }
+  .street-label { fill: var(--map-label); font: 500 9.5px var(--sans); letter-spacing: .06em; }
+  .house { fill: var(--house); stroke: var(--house-edge); stroke-width: 1; }
+  .lit-house { fill: var(--lamp); stroke: var(--night); stroke-width: 2; paint-order: stroke; transition: stroke .2s; }
+  .lit-house.fire { fill: var(--fire); }
+  .share-house { fill: var(--night); stroke: var(--share); stroke-width: 1.8; transition: stroke-width .2s; }
+  .porch { transition: r .3s; }
+  .num { fill: var(--map-text-2); font: 600 9px var(--sans); letter-spacing: .02em; }
+  .num.on { fill: var(--map-text); }
+  .walk { stroke: var(--map-text); stroke-width: 1.4; stroke-dasharray: 2 4; fill: none; opacity: 0; transition: opacity .3s; }
+  .walk-label { fill: var(--map-text); font: 600 9.5px var(--sans); opacity: 0; transition: opacity .3s; }
+  .sel .walk, .sel .walk-label { opacity: 1; }
+  .update-mark { fill: none; stroke: var(--map-text-2); stroke-width: 1.2; stroke-dasharray: 3 2; }
+  .dim [data-house] { opacity: .45; transition: opacity .25s; }
+  .dim [data-house].on { opacity: 1; }
+  .dim [data-house].on rect { stroke: var(--map-text); stroke-width: 2; }
+
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* ---------- header over the map ---------- */
+  .top {
+    position: absolute; inset: 0 0 auto 0; padding: 58px 24px 40px;
+    background: linear-gradient(var(--night) 0%, rgba(12,15,19,.92) 55%, rgba(12,15,19,0) 100%);
+    color: var(--map-text); pointer-events: none;
+  }
+  .top > * { pointer-events: auto; }
+  .place { font: 500 13px var(--sans); color: var(--map-text-2); display: flex; justify-content: space-between; }
+  .place b { color: var(--map-text); font-weight: 600; }
+  .signal { font-weight: 500; }
+  .signal .lamp { color: var(--lamp); }
+  h1 {
+    font: 500 34px/1.05 var(--serif); letter-spacing: -.015em; margin-top: 14px;
+    font-variation-settings: "opsz" 60;
+  }
+  h1 em { font-style: normal; color: var(--lamp); }
+  .tally { margin-top: 8px; font-size: 14.5px; color: var(--map-text-2); }
+  .tally b { color: var(--map-text); font-weight: 600; }
+  .tally .now { color: #ff9a76; }
+
+  .key {
+    position: absolute; right: 24px; top: 454px; display: flex; gap: 16px;
+    font: 500 11.5px var(--sans); color: var(--map-text-2); letter-spacing: .01em;
+    transition: opacity .3s;
+  }
+  .key span { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+  .key .k-lit { background: var(--lamp); }
+  .key .k-share { border: 1.4px solid var(--share); }
+  .expanded .key { opacity: 0; }
+
+  /* ---------- sheet ---------- */
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; top: 486px;
+    background: var(--paper); border-radius: 26px 26px 0 0;
+    box-shadow: 0 -18px 50px rgba(0,0,0,.5);
+    display: flex; flex-direction: column;
+    transition: top .45s cubic-bezier(.2,.8,.2,1);
+  }
+  .expanded .sheet { top: 118px; }
+  .grab { all: unset; cursor: pointer; display: block; padding: 10px 0 4px; width: 100%; }
+  .grab::before { content: ""; display: block; width: 38px; height: 5px; border-radius: 3px; background: #cfc6b6; margin: 0 auto; }
+  .grab:focus-visible::before { background: var(--ink); }
+
+  .sheet-head { padding: 6px 24px 0; }
+  .tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--rule); }
+  .tab {
+    all: unset; cursor: pointer; padding: 10px 0 11px; font: 500 14.5px var(--sans); color: var(--ink-3);
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+  }
+  .tab b { font-weight: 500; color: var(--ink-3); margin-left: 3px; font-feature-settings: "tnum"; }
+  .tab[aria-selected="true"] { color: var(--ink); border-color: var(--ink); font-weight: 600; }
+  .tab:focus-visible { outline: 2px solid #1b4fbf; outline-offset: 3px; }
+
+  .body { overflow-y: auto; flex: 1; padding: 0 24px 120px; scrollbar-width: none; }
+  .body::-webkit-scrollbar { display: none; }
+
+  .legend { display: flex; align-items: center; gap: 10px; padding: 14px 0 4px; font-size: 12.5px; color: var(--ink-3); }
+  .legend i { width: 3px; height: 16px; border-radius: 2px; background: var(--lamp-edge); flex: none; }
+
+  .street { display: flex; justify-content: space-between; align-items: baseline; padding: 22px 0 8px; border-bottom: 1.5px solid var(--ink); }
+  .street h2 { font: 600 15px var(--sans); letter-spacing: -.005em; }
+  .street span { font-size: 12.5px; color: var(--ink-3); }
+
+  .row {
+    position: relative; padding: 16px 0 17px 16px; border-bottom: 1px solid var(--rule); cursor: pointer;
+    transition: background .25s;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row::before { content: ""; position: absolute; left: 0; top: 18px; bottom: 19px; width: 3px; border-radius: 2px; background: transparent; }
+  .row.here::before { background: var(--lamp-edge); }
+  .row.on { background: linear-gradient(90deg, var(--paper-2), rgba(239,233,222,0)); }
+  .row:focus-visible { outline: 2px solid #1b4fbf; outline-offset: -2px; }
+
+  .row-top { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .label { font-weight: 650; letter-spacing: .005em; }
+  .label.now { color: var(--critical); }
+  .label.today { color: var(--ink); }
+  .label.needs { color: var(--ink-2); }
+  .label.share { color: var(--share-ink); }
+  .label.update { color: var(--ink-3); }
+  .where { color: var(--ink-3); font-feature-settings: "tnum"; white-space: nowrap; }
+
+  .quote {
+    font: 400 19px/1.3 var(--serif); letter-spacing: -.006em; margin-top: 6px; color: var(--ink);
+    font-variation-settings: "opsz" 24; text-wrap: pretty;
+  }
+  .meta { margin-top: 8px; font-size: 13.5px; color: var(--ink-3); line-height: 1.4; }
+  .meta b { color: var(--ink-2); font-weight: 500; }
+  .meta .pending { color: var(--ink); font-weight: 600; }
+  .second { margin-top: 8px; font-size: 13.5px; color: var(--cloud-ink); line-height: 1.4; }
+  .second q { font-family: var(--serif); font-style: italic; font-size: 14.5px; }
+
+  .dock {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 22px 20px 30px;
+    background: linear-gradient(rgba(246,242,234,0), var(--paper) 38%);
+  }
+  .post {
+    all: unset; box-sizing: border-box; cursor: pointer; display: flex; justify-content: center; align-items: baseline; gap: 10px;
+    width: 100%; height: 56px; padding-top: 17px; border-radius: 16px; background: var(--ink); color: var(--paper);
+    font: 600 16.5px var(--sans); letter-spacing: -.005em;
+  }
+  .post small { font-weight: 500; font-size: 13px; color: #b9b1a4; }
+  .post:focus-visible { outline: 3px solid #1b4fbf; outline-offset: 3px; }
+
+  /* ---------- side notes (desktop only) ---------- */
+  .aside { width: 300px; color: #cfc8bb; font-size: 14px; line-height: 1.55; }
+  .aside h3 { font: 500 22px/1.2 var(--serif); color: #f4efe6; margin-bottom: 14px; }
+  .aside p { margin-bottom: 12px; }
+  .aside button {
+    all: unset; cursor: pointer; display: inline-block; margin: 6px 8px 0 0; padding: 9px 14px; border-radius: 10px;
+    border: 1px solid #4a4741; color: #f4efe6; font: 500 13.5px var(--sans);
+  }
+  .aside button[aria-pressed="true"] { background: #f4efe6; color: #1a1814; border-color: #f4efe6; }
+</style>
+</head>
+<body>
+
+<div class="phone" id="phone">
+  <div class="map"><svg id="map" viewBox="40 14 350 503" preserveAspectRatio="xMidYMid slice" aria-label="Map of lit porches on Whitson Ave, Park St and South Ave"></svg></div>
+
+  <header class="top">
+    <div class="place"><b>Swannanoa</b><span class="signal" id="signal">Synced 2 min ago</span></div>
+    <h1>Seven porches <em>lit</em> tonight.</h1>
+    <p class="tally"><b class="now">2 need help now.</b> 3 neighbors can share.</p>
+  </header>
+
+  <div class="key" aria-hidden="true">
+    <span><i class="k-lit"></i>Asking for help</span>
+    <span><i class="k-share"></i>Can share</span>
+  </div>
+
+  <section class="sheet" aria-label="Notes on the board">
+    <button class="grab" id="grab" aria-label="Expand the list" aria-expanded="false"></button>
+    <div class="sheet-head">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected="true">All<b>7</b></button>
+        <button class="tab" role="tab" aria-selected="false">Needs<b>4</b></button>
+        <button class="tab" role="tab" aria-selected="false">Can share<b>2</b></button>
+        <button class="tab" role="tab" aria-selected="false">Updates<b>1</b></button>
+      </div>
+    </div>
+
+    <div class="body" id="list">
+      <p class="legend"><i></i>Amber edge: sorted on a phone, no signal needed</p>
+
+      <div class="street"><h2>Whitson Ave</h2><span>3 asking, 1 sharing</span></div>
+
+      <article class="row here" tabindex="0" data-house="h100">
+        <div class="row-top"><span class="label now">Needs help now</span><span class="where">100 Whitson · 15 min</span></div>
+        <p class="quote">“Mrs. Lopez needs her insulin kept cold. Power’s been out since Tuesday night.”</p>
+        <p class="meta"><b>Mrs. Lopez</b> · Dana’s generator is a 2 min walk away</p>
+      </article>
+
+      <article class="row here" tabindex="0" data-house="h112">
+        <div class="row-top"><span class="label today">Needs help today</span><span class="where">112 Whitson · 18 min</span></div>
+        <p class="quote">“My dad is on a home oxygen concentrator with 3 hours of battery left.”</p>
+        <p class="second">The cloud took a second look and thinks this is more urgent: <q>3 hours of battery left</q></p>
+      </article>
+
+      <article class="row here" tabindex="0" data-house="h210">
+        <div class="row-top"><span class="label today">Needs help today</span><span class="where">210 Whitson · 38 min</span></div>
+        <p class="quote">“Two families out of drinking water. Seven of us, two are kids.”</p>
+        <p class="meta"><b>Ray and Ann</b> both reported this</p>
+      </article>
+
+      <article class="row here" tabindex="0" data-house="h118">
+        <div class="row-top"><span class="label share">Can share</span><span class="where">118 Whitson · just now</span></div>
+        <p class="quote">“Four blankets and bottled water for anyone without heat.”</p>
+        <p class="meta"><b>You</b> · <span class="pending" id="pending">Sent</span></p>
+      </article>
+
+      <div class="street"><h2>South Ave</h2><span>1 asking</span></div>
+
+      <article class="row here" tabindex="0" data-house="h125">
+        <div class="row-top"><span class="label now">Needs help now</span><span class="where">125 South · 24 min</span></div>
+        <p class="quote">“Mr. Hayes on home oxygen, 2 hours of battery left. Need a generator today.”</p>
+        <p class="meta">Copied from a paper note at the church by <b>Sam</b></p>
+      </article>
+
+      <div class="street"><h2>Park St</h2><span>1 sharing</span></div>
+
+      <article class="row here" tabindex="0" data-house="h204">
+        <div class="row-top"><span class="label share">Can share</span><span class="where">204 Park · 22 min</span></div>
+        <p class="quote">“Gas generator and extension cords if anyone needs cold storage or medical power.”</p>
+        <p class="meta"><b>Dana</b></p>
+      </article>
+
+      <div class="street"><h2>Bee Tree Rd</h2><span>1 update</span></div>
+
+      <article class="row" tabindex="0" data-house="u1">
+        <div class="row-top"><span class="label update">Update</span><span class="where">near the creek · 1 h</span></div>
+        <p class="quote">“Bridge by the creek is washed out. You can only cross on foot.”</p>
+        <p class="meta"><b>Marcus</b> · sorted in the cloud</p>
+      </article>
+    </div>
+
+    <div class="dock"><button class="post">Post a note <small>works without signal</small></button></div>
+  </section>
+</div>
+
+<aside class="aside">
+  <h3>One mark for the phone, the words for people.</h3>
+  <p>Each note carries three things: how urgent it is, the neighbor’s own words, and where. Everything else lives in the detail view.</p>
+  <p>Amber means one thing only: this was sorted on a phone, with no signal. On the map it’s the porch light. In the list it’s a thin edge.</p>
+  <p>Tap a note or a porch light to find it. Tap the handle to open the list.</p>
+  <div>
+    <button id="sig" aria-pressed="false">No signal</button>
+    <button id="exp" aria-pressed="false">List open</button>
+  </div>
+</aside>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.getElementById("map");
+  const el = (n, a = {}, parent = svg) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); parent.appendChild(e); return e; };
+
+  const streets = [
+    { name: "Whitson Ave", pts: [[252,0],[246,190],[238,330],[244,560]], label: [0.62, 1] },
+    { name: "Park St", pts: [[-10,206],[120,201],[246,191],[400,178]], label: [0.83, 0] },
+    { name: "North Ave", pts: [[-10,312],[238,276]], label: [0.25, 0] },
+    { name: "South Ave", pts: [[50,404],[240,392],[400,386]], label: [0.18, 0] },
+    { name: "Bee Tree Rd", pts: [[-10,96],[150,146],[247,156]], label: [0.18, 0] },
+    { name: "Alexander Pl", pts: [[240,342],[400,352]], label: [0.55, 0], minor: true },
+    { name: "", pts: [[120,201],[112,320],[118,399]], minor: true },
+  ];
+
+  const defs = el("defs");
+  const grad = (id, color) => {
+    const g = el("radialGradient", { id }, defs);
+    el("stop", { offset: "0", "stop-color": color, "stop-opacity": ".95" }, g);
+    el("stop", { offset: ".35", "stop-color": color, "stop-opacity": ".34" }, g);
+    el("stop", { offset: "1", "stop-color": color, "stop-opacity": "0" }, g);
+  };
+  
+
+  const toD = (pts) => "M" + pts.map(p => p.join(",")).join("L");
+  streets.forEach((s, i) => {
+    el("path", { d: toD(s.pts), class: "road" + (s.minor ? " minor" : ""), id: "st" + i });
+  });
+
+  // Lit and sharing homes (the data on the board)
+  const homes = [
+    { id: "h100", x: 264, y: 220, num: "100", kind: "fire", porch: [-1, 0] },
+    { id: "h112", x: 222, y: 250, num: "112", kind: "lamp", porch: [1, 0] },
+    { id: "h210", x: 258, y: 304, num: "210", kind: "lamp", porch: [-1, 0] },
+    { id: "h118", x: 220, y: 362, num: "118", kind: "share" },
+    { id: "h125", x: 150, y: 416, num: "125", kind: "fire", porch: [0, -1] },
+    { id: "h204", x: 322, y: 200, num: "204", kind: "share" },
+  ];
+
+  // Procedural dark houses along each street, kept clear of roads and the data homes
+  const placed = homes.map(h => [h.x, h.y]);
+  const near = (x, y, d) => placed.some(([px, py]) => Math.hypot(px - x, py - y) < d);
+  const distToSeg = (x, y, a, b) => {
+    const dx = b[0]-a[0], dy = b[1]-a[1], t = Math.max(0, Math.min(1, ((x-a[0])*dx + (y-a[1])*dy) / (dx*dx + dy*dy)));
+    return Math.hypot(x - (a[0]+t*dx), y - (a[1]+t*dy));
+  };
+  const roadDist = (x, y) => Math.min(...streets.flatMap(s => s.pts.slice(1).map((p, i) => distToSeg(x, y, s.pts[i], p))));
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const houses = el("g");
+  streets.forEach(s => {
+    for (let i = 1; i < s.pts.length; i++) {
+      const [a, b] = [s.pts[i-1], s.pts[i]];
+      const len = Math.hypot(b[0]-a[0], b[1]-a[1]), ang = Math.atan2(b[1]-a[1], b[0]-a[0]);
+      const nx = -Math.sin(ang), ny = Math.cos(ang);
+      for (let d = 14; d < len; d += 21 + rnd() * 8) {
+        for (const side of [-1, 1]) {
+          const off = 19 + rnd() * 6;
+          const x = a[0] + Math.cos(ang) * d + nx * off * side, y = a[1] + Math.sin(ang) * d + ny * off * side;
+          if (x < 4 || x > 386 || y < 4 || y > 556 || near(x, y, 17) || roadDist(x, y) < 14 || rnd() < .12) continue;
+          placed.push([x, y]);
+          const w = 10 + rnd() * 5, h = 8 + rnd() * 4;
+          el("rect", { x: -w/2, y: -h/2, width: w, height: h, rx: 1.5, class: "house",
+            transform: `translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${(ang*180/Math.PI).toFixed(1)})` }, houses);
+        }
+      }
+    }
+  });
+
+  // Street labels along their paths
+  streets.forEach((s, i) => {
+    if (!s.name) return;
+    const t = el("text", { class: "street-label", dy: "3.2" });
+    const tp = el("textPath", { href: "#st" + i, startOffset: (s.label[0] * 100) + "%", "text-anchor": "middle" }, t);
+    tp.textContent = s.name;
+  });
+
+  // The walk from Dana's generator to Mrs. Lopez
+  const walkG = el("g", { id: "walk" });
+  el("path", { d: "M322,192 L300,186 L247,191 L264,214", class: "walk" }, walkG);
+  el("text", { x: 292, y: 211, class: "walk-label", "text-anchor": "middle" }, walkG).textContent = "2 min walk";
+
+  // Bridge update marker
+  el("rect", { x: 80, y: 109, width: 14, height: 14, rx: 2, class: "update-mark", "data-house": "u1" });
+
+  const homeEls = {};
+  homes.forEach(h => {
+    const g = el("g", { "data-house": h.id, style: "cursor:pointer" });
+    if (h.kind !== "share") {
+      el("rect", { x: h.x - 8, y: h.y - 6.5, width: 16, height: 13, rx: 1.5, class: "lit-house" + (h.kind === "fire" ? " fire" : "") }, g);
+    } else {
+      el("rect", { x: h.x - 8, y: h.y - 6.5, width: 16, height: 13, rx: 1.5, class: "share-house" }, g);
+    }
+    const lx = h.porch && h.porch[0] === 1 ? h.x - 12 : h.x + 12;
+    const anchor = h.porch && h.porch[0] === 1 ? "end" : "start";
+    el("text", { x: lx, y: h.y + (h.porch && h.porch[1] === -1 ? 18 : 3), class: "num", "text-anchor": h.porch && h.porch[1] === -1 ? "middle" : anchor, ...(h.porch && h.porch[1] === -1 ? { x: h.x } : {}) }, g).textContent = h.num;
+    homeEls[h.id] = g;
+  });
+
+  // ---------- interaction ----------
+  const phone = document.getElementById("phone");
+  const rows = [...document.querySelectorAll(".row")];
+  const select = (id, fromMap) => {
+    rows.forEach(r => r.classList.toggle("on", r.dataset.house === id));
+    svg.classList.toggle("dim", !!id);
+    Object.entries(homeEls).forEach(([k, g]) => {
+      const partner = (id === "h100" && k === "h204") || (id === "h204" && k === "h100");
+      g.classList.toggle("on", k === id || partner);
+      g.querySelector(".num")?.classList.toggle("on", k === id);
+    });
+    svg.classList.toggle("sel", id === "h100" || id === "h204");
+    if (fromMap) document.querySelector(`.row[data-house="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  rows.forEach(r => {
+    r.addEventListener("click", () => select(r.classList.contains("on") ? null : r.dataset.house));
+    r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } });
+  });
+  svg.addEventListener("click", e => { const g = e.target.closest("[data-house]"); select(g ? g.dataset.house : null, true); });
+
+  const setExpanded = (on) => {
+    phone.classList.toggle("expanded", on);
+    document.getElementById("grab").setAttribute("aria-expanded", on);
+    document.getElementById("exp").setAttribute("aria-pressed", on);
+  };
+  document.getElementById("grab").addEventListener("click", () => setExpanded(!phone.classList.contains("expanded")));
+  document.getElementById("exp").addEventListener("click", () => setExpanded(!phone.classList.contains("expanded")));
+
+  document.getElementById("sig").addEventListener("click", (e) => {
+    const off = e.currentTarget.getAttribute("aria-pressed") !== "true";
+    e.currentTarget.setAttribute("aria-pressed", off);
+    document.getElementById("signal").innerHTML = off ? 'No signal · sorting <span class="lamp">on this phone</span>' : "Synced 2 min ago";
+    document.getElementById("pending").textContent = off ? "Not sent yet, will send when there’s signal" : "Sent";
+  });
+
+  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-selected", x === t));
+  }));
+})();
+</script>
+</body>
+</html>
