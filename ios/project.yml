@@ -41,13 +41,11 @@ targets:
             CFBundleURLSchemes:
               - porchlight
         UIAppFonts:
-          - PublicSans-Regular.ttf
-          - PublicSans-Medium.ttf
-          - PublicSans-SemiBold.ttf
-          - PublicSans-Bold.ttf
-          - PublicSans-Italic.ttf
-          - JetBrainsMono-Regular.ttf
-          - JetBrainsMono-Medium.ttf
+          - AtkinsonHyperlegibleNext-Regular.ttf
+          - AtkinsonHyperlegibleNext-Medium.ttf
+          - AtkinsonHyperlegibleNext-SemiBold.ttf
+          - AtkinsonHyperlegibleNext-Bold.ttf
+          - AtkinsonHyperlegibleNext-Italic.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.porchlight.app

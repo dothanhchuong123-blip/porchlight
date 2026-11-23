@@ -5,6 +5,7 @@ export interface StatusBannersProps {
   simulatedOffline: boolean;
   errorMessage: string | null;
   onDismissError: () => void;
+  showOffline?: boolean;
   variant?: "paper" | "night";
 }
 
@@ -14,6 +15,7 @@ export function StatusBanners({
   errorMessage,
   onDismissError,
   variant = "paper",
+  showOffline = true,
 }: StatusBannersProps) {
   const [prevOffline, setPrevOffline] = useState(isOffline);
   const [showReconnected, setShowReconnected] = useState(false);
@@ -37,7 +39,7 @@ export function StatusBanners({
   return (
     <>
       <div aria-live="polite" aria-atomic="true">
-        {isOffline && (
+        {isOffline && showOffline && (
           <div className={offlineClass}>
             <div className="offline-banner__inner">
               No signal{simulatedOffline ? " (simulated)" : ""}. You can still post. Notes are

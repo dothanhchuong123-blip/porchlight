@@ -297,27 +297,27 @@ export function computeBrief(cards: readonly CardDoc[]): BriefContent | null {
   };
 }
 
-export type MarginTone = "critical" | "today" | "go" | "calm";
+export type MarginTone = "critical" | "today" | "needs" | "go" | "calm";
 
 export function getMarginBadge(
   card: Pick<StructuredCardDraft, "kind" | "urgency"> & { status?: CardDoc["status"] },
 ): { word: string; tone: MarginTone } {
   if (card.status === "resolved") {
-    return { word: "DONE", tone: "calm" };
+    return { word: "Done", tone: "calm" };
   }
   if (card.kind === "offer") {
-    return { word: "OFFER", tone: "go" };
+    return { word: "Can share", tone: "go" };
   }
   if (card.kind === "info") {
-    return { word: "UPDATE", tone: "calm" };
+    return { word: "Update", tone: "calm" };
   }
   if (card.urgency === "critical") {
-    return { word: "CRITICAL", tone: "critical" };
+    return { word: "Needs help now", tone: "critical" };
   }
   if (card.urgency === "high") {
-    return { word: "TODAY", tone: "today" };
+    return { word: "Needs help today", tone: "today" };
   }
-  return { word: "NEED", tone: "calm" };
+  return { word: "Needs", tone: "needs" };
 }
 
 export function getKindVerb(kind: Kind): string {
@@ -325,7 +325,7 @@ export function getKindVerb(kind: Kind): string {
     case "need":
       return "Needs";
     case "offer":
-      return "Can give";
+      return "Can share";
     case "info":
       return "Update";
   }
@@ -333,8 +333,8 @@ export function getKindVerb(kind: Kind): string {
 
 export function formatCompactLatency(latencyMs: number | null): string | null {
   if (latencyMs === null || !Number.isFinite(latencyMs)) return null;
-  if (latencyMs < 1000) return `${Math.round(latencyMs)}ms`;
-  return `${(latencyMs / 1000).toFixed(1)}s`;
+  if (latencyMs < 1000) return `${Math.round(latencyMs)} ms`;
+  return `${(latencyMs / 1000).toFixed(1)} s`;
 }
 
 const QUEUED_ROUTE_CODES = new Set<RouteCode>([
@@ -368,7 +368,7 @@ export function getCardProvenanceParts(
   if (postMeta?.inputKind === "photo") {
     const deviceLabel =
       viewerUid !== null && card.authorUid === viewerUid
-        ? "this device"
+        ? "this phone"
         : card.authorName?.trim()
           ? `${card.authorName.trim()}'s phone`
           : "their phone";
@@ -433,15 +433,15 @@ export function getCardProvenanceParts(
   if (card.aiSource === "on_device") {
     if (reviewOutcome === "accepted") {
       return [
-        { text: "sorted on their phone", onDevice: true },
+        { text: viewerUid !== null && card.authorUid === viewerUid ? "sorted on this phone" : "sorted on their phone", onDevice: true },
         { text: ", corrected by the cloud", onDevice: false },
       ];
     }
     const compact = formatCompactLatency(card.latencyMs);
-    const whose = viewerUid !== null && card.authorUid === viewerUid ? "your" : "their";
+    const phone = viewerUid !== null && card.authorUid === viewerUid ? "this phone" : "their phone";
     return [
       {
-        text: compact ? `sorted on ${whose} phone in ${compact}` : `sorted on ${whose} phone`,
+        text: compact ? `sorted on ${phone} in ${compact}` : `sorted on ${phone}`,
         onDevice: true,
       },
     ];
@@ -474,6 +474,7 @@ export function getCardProvenance(
 
 export interface ReviewListLine {
   text: string;
+  quote?: string;
   isCritical: boolean;
 }
 
@@ -488,12 +489,12 @@ export function formatReviewListLine(
   if (review.outcome === "accepted" || review.outcome === "dismissed") return null;
 
   if (review.changes.length === 0) {
-    return { text: "cloud agrees", isCritical: false };
+    return { text: "The cloud agrees", isCritical: false };
   }
 
   const primary = review.changes.find((c) => c.field === "urgency") ?? review.changes[0];
   if (!primary) {
-    return { text: "cloud agrees", isCritical: false };
+    return { text: "The cloud agrees", isCritical: false };
   }
 
   let suggestionLabel: string;
@@ -507,7 +508,10 @@ export function formatReviewListLine(
 
   const isCritical = primary.field === "urgency" && primary.cloud === "critical";
   return {
-    text: `cloud suggests ${suggestionLabel} · "${primary.quote}"`,
+    text: isCritical
+      ? "The cloud took a second look and thinks this is more urgent:"
+      : `The cloud took a second look and suggests ${suggestionLabel}:`,
+    quote: primary.quote,
     isCritical,
   };
 }
@@ -644,4 +648,40 @@ export function formatPlaceLabel(
     return card.locationHint ?? labelStreet ?? "Placed on map";
   }
   return card.locationHint ?? labelStreet ?? NO_STREET_LABEL;
+}
+
+export interface BoardTally {
+  /** Unresolved needs after folding duplicate reports: one lit porch per household asking. */
+  litPorches: number;
+  /** Unresolved critical needs (open or matched), duplicates folded. */
+  needHelpNow: number;
+  /** Unresolved offers, duplicates folded. */
+  canShare: number;
+}
+
+/**
+ * The board headline numbers. iOS computes the same thing in
+ * `DisplayHelpers.boardTally` (ios/Porchlight/Domain/DisplayHelpers.swift); keep them in sync.
+ */
+export function computeBoardTally(cards: readonly CardDoc[]): BoardTally {
+  const { visible } = foldDuplicates(cards);
+  const live = visible.filter((card) => card.status !== "resolved");
+  return {
+    litPorches: live.filter((card) => card.kind === "need").length,
+    needHelpNow: live.filter((card) => card.kind === "need" && card.urgency === "critical").length,
+    canShare: live.filter((card) => card.kind === "offer").length,
+  };
+}
+
+/**
+ * The place line on a draft or card: the house number from the neighbor's words plus the
+ * official street name when the street was matched ("100 whitson" + "Whitson Avenue" ->
+ * "100 Whitson Avenue"). Falls back to the neighbor's own words.
+ */
+export function formatPlace(locationHint: string | null | undefined, street: string | null | undefined): string | null {
+  const hint = locationHint?.replace(/\s+/g, " ").trim() || null;
+  const official = street?.trim() || null;
+  if (!official) return hint;
+  const houseNumber = hint?.match(/^(\d{1,6}[a-z]?)\b/i)?.[1] ?? null;
+  return houseNumber ? `${houseNumber} ${official}` : official;
 }

@@ -7,6 +7,7 @@ import {
   MAX_PEOPLE_COUNT,
   MAX_SUMMARY_LENGTH,
   validateStructuredOutput,
+  verifyStreet,
 } from "./validator";
 
 describe("validateStructuredOutput", () => {
@@ -223,5 +224,20 @@ describe("street snapping in validateStructuredOutput", () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.items[0]?.street).toBeNull();
+  });
+});
+
+describe("verifyStreet abbreviations", () => {
+  const streets = ["Whitson Avenue", "Park Street", "Bee Tree Road", "Alexander Place"];
+  it("maps common street-type abbreviations to the official name", () => {
+    expect(verifyStreet("Whitson Ave", streets)).toBe("Whitson Avenue");
+    expect(verifyStreet("whitson ave.", streets)).toBe("Whitson Avenue");
+    expect(verifyStreet("Park St", streets)).toBe("Park Street");
+    expect(verifyStreet("bee tree rd", streets)).toBe("Bee Tree Road");
+    expect(verifyStreet("Alexander Pl", streets)).toBe("Alexander Place");
+  });
+  it("still rejects a different street or a bare name", () => {
+    expect(verifyStreet("Whitson Road", streets)).toBeNull();
+    expect(verifyStreet("Oak St", streets)).toBeNull();
   });
 });

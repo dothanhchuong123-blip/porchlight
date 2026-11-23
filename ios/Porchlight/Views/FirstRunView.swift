@@ -12,44 +12,46 @@ struct FirstRunView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("PORCHLIGHT")
-                        .font(PorchlightFont.mono(12, weight: .medium, relativeTo: .caption))
-                        .tracking(1.2)
+                    Text("Porchlight")
+                        .font(PorchlightFont.sans(12, weight: .medium, relativeTo: .caption))
                         .foregroundStyle(PorchlightColor.ink3)
 
                     Text("Join a neighborhood board")
-                        .font(PorchlightFont.sans(28, weight: .bold, relativeTo: .title))
+                        .font(PorchlightFont.headline)
                         .foregroundStyle(PorchlightColor.ink)
 
-                    Text("Post needs, spare supplies, and local updates. Notes sort on-device when available and sync whenever signal returns.")
+                    Text("Ask for help, offer what you can share, or leave an update for neighbors.")
                         .font(PorchlightFont.sans(15, relativeTo: .body))
                         .foregroundStyle(PorchlightColor.ink2)
                 }
 
-                HairlineDivider(color: PorchlightColor.ruleStrong, height: 1)
+                HairlineDivider(color: PorchlightColor.ink, height: 1)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("YOUR NAME ON THE BOARD")
-                        .font(PorchlightFont.mono(11, weight: .medium, relativeTo: .caption2))
-                        .tracking(0.8)
+                    Text("Your name on the board")
+                        .font(PorchlightFont.sans(11, weight: .medium, relativeTo: .caption2))
                         .foregroundStyle(PorchlightColor.ink3)
 
                     Text("First name, household, or street. Up to 60 characters.")
                         .font(PorchlightFont.sans(14, relativeTo: .subheadline))
                         .foregroundStyle(PorchlightColor.ink2)
 
-                    TextField("Maya on Oak St", text: $nameInput)
+                    TextField(
+                        "Your name on the board",
+                        text: $nameInput,
+                        prompt: Text("Maya on Oak St").foregroundStyle(PorchlightColor.ink3)
+                    )
                         .accessibilityIdentifier("firstrun-name-field")
                         .font(PorchlightFont.sans(16, relativeTo: .body))
                         .foregroundStyle(PorchlightColor.ink)
                         .textInputAutocapitalization(.words)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 12)
-                        .frame(minHeight: 44)
-                        .background(PorchlightColor.paperRaised)
+                        .frame(minHeight: 48)
+                        .background(PorchlightColor.paperRaised, in: .rect(cornerRadius: 12))
                         .overlay(
-                            Rectangle()
-                                .stroke(showNameError ? PorchlightColor.critical : PorchlightColor.ruleStrong, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(showNameError ? PorchlightColor.critical : PorchlightColor.rule, lineWidth: 1.5)
                         )
                         .onChange(of: nameInput) { _, newValue in
                             if newValue.count > AuthService.maxDisplayNameLength {
@@ -68,9 +70,8 @@ struct FirstRunView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("BOARD ID")
-                        .font(PorchlightFont.mono(11, weight: .medium, relativeTo: .caption2))
-                        .tracking(0.8)
+                    Text("Board ID")
+                        .font(PorchlightFont.sans(11, weight: .medium, relativeTo: .caption2))
                         .foregroundStyle(PorchlightColor.ink3)
 
                     Text("Shared with neighbors and the web board.")
@@ -78,49 +79,41 @@ struct FirstRunView: View {
                         .foregroundStyle(PorchlightColor.ink2)
 
                     TextField(DisplayHelpers.defaultBoardId, text: $boardInput)
-                        .font(PorchlightFont.mono(15, relativeTo: .body))
+                        .font(PorchlightFont.sans(15, relativeTo: .body))
                         .foregroundStyle(PorchlightColor.ink)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 12)
                         .padding(.vertical, 12)
-                        .frame(minHeight: 44)
-                        .background(PorchlightColor.paperRaised)
+                        .frame(minHeight: 48)
+                        .background(PorchlightColor.paperRaised, in: .rect(cornerRadius: 12))
                         .overlay(
-                            Rectangle()
-                                .stroke(PorchlightColor.rule, lineWidth: 1)
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(PorchlightColor.rule, lineWidth: 1.5)
                         )
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("DEVICE STATUS")
-                        .font(PorchlightFont.mono(11, weight: .medium, relativeTo: .caption2))
-                        .tracking(0.8)
+                    Text("Sorting")
+                        .font(PorchlightFont.sans(11, weight: .medium, relativeTo: .caption2))
                         .foregroundStyle(PorchlightColor.ink3)
 
-                    Text(store.topStatusLine)
-                        .font(PorchlightFont.mono(12, relativeTo: .caption))
+                    Text(sortingStatus)
+                        .font(PorchlightFont.sans(12, relativeTo: .caption))
                         .foregroundStyle(PorchlightColor.ink2)
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PorchlightColor.paperRaised)
-                .overlay(Rectangle().stroke(PorchlightColor.rule, lineWidth: 1))
+                .background(PorchlightColor.paperRaised, in: .rect(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PorchlightColor.rule, lineWidth: 1.5))
 
-                Button {
-                    submit()
-                } label: {
-                    Text(isSaving ? "Joining board…" : "Go to the board")
-                        .font(PorchlightFont.sans(16, weight: .semibold, relativeTo: .body))
-                        .foregroundStyle(PorchlightColor.onInk)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(PorchlightColor.ink)
-                }
-                .accessibilityIdentifier("firstrun-submit-button")
-                .buttonStyle(.plain)
-                .disabled(isSaving)
+                Button(isSaving ? "Joining board…" : "Go to the board", action: submit)
+                    .accessibilityIdentifier("firstrun-submit-button")
+                    .buttonStyle(PorchlightButtonStyle())
+                    .disabled(isSaving)
             }
-            .padding(20)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 24)
         }
         .background(PorchlightColor.paper.ignoresSafeArea())
         .onAppear {
@@ -129,6 +122,11 @@ struct FirstRunView: View {
             }
             boardInput = store.authService.boardId
         }
+    }
+
+    private var sortingStatus: String {
+        if store.effectiveOnDeviceStatus == .available { return "This phone is ready to sort notes." }
+        return store.isEffectivelyOffline ? "Notes will wait for a signal to sort." : "The cloud can sort notes."
     }
 
     private func submit() {

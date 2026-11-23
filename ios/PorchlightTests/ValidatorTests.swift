@@ -197,4 +197,22 @@ final class ValidatorTests: XCTestCase {
             XCTFail("Expected success when knownStreets is nil")
         }
     }
+
+    func testStreetAbbreviationsMatchWeb() {
+        let streets = ["Whitson Avenue", "Park Street", "Bee Tree Road", "Alexander Place"]
+        XCTAssertEqual(Validator.verifyStreet("Whitson Ave", knownStreets: streets), "Whitson Avenue")
+        XCTAssertEqual(Validator.verifyStreet("whitson ave.", knownStreets: streets), "Whitson Avenue")
+        XCTAssertEqual(Validator.verifyStreet("Park St", knownStreets: streets), "Park Street")
+        XCTAssertEqual(Validator.verifyStreet("bee tree rd", knownStreets: streets), "Bee Tree Road")
+        XCTAssertEqual(Validator.verifyStreet("Alexander Pl", knownStreets: streets), "Alexander Place")
+        XCTAssertNil(Validator.verifyStreet("Whitson Road", knownStreets: streets))
+        XCTAssertNil(Validator.verifyStreet("Oak St", knownStreets: streets))
+    }
+
+    func testFormatPlaceMatchesWeb() {
+        XCTAssertEqual(DisplayHelpers.formatPlace(locationHint: "100 whitson", street: "Whitson Avenue"), "100 Whitson Avenue")
+        XCTAssertEqual(DisplayHelpers.formatPlace(locationHint: "the road by the creek", street: "Bee Tree Road"), "Bee Tree Road")
+        XCTAssertEqual(DisplayHelpers.formatPlace(locationHint: "near the church", street: nil), "near the church")
+        XCTAssertNil(DisplayHelpers.formatPlace(locationHint: nil, street: nil))
+    }
 }

@@ -15,16 +15,16 @@ export function OfflineAiStatus({ ai, size = "footer" }: OfflineAiStatusProps) {
   if (error) {
     text = "Setup didn't finish. Try again.";
   } else if (status === "available") {
-    text = "Offline sorting is ready on this device.";
+    text = "Offline sorting is ready on this phone.";
   } else if (status === "downloadable") {
-    text = "Offline sorting isn't set up on this device.";
+    text = "Offline sorting isn't set up on this phone.";
   } else if (status === "downloading") {
     text =
       pct !== null
         ? `Setting up offline sorting… ${pct}%`
         : "Setting up offline sorting…";
   } else if (status === "unavailable" || status === "unsupported") {
-    text = "This device sorts notes in the cloud. Without signal, notes are saved and sorted later.";
+    text = "The cloud sorts notes when there’s signal. Without signal, this phone saves them.";
   }
 
   return (

@@ -3,11 +3,12 @@ import {
   findPossibleMatch,
   formatPlaceLabel,
   getCardProvenanceParts,
+  getMarginBadge,
   humanizeRouteCode,
   NO_STREET_LABEL,
   streetOf,
 } from "../../lib/display";
-import { CATEGORY_LABELS, formatLatency, formatRelativeTime, STATUS_LABELS } from "../../lib/format";
+import { formatLatency, formatRelativeTime, STATUS_LABELS } from "../../lib/format";
 import { findMarks } from "../../lib/marks";
 import type { Placement } from "../../lib/placement";
 import {
@@ -35,26 +36,7 @@ export interface NoticeSheetProps {
   onAcceptReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onDismissReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onClose: () => void;
-}
-
-function getKindMetaLabel(card: CardDoc): { text: string; tone: string } {
-  const category = CATEGORY_LABELS[card.category].toLowerCase();
-  if (card.status === "resolved") {
-    return { text: `Done · ${category}`, tone: "calm" };
-  }
-  if (card.kind === "offer") {
-    return { text: `Offer · ${category}`, tone: "go" };
-  }
-  if (card.kind === "info") {
-    return { text: `Update · ${category}`, tone: "calm" };
-  }
-  if (card.urgency === "critical") {
-    return { text: `Critical need · ${category}`, tone: "critical" };
-  }
-  if (card.urgency === "high") {
-    return { text: `Today · ${category}`, tone: "today" };
-  }
-  return { text: `Need · ${category}`, tone: "today" };
+  onFindInList: (card: CardDoc) => void;
 }
 
 export function NoticeSheet({
@@ -73,6 +55,7 @@ export function NoticeSheet({
   onAcceptReview,
   onDismissReview,
   onClose,
+  onFindInList,
 }: NoticeSheetProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -84,7 +67,7 @@ export function NoticeSheet({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  const meta = getKindMetaLabel(card);
+  const meta = getMarginBadge(card);
   const placeLabel = formatPlaceLabel(card, placement, streetName);
   const timeLabel = formatRelativeTime(card.clientCreatedAt);
   const match = findPossibleMatch(card, allCards);
@@ -100,13 +83,13 @@ export function NoticeSheet({
   const formattedLatency = formatLatency(card.latencyMs);
   const sortedBy =
     card.aiSource === "on_device"
-      ? `${isAuthor ? "Your phone" : `${card.authorName}'s phone`} (Gemini Nano, on-device)`
-      : `Cloud (${card.modelVersion ?? "gemini-3.5-flash-lite"})`;
+      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
+      : card.modelVersion ? `The cloud (${card.modelVersion})` : "The cloud";
   const isPhoto = post?.inputKind === "photo";
   const readByLabel =
     post?.readBy === "on_device"
-      ? `${isAuthor ? "This device" : `${card.authorName}'s phone`} (Gemini Nano, on-device)`
-      : "Cloud";
+      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
+      : "The cloud";
   const provenanceParts = getCardProvenanceParts(
     card,
     currentUid,
@@ -116,7 +99,7 @@ export function NoticeSheet({
 
   return (
     <section
-      className="notice-sheet"
+      className="notice-sheet" data-source={card.aiSource}
       aria-label={`Notice details: ${card.summary}`}
       aria-live="polite"
     >
@@ -137,7 +120,7 @@ export function NoticeSheet({
       )}
 
       <div className="notice-sheet__meta">
-        <span className={`notice-sheet__kind margin--${meta.tone}`}>{meta.text}</span>
+        <span className={`notice-sheet__kind margin--${meta.tone}`}>{meta.word}</span>
         <div className="notice-sheet__right">
           <span className="notice-sheet__where">
             {placeLabel} · {timeLabel}
@@ -150,7 +133,7 @@ export function NoticeSheet({
 
       <h2 className="notice-sheet__sum">{card.summary}</h2>
 
-      {isPhoto && <p className="notice-sheet__photo-label">From a photo of a paper note</p>}
+      {isPhoto && <p className="notice-sheet__photo-label">Copied from a paper note by {card.authorName}</p>}
 
       <p className="notice-sheet__raw">
         “
@@ -195,7 +178,7 @@ export function NoticeSheet({
             <span key={idx}>{part.text}</span>
           ),
         )}
-        {card.hasPendingWrites ? " · not sent yet, no signal" : ""}
+        {card.hasPendingWrites ? " · Not sent yet, will send when there’s signal" : ""}
       </p>
 
       {extraReports && extraReports.length > 0 && (
@@ -237,10 +220,14 @@ export function NoticeSheet({
         </div>
       )}
 
+      <button type="button" className="btn-text notice-sheet__find" onClick={() => onFindInList(card)}>
+        Find in list
+      </button>
+
       <details className="detail-details notice-sheet__details">
         <summary>How this was processed</summary>
         <dl className="detail-dl">
-          {isPhoto && (
+          {isPhoto && post?.readBy && (
             <>
               <dt>Read by</dt>
               <dd>{readByLabel}</dd>

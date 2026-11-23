@@ -105,7 +105,7 @@ export function FirstRunDialog({
 
         {isFirstRun && (
           <div className="field-group">
-            <span className="field-label">Works without signal</span>
+            <span className="field-label">Posting without signal</span>
             <OfflineAiStatus ai={ai} size="dialog" />
           </div>
         )}

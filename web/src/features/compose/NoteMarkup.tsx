@@ -1,87 +1,90 @@
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import type { NoteSegment } from "../../lib/marks";
 
-/** Delay between each phrase being marked, in ms. Shared with the review list timing. */
-export const MARK_STEP_MS = 260;
-export const MARK_LEAD_MS = 140;
+export const MARK_STEP_MS = 520;
+export const MARK_LEAD_MS = 120;
 
-export interface NoteMarkupProps {
+interface NoteMarkupProps {
   rawText: string;
-  /** null while the model is still working: the note shows unmarked under a moving lamp line. */
   segments: NoteSegment[] | null;
-  source: "on_device" | "cloud";
+  source: "on_device" | "cloud" | null;
   status: string;
+  author: string;
   tally?: string;
-  /** Card index the reader is pointing at in the review list; its words get a wash. */
   activeItem?: number | null;
   headingId?: string;
-  /** When the tally fades in; set to just before the review list arrives. */
-  tallyDelayMs?: number;
+  startedAt?: number;
+  offline?: boolean;
 }
 
-/**
- * The note stays on screen while it is sorted, and the words each post came from are marked
- * in place. This is the moment the hybrid model's output becomes visible to the person.
- */
+function SortTimer({ startedAt }: { startedAt: number }) {
+  const [elapsed, setElapsed] = useState(() => performance.now() - startedAt);
+  useEffect(() => {
+    const tick = () => setElapsed(performance.now() - startedAt);
+    tick();
+    const interval = window.setInterval(tick, 100);
+    return () => window.clearInterval(interval);
+  }, [startedAt]);
+
+  return (
+    <p className="sort-note__timer" aria-hidden="true">
+      <span>{(Math.max(0, elapsed) / 1000).toFixed(1)}</span> <small>seconds</small>
+    </p>
+  );
+}
+
 export function NoteMarkup({
   rawText,
   segments,
   source,
   status,
+  author,
   tally,
   activeItem = null,
   headingId,
-  tallyDelayMs = 0,
+  startedAt = 0,
+  offline = false,
 }: NoteMarkupProps) {
   const sorting = segments === null;
-
   return (
-    <div
-      className="sort-note"
-      data-phase={sorting ? "sorting" : "sorted"}
-      data-source={source}
-    >
-      <h2 id={headingId} className="sort-note__status" aria-live="polite" aria-atomic="true">
-        {status}
-      </h2>
-
-      <p className="sort-note__text">
-        {sorting
-          ? rawText
-          : segments.map((seg, idx) => {
-              if (seg.step === null) return <span key={idx}>{seg.text}</span>;
-              const classes = [
-                "mk",
-                seg.phraseOf !== null ? "mk--phrase" : "",
-                seg.placeOf !== null ? "mk--place" : "",
-                activeItem !== null && (seg.phraseOf === activeItem || seg.placeOf === activeItem)
-                  ? "is-active"
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" ");
-              const style = {
-                "--mk-delay": `${MARK_LEAD_MS + seg.step * MARK_STEP_MS}ms`,
-              } as CSSProperties;
-              return (
-                <span key={idx} className={classes} style={style}>
-                  {seg.text}
-                </span>
-              );
-            })}
-      </p>
-
-      <div className="sort-note__lamp" aria-hidden="true">
-        <span />
+    <div className="sort-note" data-phase={sorting ? "sorting" : "sorted"} data-source={source}>
+      <div className="sort-note__page">
+        <p className="sort-note__author">{author}</p>
+        <p className="sort-note__text">
+          {sorting ? rawText : segments.map((segment, index) => {
+            const item = segment.phraseOf ?? segment.placeOf;
+            if (item === null) return <span key={index}>{segment.text}</span>;
+            const next = segments[index + 1];
+            const endsQuote = segment.phraseOf !== null && next?.phraseOf !== item;
+            const hasQuote = segments.some((part) => part.phraseOf === item);
+            const endsPlace = !hasQuote && next?.placeOf !== item;
+            return (
+              <mark
+                key={index}
+                className={activeItem === item ? "is-active" : undefined}
+                style={{ "--mk-delay": `${MARK_LEAD_MS + item * MARK_STEP_MS}ms` } as CSSProperties}
+              >
+                {segment.text}{(endsQuote || endsPlace) && <sup>{item + 1}</sup>}
+              </mark>
+            );
+          })}
+        </p>
       </div>
 
-      {tally && (
-        <p
-          className="sort-note__tally"
-          style={{ "--tally-delay": `${tallyDelayMs}ms` } as CSSProperties}
-        >
-          {tally}
-        </p>
+      {sorting ? (
+        <div className="sort-note__readout">
+          <h2 id={headingId} className="sort-note__status" role="status">{status}</h2>
+          <SortTimer startedAt={startedAt} />
+          <div className="sort-note__track" aria-hidden="true"><span /></div>
+          {source === "on_device" && offline && (
+            <p className="sort-note__hint">No signal needed. Your words stay on this phone.</p>
+          )}
+        </div>
+      ) : (
+        <div className="sort-note__found">
+          <h2 id={headingId}>{tally}</h2>
+          <p>{status}</p>
+        </div>
       )}
     </div>
   );

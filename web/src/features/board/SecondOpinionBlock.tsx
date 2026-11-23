@@ -1,5 +1,5 @@
 import { Fragment, useId } from "react";
-import { NO_STREET_LABEL, streetOf } from "../../lib/display";
+import { formatReviewListLine, NO_STREET_LABEL, streetOf } from "../../lib/display";
 import { CATEGORY_LABELS } from "../../lib/format";
 import {
   REVIEW_FIELDS,
@@ -120,8 +120,10 @@ export function SecondOpinionBlock({
   } else if (review.outcome === "dismissed") {
     outcomeLine = "Kept your answer.";
   } else if (review.changes.length === 0) {
-    outcomeLine = "Cloud agrees with this phone's sorting.";
+    outcomeLine = "The cloud agrees with the phone’s sorting.";
   }
+
+  const suggestion = review.changes.length ? formatReviewListLine(review) : null;
 
   return (
     <div className="second-opinion">
@@ -131,6 +133,11 @@ export function SecondOpinionBlock({
         </span>
       </div>
 
+      {suggestion && (
+        <p className="second-opinion__lead">
+          {suggestion.text}{suggestion.quote && <> <q>{suggestion.quote}</q></>}
+        </p>
+      )}
       <div
         tabIndex={0}
         role="region"
@@ -141,8 +148,8 @@ export function SecondOpinionBlock({
           <thead>
             <tr>
               <th scope="col">Field</th>
-              <th scope="col">Phone</th>
-              <th scope="col">Cloud</th>
+              <th scope="col">On the phone</th>
+              <th scope="col">In the cloud</th>
             </tr>
           </thead>
           <tbody>

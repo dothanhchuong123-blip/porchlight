@@ -73,13 +73,13 @@ export function CardDetail({
     const isPhotoPending = pendingPost.inputKind === "photo";
     const pendingReadBy =
       pendingPost.readBy === "on_device"
-        ? `${isPendingAuthor ? "This device" : `${pendingPost.authorName}'s phone`} (Gemini Nano, on-device)`
-        : "Cloud";
+        ? `${isPendingAuthor ? "This phone" : `${pendingPost.authorName}'s phone`}`
+        : "The cloud";
     return (
       <div className="detail-stack">
         <div className="detail-top">
           <div className="detail-meta-head">
-            <span className="notice-row__margin margin--calm">NOTE</span>
+            <span className="notice-row__margin margin--calm">Saved note</span>
             <span className="notice-row__kind">Waiting to be sorted</span>
           </div>
           <button type="button" className="btn-text" onClick={onClose}>
@@ -88,7 +88,7 @@ export function CardDetail({
         </div>
 
         <h2 id={titleId} className="detail-summary">
-          Saved note, waiting for signal
+          Waiting for a signal to sort
         </h2>
 
         <p className="detail-author">
@@ -105,7 +105,7 @@ export function CardDetail({
         <details className="detail-details">
           <summary>How this was processed</summary>
           <dl className="detail-dl">
-            {isPhotoPending && (
+            {isPhotoPending && pendingPost.readBy && (
               <>
                 <dt>Read by</dt>
                 <dd>{pendingReadBy}</dd>
@@ -142,17 +142,17 @@ export function CardDetail({
   const formattedLatency = formatLatency(card.latencyMs);
   const sortedBy =
     card.aiSource === "on_device"
-      ? `${isAuthor ? "Your phone" : `${card.authorName}'s phone`} (Gemini Nano, on-device)`
-      : `Cloud (${card.modelVersion ?? "gemini-3.5-flash-lite"})`;
+      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
+      : card.modelVersion ? `The cloud (${card.modelVersion})` : "The cloud";
 
   const isPhoto = post?.inputKind === "photo";
   const readByLabel =
     post?.readBy === "on_device"
-      ? `${isAuthor ? "This device" : `${card.authorName}'s phone`} (Gemini Nano, on-device)`
-      : "Cloud";
+      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
+      : "The cloud";
 
   return (
-    <div className="detail-stack">
+    <div className="detail-stack" data-source={card.aiSource}>
       {stackedCards && stackedCards.length > 1 && onSelectCard && (
         <div className="notice-sheet__stack" role="group" aria-label="Notices at this building">
           {stackedCards.map((item, idx) => (
@@ -201,7 +201,7 @@ export function CardDetail({
 
       <div className="quoted-note quoted-note--strong">
         <span className="quoted-note__label">
-          {isPhoto ? "From a photo of a paper note" : "What they wrote"}
+          {isPhoto ? `Copied from a paper note by ${card.authorName}` : "What they wrote"}
         </span>
         <p>
           {segments.map((seg, i) =>
@@ -281,7 +281,7 @@ export function CardDetail({
       <details className="detail-details">
         <summary>How this was processed</summary>
         <dl className="detail-dl">
-          {isPhoto && (
+          {isPhoto && post?.readBy && (
             <>
               <dt>Read by</dt>
               <dd>{readByLabel}</dd>

@@ -14,11 +14,11 @@ import {
 const ROAD_SCREEN_WIDTH_PX: Record<RoadClass, number> = {
   primary: 15,
   secondary: 15,
-  tertiary: 13,
-  residential: 11,
-  unclassified: 11,
-  living_street: 11,
-  service: 7,
+  tertiary: 10,
+  residential: 10,
+  unclassified: 10,
+  living_street: 10,
+  service: 10,
 };
 
 const ROAD_MAX_WORLD_M: Record<RoadClass, number> = {

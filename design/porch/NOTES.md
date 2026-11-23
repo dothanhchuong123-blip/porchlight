@@ -9,7 +9,7 @@ A dark night map where homes asking for help are lit, with a warm paper list of 
 - **No icons, no emoji, no glow.** That means no halos, radial-gradient light, blur used as light, or glowing shadows. A lit porch is a **solid** amber house shape. Selection is shown with a crisp outline and by dimming everything else.
 - **No chips or pills for meaning.** Urgency, kind and engine are words in colored text, not badges.
 - **Amber means only "this ran on this device".** The cloud uses slate (`--cloud-ink`). Never color alone: every color has a word with it.
-- **Each note shows three things:** the urgency word, the neighbor's own words (serif), and the place and time. At most one extra line (meta *or* the second opinion). Everything else goes in the detail view.
+- **Each note shows three things:** the urgency word, the neighbor's own words (the largest text in the row), and the place and time. At most one extra line (meta *or* the second opinion). Everything else goes in the detail view.
 
 ## Color
 | Token | Value | Use |
@@ -35,19 +35,20 @@ A dark night map where homes asking for help are lit, with a warm paper list of 
 Dark mode: the map is always dark. For the paper sheet in dark mode, use `#1c1a17` paper, `#efeae0` ink, `#c9c2b5` ink-2, `#9d968a` ink-3, and `#34312c` rules. Keep amber and critical at the same lightness so they read on dark (critical `#ff8a70`, lamp-ink `#f0b45a`, cloud-ink `#8fb0d4`).
 
 ## Type
-- **Newsreader** (serif, OFL): the neighbor's words, headlines, and the sorting timer.
-  - Board headline: 34px / 1.05, weight 500, opsz 60, letter-spacing -.015em
-  - Compose title: 24px, weight 500
-  - Note on a board row: 19px / 1.3, weight 400, opsz 24
-  - Note being written: 22px / 1.42, weight 400, opsz 28
-  - Sorting timer: 52px / 1, tabular and lining figures
-- **Instrument Sans** (OFL): everything else.
-  - Urgency label: 13px, weight 650
-  - Meta: 13.5px, ink-3, with names in ink-2 weight 500
-  - Street heading: 15px, weight 600, with a 1.5px ink rule under it
-  - Tabs: 14.5px, selected weight 600 with a 2px ink underline
-  - Primary button: 16.5px, weight 600
-- There's no monospace anywhere.
+**One family: Atkinson Hyperlegible Next** (Google Fonts, OFL), designed by the Braille Institute for low-vision readers. The user chose it on Nov 23 over the earlier Newsreader + Instrument Sans pairing, because this app is used by older people under stress. Every easily confused letter is drawn differently. Zero is always slashed, and the font has no plain-zero alternate, so accept "1Ø0".
+- Weights used: 400, 500, 600 and 700, plus 400 italic (for the cloud's quoted evidence).
+- Board headline: 32px / 1.12, weight 600, no negative letter-spacing
+- Compose title: 23px / 1.15, weight 600
+- Neighbor's words on a board row: 19px / 1.3, weight 400
+- Note being written: 22px / 1.42, weight 400
+- Sorting timer: 52px / 1, weight 400, tabular figures
+- Urgency label: 13–13.5px, weight 700
+- Meta: 13.5px, ink-3, with names in ink-2 weight 500
+- Street heading: 15px, weight 600, with a 1.5px ink rule under it
+- Tabs: 14.5px, selected weight 600 with a 2px ink underline; one row that scrolls sideways, never wrapping
+- Primary button: 16.5px, weight 600
+- Never use monospace or tight negative tracking; this font is spaced for legibility.
+- Web: `--font-sans` and `--font-display` in `web/src/styles/tokens.css`. iOS: `PorchlightFont` in `ios/Porchlight/Theme/PorchlightTheme.swift`, with static TTFs in `Resources/Fonts`.
 
 ## Layout and shape
 - Side gutter 24px. Tap targets ≥ 44px.
@@ -61,7 +62,7 @@ Dark mode: the map is always dark. For the paper sheet in dark mode, use `#1c1a1
 - Urgency: `Needs help now` (critical), `Needs help today` (ink), `Needs` (ink-2), `Can share` (share-ink), `Update` (ink-3).
 - Engine: "This phone will sort your note", "Sorting on this phone", "sorted **on this phone** in 4.1 s", "sorted in the cloud". Never "AI" alone, never "verified".
 - Offline: "No signal · sorting **on this phone**". An unsent note says "Not sent yet, will send when there's signal".
-- Second opinion: "The cloud took a second look and thinks this is more urgent: *quote*", in `--cloud-ink`, with the quote in serif italic.
+- Second opinion: "The cloud took a second look and thinks this is more urgent: *quote*", in `--cloud-ink`, with the quote in italic.
 - From a photo: "Copied from a paper note at the church by Sam".
 
 ## Motion
@@ -73,4 +74,4 @@ Dark mode: the map is always dark. For the paper sheet in dark mode, use `#1c1a1
 - `prefers-reduced-motion`: no transitions or animations, and every state appears at once.
 
 ## Screens these mocks don't cover
-Card detail, the map's notice sheet, desktop, first run, the board switcher, create board, the photo flow, and empty and error states. Build these **from this system**: paper sheets, serif for neighbors' words, words not chips, one amber edge. Don't introduce a new component style. For desktop, put the map on the left (flexible width) and the paper list on the right (420px), using the same rows.
+Card detail, the map's notice sheet, desktop, first run, the board switcher, create board, the photo flow, and empty and error states. Build these **from this system**: paper sheets, neighbors' words as the largest text, words not chips, one amber edge. Don't introduce a new component style. For desktop, put the map on the left (flexible width) and the paper list on the right (420px), using the same rows.

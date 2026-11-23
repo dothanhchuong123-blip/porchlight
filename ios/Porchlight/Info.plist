@@ -33,13 +33,11 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>UIAppFonts</key>
 	<array>
-		<string>PublicSans-Regular.ttf</string>
-		<string>PublicSans-Medium.ttf</string>
-		<string>PublicSans-SemiBold.ttf</string>
-		<string>PublicSans-Bold.ttf</string>
-		<string>PublicSans-Italic.ttf</string>
-		<string>JetBrainsMono-Regular.ttf</string>
-		<string>JetBrainsMono-Medium.ttf</string>
+		<string>AtkinsonHyperlegibleNext-Regular.ttf</string>
+		<string>AtkinsonHyperlegibleNext-Medium.ttf</string>
+		<string>AtkinsonHyperlegibleNext-SemiBold.ttf</string>
+		<string>AtkinsonHyperlegibleNext-Bold.ttf</string>
+		<string>AtkinsonHyperlegibleNext-Italic.ttf</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

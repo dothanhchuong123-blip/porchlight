@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeBoardTally,
+  formatPlace,
   computeBrief,
   computeMapHeaderStatus,
   computeReviewTally,
@@ -146,21 +148,21 @@ describe("humanizeRouteCode & computeBrief", () => {
 describe("getCardProvenance", () => {
   const card = { aiSource: "on_device" as const, routeCode: "on_device_ready" as const, latencyMs: 4300, authorUid: "a" };
   it("says 'your phone' to the author", () => {
-    expect(getCardProvenance(card, "a")).toBe("sorted on your phone in 4.3s");
+    expect(getCardProvenance(card, "a")).toBe("sorted on this phone in 4.3 s");
   });
   it("says 'their phone' to everyone else", () => {
-    expect(getCardProvenance(card, "b")).toBe("sorted on their phone in 4.3s");
-    expect(getCardProvenance(card, null)).toBe("sorted on their phone in 4.3s");
+    expect(getCardProvenance(card, "b")).toBe("sorted on their phone in 4.3 s");
+    expect(getCardProvenance(card, null)).toBe("sorted on their phone in 4.3 s");
   });
   it("reads 'sorted on their phone, corrected by the cloud' after an accepted review", () => {
     expect(getCardProvenance(card, "a", "accepted")).toBe(
-      "sorted on their phone, corrected by the cloud",
+      "sorted on this phone, corrected by the cloud",
     );
     expect(getCardProvenance(card, "b", "accepted")).toBe(
       "sorted on their phone, corrected by the cloud",
     );
     expect(getCardProvenanceParts(card, "a", "accepted")).toEqual([
-      { text: "sorted on their phone", onDevice: true },
+      { text: "sorted on this phone", onDevice: true },
       { text: ", corrected by the cloud", onDevice: false },
     ]);
   });
@@ -228,7 +230,7 @@ describe("getCardProvenance", () => {
         inputKind: "photo",
         readBy: "on_device",
       }),
-    ).toEqual([{ text: "read from a photo and sorted on this device", onDevice: true }]);
+    ).toEqual([{ text: "read from a photo and sorted on this phone", onDevice: true }]);
 
     // photo + readBy: on_device + aiSource: cloud (amber on first half only)
     expect(
@@ -237,7 +239,7 @@ describe("getCardProvenance", () => {
         readBy: "on_device",
       }),
     ).toEqual([
-      { text: "read from a photo on this device", onDevice: true },
+      { text: "read from a photo on this phone", onDevice: true },
       { text: ", sorted in the cloud", onDevice: false },
     ]);
     expect(
@@ -258,7 +260,7 @@ describe("getCardProvenance", () => {
       }),
     ).toEqual([
       { text: "read from a photo in the cloud, ", onDevice: false },
-      { text: "sorted on this device", onDevice: true },
+      { text: "sorted on this phone", onDevice: true },
     ]);
     expect(
       getCardProvenanceParts(onDeviceSort, "other-uid", "accepted", {
@@ -472,7 +474,7 @@ describe("computeReviewTally & formatReviewListLine", () => {
     expect(
       formatReviewListLine({ state: "done", changes: [], outcome: null }),
     ).toEqual({
-      text: "cloud agrees",
+      text: "The cloud agrees",
       isCritical: false,
     });
 
@@ -490,7 +492,8 @@ describe("computeReviewTally & formatReviewListLine", () => {
         outcome: null,
       }),
     ).toEqual({
-      text: 'cloud suggests critical · "3 hours of battery left"',
+      text: "The cloud took a second look and thinks this is more urgent:",
+      quote: "3 hours of battery left",
       isCritical: true,
     });
   });
@@ -555,5 +558,39 @@ describe("formatPlaceLabel", () => {
     expect(formatPlaceLabel({ locationHint: null, street: null }, null, null)).toBe(
       NO_STREET_LABEL,
     );
+  });
+});
+
+describe("computeBoardTally", () => {
+  it("counts unresolved needs as lit porches, folding duplicate reports", () => {
+    const cards = [
+      makeCard({ id: "a", kind: "need", urgency: "critical", status: "open" }),
+      makeCard({ id: "b", kind: "need", urgency: "critical", status: "matched" }),
+      makeCard({ id: "c", kind: "need", urgency: "normal", status: "resolved" }),
+      makeCard({ id: "d", kind: "need", urgency: "high", status: "open", duplicateOf: "a" }),
+      makeCard({ id: "e", kind: "offer", urgency: "normal", status: "open" }),
+      makeCard({ id: "f", kind: "offer", urgency: "normal", status: "resolved" }),
+      makeCard({ id: "g", kind: "info", urgency: "high", status: "open" }),
+    ];
+    expect(computeBoardTally(cards)).toEqual({ litPorches: 2, needHelpNow: 2, canShare: 1 });
+  });
+
+  it("shows a duplicate on its own once its original is resolved", () => {
+    const cards = [
+      makeCard({ id: "a", kind: "need", status: "resolved" }),
+      makeCard({ id: "d", kind: "need", status: "open", duplicateOf: "a" }),
+    ];
+    expect(computeBoardTally(cards).litPorches).toBe(1);
+  });
+});
+
+describe("formatPlace", () => {
+  it("joins the house number from the note with the official street", () => {
+    expect(formatPlace("100 whitson", "Whitson Avenue")).toBe("100 Whitson Avenue");
+    expect(formatPlace("the road by the creek", "Bee Tree Road")).toBe("Bee Tree Road");
+  });
+  it("falls back to the neighbor's words when no street matched", () => {
+    expect(formatPlace("near the church", null)).toBe("near the church");
+    expect(formatPlace(null, null)).toBeNull();
   });
 });

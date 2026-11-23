@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { getKindVerb, getMarginBadge } from "../../lib/display";
+import { getMarginBadge } from "../../lib/display";
 import { formatRelativeTime } from "../../lib/format";
 import {
   MAP_ATTRIBUTION,
@@ -40,6 +40,7 @@ export interface NightMapProps {
   hoveredCardId?: string | null;
   onHoverCard?: (cardId: string | null) => void;
   activeRoute: MatchRoute | null;
+  matchedCardId?: string;
   bottomSheetOpen?: boolean;
   onSelectCard: (card: CardDoc) => void;
   onClearSelection?: () => void;
@@ -53,7 +54,6 @@ interface BuildingLightGroup {
   cards: CardDoc[];
   topCard: CardDoc;
   precision: "gps" | "address" | "estimated";
-  porchPos: XY;
   labelPos: XY;
   street: DecodedStreet | undefined;
 }
@@ -92,56 +92,11 @@ function sortGroupCards(cards: readonly CardDoc[]): CardDoc[] {
   });
 }
 
-function getBuildingPaint(card: CardDoc): {
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
-  porchFill: string | null;
-  isCritical: boolean;
-} {
-  if (card.status === "resolved") {
-    return {
-      fill: "var(--map-house)",
-      stroke: "var(--map-label)",
-      strokeWidth: 1,
-      porchFill: null,
-      isCritical: false,
-    };
-  }
-  if (card.kind === "offer") {
-    return {
-      fill: "var(--map-house)",
-      stroke: "var(--map-offer)",
-      strokeWidth: 1.25,
-      porchFill: null,
-      isCritical: false,
-    };
-  }
-  if (card.kind === "info") {
-    return {
-      fill: "var(--map-house-upd)",
-      stroke: "var(--map-house-upd-edge)",
-      strokeWidth: 0.9,
-      porchFill: null,
-      isCritical: false,
-    };
-  }
-  if (card.urgency === "critical") {
-    return {
-      fill: "var(--map-crit)",
-      stroke: "var(--map-crit-deep)",
-      strokeWidth: 1,
-      porchFill: "var(--map-crit-porch)",
-      isCritical: true,
-    };
-  }
-  return {
-    fill: "var(--map-lit)",
-    stroke: "var(--map-lit-deep)",
-    strokeWidth: 1,
-    porchFill: "var(--map-lit-porch)",
-    isCritical: false,
-  };
+function getBuildingPaint(card: CardDoc) {
+  if (card.status === "resolved") return { fill: "var(--map-house)", stroke: "var(--map-label)" };
+  if (card.kind === "offer") return { fill: "var(--map-night)", stroke: "var(--map-offer)" };
+  if (card.kind === "info") return { fill: "var(--map-night)", stroke: "var(--map-update)" };
+  return { fill: getStreetStrokeColor(card), stroke: "var(--map-night)" };
 }
 
 function getStreetStrokeColor(card: CardDoc): string {
@@ -149,15 +104,15 @@ function getStreetStrokeColor(card: CardDoc): string {
   if (card.kind === "offer") return "var(--map-offer)";
   if (card.kind === "info") return "var(--map-update)";
   if (card.urgency === "critical") return "var(--map-crit)";
-  return "var(--map-lit)";
+  return card.aiSource === "on_device" ? "var(--lamp)" : "var(--map-cloud)";
 }
 
 function buildAriaLabel(card: CardDoc): string {
-  const badge = getMarginBadge(card);
-  const verb = getKindVerb(card.kind);
+  const label = getMarginBadge(card);
   const where = card.locationHint ?? "placed on map";
   const when = formatRelativeTime(card.clientCreatedAt);
-  return `${badge.word} ${verb.toLowerCase()}: ${card.summary}, ${where}, ${when}`;
+  const source = card.aiSource === "on_device" ? "sorted on a phone" : "sorted in the cloud";
+  return `${label.word}. ${card.summary}. ${where}, ${when}, ${source}`;
 }
 
 function clampToRadius(bounds: MapBounds, radiusM: number): MapBounds {
@@ -178,6 +133,7 @@ export function NightMap({
   hoveredCardId = null,
   onHoverCard,
   activeRoute,
+  matchedCardId,
   bottomSheetOpen = false,
   onSelectCard,
   onClearSelection,
@@ -272,7 +228,6 @@ export function NightMap({
         cards: sorted,
         topCard,
         precision,
-        porchPos,
         labelPos,
         street,
       });
@@ -751,11 +706,7 @@ export function NightMap({
   const labelDy = 3.2 * labelMetresPerPx;
   const houseNumFontSize = 7.5 * currentMetresPerPx;
   const countFontSize = 8.5 * currentMetresPerPx;
-  const porchSizeM = 3 * currentMetresPerPx;
-  const pingSizeM = 9 * currentMetresPerPx;
   const routeLabelFontSize = 9 * currentMetresPerPx;
-  const routeBoxW = activeRoute ? (activeRoute.label.length * 5.8 + 12) * currentMetresPerPx : 0;
-  const routeBoxH = 15 * currentMetresPerPx;
 
   return (
     <div
@@ -780,7 +731,7 @@ export function NightMap({
         ref={svgRef}
         className="night-map__svg"
         viewBox={`${viewBox.x.toFixed(2)} ${viewBox.y.toFixed(2)} ${viewBox.w.toFixed(2)} ${viewBox.h.toFixed(2)}`}
-        role="img"
+        role="group"
         aria-label={`Night map of ${boardName} streets with lit houses`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -845,7 +796,7 @@ export function NightMap({
               fontStyle="italic"
               fontSize={labelFontSize}
               letterSpacing="0.08em"
-              fill="var(--map-label)"
+              fill="var(--map-text-2)"
             >
               {lbl.text}
             </text>
@@ -858,7 +809,9 @@ export function NightMap({
             const key = `sp-${sp.card.id}`;
             const isSelected = sp.card.id === selectedCardId;
             const isHovered = !isSelected && sp.card.id === hoveredCardId;
-            const isDimmed = Boolean(dimmedCardIds?.has(sp.card.id)) && !isSelected;
+            const isMatched = sp.card.id === matchedCardId;
+            const isDimmed = !isSelected && !isMatched &&
+              (selectedCardId !== null || Boolean(dimmedCardIds?.has(sp.card.id)));
             const color = getStreetStrokeColor(sp.card);
             return (
               <g
@@ -870,8 +823,9 @@ export function NightMap({
                 role="button"
                 tabIndex={0}
                 className="map-interactive"
-                opacity={isDimmed ? 0.22 : undefined}
+                opacity={isDimmed ? 0.45 : undefined}
                 aria-label={buildAriaLabel(sp.card)}
+                aria-pressed={isSelected}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => onHoverCard?.(sp.card.id)}
                 onMouseLeave={() => onHoverCard?.(null)}
@@ -888,7 +842,7 @@ export function NightMap({
                       d={d}
                       fill="none"
                       stroke="transparent"
-                      strokeWidth={18 * currentMetresPerPx}
+                      strokeWidth={44 * currentMetresPerPx}
                       strokeLinecap="round"
                     />
                     {isSelected && (
@@ -933,15 +887,15 @@ export function NightMap({
         {/* Layer 5: Lit buildings, porch markers, house numbers, multi-notice counts, ping rings */}
         <g>
           {buildingGroups.map((group) => {
-            const { building, cards, topCard, precision, porchPos, labelPos } = group;
+            const { building, cards, topCard, precision, labelPos } = group;
             const key = `b-${building.id}`;
             const d = ringToSvgPath(building.ring);
             const paint = getBuildingPaint(topCard);
             const isSelected = cards.some((c) => c.id === selectedCardId);
             const isHovered = !isSelected && hoveredCardId !== null && cards.some((c) => c.id === hoveredCardId);
-            const isDimmed =
-              Boolean(dimmedCardIds && cards.length > 0 && cards.every((c) => dimmedCardIds.has(c.id))) &&
-              !isSelected;
+            const isMatched = cards.some((card) => card.id === matchedCardId);
+            const isDimmed = !isSelected && !isMatched &&
+              (selectedCardId !== null || cards.every((card) => dimmedCardIds?.has(card.id)));
             const isEstimated = precision === "estimated";
             const houseNumLabel =
               building.houseNumberText ??
@@ -957,8 +911,9 @@ export function NightMap({
                 role="button"
                 tabIndex={0}
                 className="map-interactive"
-                opacity={isDimmed ? 0.22 : undefined}
+                opacity={isDimmed ? 0.45 : undefined}
                 aria-label={buildAriaLabel(topCard)}
+                aria-pressed={isSelected}
                 onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => onHoverCard?.(topCard.id)}
                 onMouseLeave={() => onHoverCard?.(null)}
@@ -972,28 +927,9 @@ export function NightMap({
                 <circle
                   cx={building.centroid[0]}
                   cy={building.centroid[1]}
-                  r={14 * currentMetresPerPx}
+                  r={22 * currentMetresPerPx}
                   fill="transparent"
                 />
-
-                {paint.isCritical && !isDimmed && (
-                  <>
-                    <rect
-                      x={building.centroid[0] - pingSizeM * 0.5}
-                      y={building.centroid[1] - pingSizeM * 0.5}
-                      width={pingSizeM}
-                      height={pingSizeM}
-                      className="map-ping"
-                    />
-                    <rect
-                      x={building.centroid[0] - pingSizeM * 0.5}
-                      y={building.centroid[1] - pingSizeM * 0.5}
-                      width={pingSizeM}
-                      height={pingSizeM}
-                      className="map-ping map-ping--b"
-                    />
-                  </>
-                )}
 
                 {isSelected && (
                   <path
@@ -1021,22 +957,12 @@ export function NightMap({
                 <path
                   d={d}
                   fill={paint.fill}
-                  stroke={paint.stroke}
-                  strokeWidth={paint.strokeWidth}
-                  strokeDasharray={isEstimated ? "3 2" : undefined}
+                  stroke={isSelected ? "var(--map-text)" : paint.stroke}
+                  strokeWidth={isSelected ? 2 : 1.5}
+                  strokeDasharray={isEstimated || topCard.kind === "info" ? "3 2" : undefined}
                   vectorEffect="non-scaling-stroke"
                   strokeLinejoin="round"
                 />
-
-                {paint.porchFill && (
-                  <rect
-                    x={porchPos[0] - porchSizeM * 0.5}
-                    y={porchPos[1] - porchSizeM * 0.5}
-                    width={porchSizeM}
-                    height={porchSizeM}
-                    fill={paint.porchFill}
-                  />
-                )}
 
                 {houseNumLabel && (
                   <text
@@ -1044,9 +970,9 @@ export function NightMap({
                     y={labelPos[1]}
                     dy={2.5 * currentMetresPerPx}
                     textAnchor="middle"
-                    fontFamily="var(--font-mono)"
+                    fontFamily="var(--font-sans)"
                     fontSize={houseNumFontSize}
-                    fill="var(--map-num)"
+                    fill={isSelected ? "var(--map-text)" : "var(--map-text-2)"}
                   >
                     {houseNumLabel}
                   </text>
@@ -1056,7 +982,7 @@ export function NightMap({
                   <text
                     x={building.bbox.maxX + 2.5 * currentMetresPerPx}
                     y={building.bbox.minY + 3 * currentMetresPerPx}
-                    fontFamily="var(--font-mono)"
+                    fontFamily="var(--font-sans)"
                     fontWeight={500}
                     fontSize={countFontSize}
                     fill="var(--map-text)"
@@ -1074,28 +1000,17 @@ export function NightMap({
           <g key={`route-${selectedCardId}-${activeRoute.distanceM}`} aria-hidden="true">
             <path
               d={polylineToSvgPath(activeRoute.points)}
-              pathLength={1}
               className="map-route"
             />
             <g className="map-route-label">
-              <rect
-                x={activeRoute.labelPos[0] - routeBoxW * 0.5}
-                y={activeRoute.labelPos[1] - routeBoxH * 0.5}
-                width={routeBoxW}
-                height={routeBoxH}
-                fill="var(--map-night)"
-                stroke="var(--map-lit-deep)"
-                strokeWidth={0.75}
-                vectorEffect="non-scaling-stroke"
-              />
               <text
                 x={activeRoute.labelPos[0]}
                 y={activeRoute.labelPos[1]}
                 dy={3 * currentMetresPerPx}
                 textAnchor="middle"
-                fontFamily="var(--font-mono)"
+                fontFamily="var(--font-sans)"
                 fontSize={routeLabelFontSize}
-                fill="var(--map-lit)"
+                fill="var(--map-text)"
               >
                 {activeRoute.label}
               </text>
@@ -1112,7 +1027,7 @@ export function NightMap({
           disabled={!canZoomIn}
           onClick={() => zoomAtViewportCenter(0.65)}
         >
-          +
+          Zoom in
         </button>
         <button
           type="button"
@@ -1121,7 +1036,7 @@ export function NightMap({
           disabled={!canZoomOut}
           onClick={() => zoomAtViewportCenter(1 / 0.65)}
         >
-          −
+          Zoom out
         </button>
         <button
           type="button"

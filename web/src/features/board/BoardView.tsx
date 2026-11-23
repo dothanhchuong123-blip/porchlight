@@ -43,9 +43,9 @@ export interface BoardViewProps {
 const FILTER_TABS: Array<{ id: BoardFilter; label: string; emptyLabel: string }> = [
   { id: "all", label: "All", emptyLabel: "" },
   { id: "need", label: "Needs", emptyLabel: "need" },
-  { id: "offer", label: "Offers", emptyLabel: "offer" },
-  { id: "info", label: "Info", emptyLabel: "info" },
-  { id: "critical", label: "Critical", emptyLabel: "critical" },
+  { id: "offer", label: "Can share", emptyLabel: "offer" },
+  { id: "info", label: "Updates", emptyLabel: "info" },
+  { id: "critical", label: "Urgent", emptyLabel: "critical" },
 ];
 
 export function BoardView({
@@ -110,6 +110,10 @@ export function BoardView({
         ))}
       </div>
 
+      {filteredCards.some((card) => card.aiSource === "on_device") && (
+        <p className="board-legend">Amber edge: sorted on a phone, no signal needed</p>
+      )}
+
       {loading && cards.length === 0 && pendingPosts.length === 0 && (
         <p className="board-status-line" aria-busy="true">
           Loading {boardName}…
@@ -136,7 +140,7 @@ export function BoardView({
                 Post what you need or what you can share. It works without signal.
               </p>
               <button type="button" className="btn-primary" onClick={onStartCompose}>
-                Post a need or offer
+                Post a note
               </button>
             </>
           ) : (
@@ -161,7 +165,7 @@ export function BoardView({
           {optimisticItems.map((item) => (
             <li key={item.tempId} className="notice-row notice-row--sorting">
               <div className="notice-row__grid">
-                <span className="notice-row__margin margin--calm">SORTING</span>
+                <span className="notice-row__margin margin--calm">Sorting</span>
                 <div className="notice-row__body">
                   <p className="notice-row__summary">
                     {item.routeTarget === "on_device"
@@ -207,7 +211,6 @@ export function BoardView({
                       key={card.id}
                       card={card}
                       post={postsById?.get(card.postId)}
-                      allCards={visibleCards}
                       extraReports={effectiveReports.get(card.id)}
                       review={reviewsByCardId?.get(card.id)}
                       selected={selected?.type === "card" && selected.card.id === card.id}

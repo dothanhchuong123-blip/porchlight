@@ -85,15 +85,43 @@ enum Validator {
         guard let rawStr = raw as? String, let knownStreets, !knownStreets.isEmpty else {
             return nil
         }
-        let needle = collapseWhitespace(rawStr).lowercased()
+        let needle = normalizeStreetName(rawStr)
         guard !needle.isEmpty else { return nil }
         for street in knownStreets {
             let clean = street.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !clean.isEmpty && clean.lowercased() == needle {
+            if !clean.isEmpty && normalizeStreetName(clean) == needle {
                 return clean
             }
         }
         return nil
+    }
+
+    private static let streetSuffixes: [String: String] = [
+        "ave": "avenue", "av": "avenue", "avenue": "avenue",
+        "st": "street", "str": "street", "street": "street",
+        "rd": "road", "road": "road",
+        "dr": "drive", "drive": "drive",
+        "ln": "lane", "lane": "lane",
+        "ct": "court", "court": "court",
+        "pl": "place", "place": "place",
+        "blvd": "boulevard", "boulevard": "boulevard",
+        "hwy": "highway", "highway": "highway",
+        "cir": "circle", "circle": "circle",
+        "trl": "trail", "tr": "trail", "trail": "trail",
+        "pkwy": "parkway", "parkway": "parkway",
+        "ter": "terrace", "terrace": "terrace",
+        "way": "way",
+    ]
+
+    /// Same as `normalizeStreetName` in web/src/lib/validator.ts: lowercase, drop . and ,
+    /// and expand a trailing street-type abbreviation ("Whitson Ave." -> "whitson avenue").
+    static func normalizeStreetName(_ raw: String) -> String {
+        let cleaned = raw.lowercased().replacingOccurrences(of: ".", with: " ").replacingOccurrences(of: ",", with: " ")
+        var words = cleaned.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        if words.count > 1, let expanded = streetSuffixes[words[words.count - 1]] {
+            words[words.count - 1] = expanded
+        }
+        return words.joined(separator: " ")
     }
 
     static func clampCardDraft(

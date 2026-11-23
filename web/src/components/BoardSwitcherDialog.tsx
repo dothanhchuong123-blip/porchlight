@@ -107,7 +107,7 @@ export function BoardSwitcherDialog({
           href={`?create=1&from=${encodeURIComponent(boardId)}`}
           className="btn-primary board-switcher-cta"
         >
-          Start a new neighborhood board
+          Start a neighborhood board
         </a>
       </div>
     </dialog>

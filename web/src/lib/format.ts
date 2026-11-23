@@ -31,8 +31,8 @@ export const STATUS_LABELS: Record<CardStatus, string> = {
 };
 
 export const AI_SOURCE_LABELS: Record<AiSource, string> = {
-  on_device: "On device",
-  cloud: "Cloud",
+  on_device: "On this phone",
+  cloud: "In the cloud",
   pending: "Waiting",
 };
 
@@ -98,4 +98,11 @@ export function sortCards(cards: readonly CardDoc[]): CardDoc[] {
 
     return b.clientCreatedAt - a.clientCreatedAt;
   });
+}
+
+
+const smallCounts = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+
+export function formatCount(count: number): string {
+  return smallCounts[count] ?? String(count);
 }

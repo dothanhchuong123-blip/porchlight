@@ -3,10 +3,13 @@ import SwiftUI
 struct ComposeSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var editButtonWidth = 105
+    @FocusState private var editingNote: Bool
 
-    enum Step {
+    private enum Step {
         case edit
-        case sorting(routeTarget: RouteTarget)
+        case sorting(routeTarget: RouteTarget, phoneOnly: Bool)
         case review(
             items: [StructuredCardDraft],
             aiSource: AiSource,
@@ -16,352 +19,257 @@ struct ComposeSheet: View {
             latencyMs: Int,
             modelVersion: String
         )
-        case queuedNotice(
-            routeCode: RouteCode,
-            routeReason: String,
-            fallbackReason: String?
-        )
+        case queuedNotice(routeCode: RouteCode, routeReason: String, fallbackReason: String?)
     }
 
-    @State private var noteText: String = ""
+    @State private var noteText = ""
     @State private var step: Step = .edit
-    @State private var isPosting: Bool = false
+    @State private var isPosting = false
     @State private var localError: String?
+    @State private var sortingStarted = ContinuousClock.now
+    @State private var reviewID = UUID()
 
     private var trimmedText: String {
         noteText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("POST A NOTE")
-                    .font(PorchlightFont.mono(12, weight: .medium, relativeTo: .caption))
-                    .tracking(1.0)
+        VStack(alignment: .leading, spacing: 0) {
+            SheetHeading(title: "New note", actionTitle: "Cancel") { dismiss() }
+                .padding(.horizontal, 24)
+                .padding(.top, 16)
+            if let engineLine {
+                Text(engineLine)
+                    .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
                     .foregroundStyle(PorchlightColor.ink3)
-
-                Spacer()
-
-                Button {
-                    dismiss()
-                } label: {
-                    Text("Close")
-                        .font(PorchlightFont.mono(13, weight: .medium, relativeTo: .footnote))
-                        .foregroundStyle(PorchlightColor.ink)
-                        .underline()
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.plain)
+                    .padding(.horizontal, 24)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-
-            HairlineDivider(color: PorchlightColor.ruleStrong)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 22) {
                     switch step {
                     case .edit:
-                        editBody
-                    case let .sorting(routeTarget):
-                        sortingBody(routeTarget: routeTarget)
-                    case let .review(items, aiSource, routeCode, routeReason, fallbackReason, latencyMs, modelVersion):
-                        reviewBody(
+                        noteBlock { editor }
+                    case let .sorting(route, phoneOnly):
+                        noteBlock { plainNote }
+                        sortingReadout(route: route, phoneOnly: phoneOnly)
+                    case let .review(items, source, _, _, _, latency, _):
+                        ComposeReview(
+                            note: trimmedText,
+                            author: store.authService.displayName,
                             items: items,
-                            aiSource: aiSource,
-                            routeCode: routeCode,
-                            routeReason: routeReason,
-                            fallbackReason: fallbackReason,
-                            latencyMs: latencyMs,
-                            modelVersion: modelVersion
+                            source: source,
+                            latency: latency,
+                            isPosting: isPosting,
+                            remove: removeDraft
                         )
-                    case let .queuedNotice(routeCode, routeReason, fallbackReason):
-                        queuedBody(
-                            routeCode: routeCode,
-                            routeReason: routeReason,
-                            fallbackReason: fallbackReason
-                        )
+                        .id(reviewID)
+                    case .queuedNotice:
+                        noteBlock { plainNote }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Waiting for a signal to sort")
+                                .font(PorchlightFont.title)
+                            Text("You can save your note now. It will sort in the cloud when there’s signal.")
+                                .font(PorchlightFont.sans(14.5))
+                                .foregroundStyle(PorchlightColor.ink2)
+                        }
+                    }
+                    if let localError {
+                        Text(localError)
+                            .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
+                            .foregroundStyle(PorchlightColor.critical)
                     }
                 }
-                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 22)
             }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) { dock }
         }
+        .foregroundStyle(PorchlightColor.ink)
         .background(PorchlightColor.paper.ignoresSafeArea())
     }
 
-    private var editBody: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("What do you need, or what can you share?")
-                .font(PorchlightFont.sans(22, weight: .bold, relativeTo: .title2))
-                .foregroundStyle(PorchlightColor.ink)
-
-            Text("Write naturally. Porches, streets, people counts, and medical or power needs get sorted into cards for the board. AI structures what you write without adding advice.")
-                .font(PorchlightFont.sans(14, relativeTo: .subheadline))
-                .foregroundStyle(PorchlightColor.ink2)
-
-            TextEditor(text: $noteText)
-                .accessibilityIdentifier("compose-editor")
-                .font(PorchlightFont.sans(16, relativeTo: .body))
-                .foregroundStyle(PorchlightColor.ink)
-                .scrollContentBackground(.hidden)
-                .padding(10)
-                .frame(minHeight: 160)
-                .background(PorchlightColor.paperRaised)
-                .overlay(Rectangle().stroke(PorchlightColor.ruleStrong, lineWidth: 1))
-                .onChange(of: noteText) { _, newValue in
-                    if newValue.count > 2000 {
-                        noteText = String(newValue.prefix(2000))
-                    }
-                }
-
-            HStack {
-                Text("\(trimmedText.count)/2000 chars")
-                    .font(PorchlightFont.mono(11, relativeTo: .caption2))
-                    .foregroundStyle(PorchlightColor.ink3)
-                Spacer()
-                Text(store.topStatusLine)
-                    .font(PorchlightFont.mono(11, relativeTo: .caption2))
-                    .foregroundStyle(PorchlightColor.ink3)
+    private var engineLine: String? {
+        switch step {
+        case .edit:
+            let route = Router.routeNote(RouteInput(
+                text: trimmedText,
+                onDeviceStatus: store.effectiveOnDeviceStatus,
+                isOnline: store.networkMonitor.isOnline,
+                simulatedOffline: store.simulatedOffline
+            )).route
+            switch route {
+            case .cloud: return "The cloud will sort your note."
+            case .onDevice:
+                return store.isEffectivelyOffline
+                    ? "No signal. This phone will sort your note."
+                    : "This phone will try to sort your note."
+            case .queue: return "No signal. You can save your note for later."
             }
-
-            if let localError {
-                Text(localError)
-                    .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                    .foregroundStyle(PorchlightColor.critical)
-            }
-
-            Button {
-                startSorting()
-            } label: {
-                Text("Sort it")
-                    .font(PorchlightFont.sans(16, weight: .semibold, relativeTo: .body))
-                    .foregroundStyle(PorchlightColor.onInk)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(trimmedText.isEmpty ? PorchlightColor.ink3 : PorchlightColor.ink)
-            }
-            .accessibilityIdentifier("compose-sort-button")
-            .buttonStyle(.plain)
-            .disabled(trimmedText.isEmpty)
+        case .queuedNotice: return "No signal."
+        case .sorting, .review: return nil
         }
     }
 
-    private func sortingBody(routeTarget: RouteTarget) -> some View {
-        let isOnDevice = routeTarget == .onDevice
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(isOnDevice ? "Sorting on this phone…" : "Sorting in the cloud…")
-                .font(PorchlightFont.sans(20, weight: .semibold, relativeTo: .title3))
-                .foregroundStyle(isOnDevice ? PorchlightColor.lampInk : PorchlightColor.ink)
-
-            ProgressRuleView(color: isOnDevice ? PorchlightColor.lamp : PorchlightColor.ink)
-
-            Text(noteText)
-                .font(PorchlightFont.sans(15, relativeTo: .body))
-                .foregroundStyle(PorchlightColor.ink2)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PorchlightColor.paperRaised)
-                .overlay(Rectangle().stroke(PorchlightColor.rule, lineWidth: 1))
+    private func noteBlock<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ComposeAuthor(name: store.authService.displayName)
+            content()
+        }
+        .padding(.leading, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(PorchlightColor.rule)
+                .frame(width: 3)
+                .padding(.vertical, 4)
+                .accessibilityHidden(true)
         }
     }
 
-    private func reviewBody(
-        items: [StructuredCardDraft],
-        aiSource: AiSource,
-        routeCode: RouteCode,
-        routeReason: String,
-        fallbackReason: String?,
-        latencyMs: Int,
-        modelVersion: String
-    ) -> some View {
-        let provenance = DisplayHelpers.getCardProvenance(
-            aiSource: aiSource,
-            routeCode: routeCode,
-            latencyMs: latencyMs,
-            authorUid: store.authService.uid ?? "local",
-            viewerUid: store.authService.uid ?? "local"
-        )
-
-        return VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Review drafted cards")
-                    .font(PorchlightFont.sans(22, weight: .bold, relativeTo: .title2))
-                    .foregroundStyle(PorchlightColor.ink)
-
-                Text("\(provenance) · \(modelVersion)")
-                    .font(PorchlightFont.mono(12, relativeTo: .caption))
-                    .foregroundStyle(aiSource == .onDevice ? PorchlightColor.lampInk : PorchlightColor.ink3)
-            }
-
-            ForEach(items) { draft in
-                let badge = DisplayHelpers.getMarginBadge(kind: draft.kind, urgency: draft.urgency)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(badge.word)
-                            .font(PorchlightFont.mono(11, weight: .medium, relativeTo: .caption2))
-                            .foregroundStyle(badge.tone == .critical ? PorchlightColor.critical : (badge.tone == .go ? PorchlightColor.go : PorchlightColor.ink2))
-
-                        Text("\(DisplayHelpers.kindVerb(draft.kind)) \(DisplayHelpers.categoryLabel(draft.category).lowercased())")
-                            .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .footnote))
-                            .foregroundStyle(PorchlightColor.ink2)
-
-                        Spacer()
-
-                        if items.count > 1 {
-                            Button {
-                                removeDraft(
-                                    draft.id,
-                                    items: items,
-                                    aiSource: aiSource,
-                                    routeCode: routeCode,
-                                    routeReason: routeReason,
-                                    fallbackReason: fallbackReason,
-                                    latencyMs: latencyMs,
-                                    modelVersion: modelVersion
-                                )
-                            } label: {
-                                Text("Remove")
-                                    .font(PorchlightFont.mono(12, weight: .medium, relativeTo: .caption))
-                                    .foregroundStyle(PorchlightColor.ink2)
-                                    .underline()
-                                    .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    Text(draft.summary)
-                        .font(PorchlightFont.sans(17, weight: .medium, relativeTo: .headline))
-                        .foregroundStyle(PorchlightColor.ink)
-
-                    if draft.locationHint != nil || draft.street != nil || draft.peopleCount != nil {
-                        HStack(spacing: 6) {
-                            if let place = draft.street ?? draft.locationHint {
-                                Text(place)
-                            }
-                            if (draft.street ?? draft.locationHint) != nil && draft.peopleCount != nil {
-                                Text("·")
-                            }
-                            if let count = draft.peopleCount {
-                                Text("\(count) \(count == 1 ? "person" : "people")")
-                            }
-                        }
-                        .font(PorchlightFont.sans(13, relativeTo: .footnote))
-                        .foregroundStyle(PorchlightColor.ink2)
-                    }
-
-                    if let quote = draft.quote {
-                        Text("from “\(quote)”")
-                            .font(PorchlightFont.sansItalic(13, relativeTo: .footnote))
-                            .foregroundStyle(PorchlightColor.ink3)
-                    }
+    private var editor: some View {
+        TextEditor(text: $noteText)
+            .accessibilityLabel("Your note")
+            .accessibilityIdentifier("compose-editor")
+            .focused($editingNote)
+            .font(PorchlightFont.note)
+            .lineSpacing(6)
+            .foregroundStyle(PorchlightColor.ink)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.zero, for: .scrollContent)
+            .frame(minHeight: 186)
+            .overlay(alignment: .topLeading) {
+                if noteText.isEmpty && !editingNote {
+                    Text("What do you need, or what can you share?")
+                        .font(PorchlightFont.note)
+                        .foregroundStyle(PorchlightColor.ink3)
+                        .padding(.top, 7)
+                        .padding(.leading, 5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(aiSource == .onDevice ? PorchlightColor.lampWash : PorchlightColor.paperRaised)
-                .overlay(Rectangle().stroke(aiSource == .onDevice ? PorchlightColor.lamp : PorchlightColor.rule, lineWidth: 1))
             }
-
-            if let localError {
-                Text(localError)
-                    .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                    .foregroundStyle(PorchlightColor.critical)
+            .onChange(of: noteText) { _, value in
+                if value.count > 2000 { noteText = String(value.prefix(2000)) }
             }
+    }
 
-            Button {
-                postReviewedCards(
-                    items: items,
-                    aiSource: aiSource,
-                    routeCode: routeCode,
-                    routeReason: routeReason,
-                    fallbackReason: fallbackReason,
-                    latencyMs: latencyMs,
-                    modelVersion: modelVersion
-                )
-            } label: {
-                Text(isPosting ? "Posting…" : "Post")
-                    .font(PorchlightFont.sans(16, weight: .semibold, relativeTo: .body))
-                    .foregroundStyle(PorchlightColor.onInk)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(PorchlightColor.ink)
+    private var plainNote: some View {
+        Text(trimmedText)
+            .font(PorchlightFont.note)
+            .lineSpacing(6)
+            .frame(minHeight: 186, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func sortingReadout(route: RouteTarget, phoneOnly: Bool) -> some View {
+        // A preferred phone route can fall back within the SDK. Until it returns,
+        // only the cloud-only route and offline phone-only route have a known target.
+        let color = route == .cloud ? PorchlightColor.cloudInk : PorchlightColor.ink2
+        let label = phoneOnly ? "Sorting on this phone" : (route == .cloud ? "Sorting in the cloud" : "Sorting your note")
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(label)
+                .font(PorchlightFont.sans(15, weight: .semibold))
+                .foregroundStyle(color)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
+                    let elapsed = sortingStarted.duration(to: .now).components
+                    let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+                    Text(seconds.formatted(.number.precision(.fractionLength(1))))
+                        .font(PorchlightFont.timer)
+                        .foregroundStyle(color)
+                }
+                Text("seconds")
+                    .font(PorchlightFont.sans(14, relativeTo: .footnote))
+                    .foregroundStyle(PorchlightColor.ink3)
             }
-            .accessibilityIdentifier("compose-post-button")
-            .buttonStyle(.plain)
-            .disabled(isPosting)
+            .accessibilityHidden(true)
+            ProgressRuleView(color: color)
+            if phoneOnly {
+                Text("No signal needed. Your words stay on this phone while it sorts.")
+                    .font(PorchlightFont.sans(13, relativeTo: .footnote))
+                    .foregroundStyle(PorchlightColor.ink3)
+            }
+        }
+        .padding(.top, 4)
+    }
 
-            Button {
-                step = .edit
+    private var dock: some View {
+        Group {
+            switch step {
+            case .edit:
+                Button("Sort it", action: startSorting)
+                    .accessibilityIdentifier("compose-sort-button")
+                    .buttonStyle(PorchlightButtonStyle())
+                    .disabled(trimmedText.isEmpty)
+            case .sorting:
+                Button("Sorting…") {}
+                    .buttonStyle(PorchlightButtonStyle())
+                    .disabled(true)
+            case let .review(items, source, code, reason, fallback, latency, model):
+                dockPair {
+                    Button(isPosting ? "Posting…" : (items.count == 1 ? "Post 1 note" : "Post \(items.count) notes")) {
+                        postReviewedCards(
+                            items: items, aiSource: source, routeCode: code, routeReason: reason,
+                            fallbackReason: fallback, latencyMs: latency, modelVersion: model
+                        )
+                    }
+                    .accessibilityIdentifier("compose-post-button")
+                    .buttonStyle(PorchlightButtonStyle())
+                }
+            case let .queuedNotice(code, reason, fallback):
+                dockPair {
+                    Button(isPosting ? "Saving…" : "Save note for later") {
+                        postPending(routeCode: code, routeReason: reason, fallbackReason: fallback)
+                    }
+                    .accessibilityIdentifier("compose-save-offline-button")
+                    .buttonStyle(PorchlightButtonStyle())
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
+        .background(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: PorchlightColor.paper.opacity(0), location: 0),
+                                   .init(color: PorchlightColor.paper, location: 0.28)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func dockPair<Primary: View>(@ViewBuilder primary: () -> Primary) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Button("Edit note") {
                 localError = nil
-            } label: {
-                Text("Back to edit")
-                    .font(PorchlightFont.mono(13, weight: .medium, relativeTo: .footnote))
-                    .foregroundStyle(PorchlightColor.ink2)
-                    .underline()
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                step = .edit
             }
-            .buttonStyle(.plain)
-            .disabled(isPosting)
+            .buttonStyle(PorchlightButtonStyle(primary: false))
+            .frame(width: typeSize.isAccessibilitySize ? nil : editButtonWidth)
+            primary()
         }
+        .disabled(isPosting)
     }
 
-    private func queuedBody(
-        routeCode: RouteCode,
-        routeReason: String,
-        fallbackReason: String?
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("No signal and no offline model")
-                .font(PorchlightFont.sans(22, weight: .bold, relativeTo: .title2))
-                .foregroundStyle(PorchlightColor.ink)
-
-            Text("Save this raw note now. It will show on the board as waiting for a signal to sort, and get structured in the cloud once online.")
-                .font(PorchlightFont.sans(15, relativeTo: .body))
-                .foregroundStyle(PorchlightColor.ink2)
-
-            Text(trimmedText)
-                .font(PorchlightFont.sans(15, relativeTo: .body))
-                .foregroundStyle(PorchlightColor.ink)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PorchlightColor.paperRaised)
-                .overlay(Rectangle().stroke(PorchlightColor.rule, lineWidth: 1))
-
-            if let localError {
-                Text(localError)
-                    .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                    .foregroundStyle(PorchlightColor.critical)
-            }
-
-            Button {
-                postPending(routeCode: routeCode, routeReason: routeReason, fallbackReason: fallbackReason)
-            } label: {
-                Text(isPosting ? "Saving…" : "Save note for later")
-                    .font(PorchlightFont.sans(16, weight: .semibold, relativeTo: .body))
-                    .foregroundStyle(PorchlightColor.onInk)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .background(PorchlightColor.ink)
-            }
-            .accessibilityIdentifier("compose-save-offline-button")
-            .buttonStyle(.plain)
-            .disabled(isPosting)
-
-            Button {
-                step = .edit
-            } label: {
-                Text("Back to edit")
-                    .font(PorchlightFont.mono(13, weight: .medium, relativeTo: .footnote))
-                    .foregroundStyle(PorchlightColor.ink2)
-                    .underline()
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-        }
+    private func removeDraft(_ id: UUID) {
+        guard case let .review(items, source, code, reason, fallback, latency, model) = step else { return }
+        let remaining = items.filter { $0.id != id }
+        guard !remaining.isEmpty else { return }
+        step = .review(
+            items: remaining, aiSource: source, routeCode: code, routeReason: reason,
+            fallbackReason: fallback, latencyMs: latency, modelVersion: model
+        )
     }
 
     private func startSorting() {
         let text = trimmedText
         guard !text.isEmpty else { return }
         localError = nil
+        editingNote = false
 
         let decision = store.routeForNote(text)
         if decision.route == .queue {
@@ -373,11 +281,16 @@ struct ComposeSheet: View {
             return
         }
 
-        step = .sorting(routeTarget: decision.route)
+        sortingStarted = .now
+        step = .sorting(
+            routeTarget: decision.route,
+            phoneOnly: decision.route == .onDevice && store.isEffectivelyOffline
+        )
         Task {
             let result = await store.structureNote(text, decision: decision)
             switch result {
             case let .structured(items, aiSource, routeCode, routeReason, fallbackReason, latencyMs, modelVersion, _):
+                reviewID = UUID()
                 step = .review(
                     items: items,
                     aiSource: aiSource,
@@ -388,7 +301,7 @@ struct ComposeSheet: View {
                     modelVersion: modelVersion
                 )
 
-            case let .queued(routeCode, routeReason, fallbackReason, _, error):
+            case let .queued(routeCode, routeReason, fallbackReason, _, _):
                 if store.isEffectivelyOffline {
                     step = .queuedNotice(
                         routeCode: routeCode,
@@ -396,34 +309,11 @@ struct ComposeSheet: View {
                         fallbackReason: fallbackReason
                     )
                 } else {
-                    localError = error ?? "Could not sort note. Check connection and try again."
+                    localError = "Couldn’t sort your note. Your words are still here. Try again."
                     step = .edit
                 }
             }
         }
-    }
-
-    private func removeDraft(
-        _ id: UUID,
-        items: [StructuredCardDraft],
-        aiSource: AiSource,
-        routeCode: RouteCode,
-        routeReason: String,
-        fallbackReason: String?,
-        latencyMs: Int,
-        modelVersion: String
-    ) {
-        let remaining = items.filter { $0.id != id }
-        guard !remaining.isEmpty else { return }
-        step = .review(
-            items: remaining,
-            aiSource: aiSource,
-            routeCode: routeCode,
-            routeReason: routeReason,
-            fallbackReason: fallbackReason,
-            latencyMs: latencyMs,
-            modelVersion: modelVersion
-        )
     }
 
     private func postReviewedCards(
@@ -477,6 +367,262 @@ struct ComposeSheet: View {
             } else {
                 localError = store.errorMessage ?? "Failed to save note offline."
             }
+        }
+    }
+}
+
+private struct ComposeAuthor: View {
+    let name: String
+
+    var body: some View {
+        Text(name)
+            .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .footnote))
+            .foregroundStyle(PorchlightColor.ink2)
+    }
+}
+
+private struct ComposeReview: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let note: String
+    let author: String
+    let items: [StructuredCardDraft]
+    let source: AiSource
+    let latency: Int
+    let isPosting: Bool
+    let remove: (UUID) -> Void
+
+    @State private var animationStart = Date.now
+    @State private var animationFinished = false
+
+    private var engine: Color { PorchlightColor.engine(source) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 30) {
+            VStack(alignment: .leading, spacing: 8) {
+                ComposeAuthor(name: author)
+                markedNote
+            }
+            .padding(.leading, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                if source == .onDevice {
+                    OnDeviceEdge().padding(.vertical, 4)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                resultsHeading
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, draft in
+                    draftRow(draft, index: index)
+                }
+                if items.contains(where: { $0.quote != nil }) {
+                    Text("The marked words show where each note came from.")
+                        .font(PorchlightFont.sans(13, relativeTo: .footnote))
+                        .foregroundStyle(PorchlightColor.ink3)
+                        .padding(.top, 18)
+                }
+            }
+        }
+        .task(id: reduceMotion) {
+            if reduceMotion {
+                animationFinished = true
+            }
+            guard !animationFinished else { return }
+            animationStart = .now
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled { animationFinished = true }
+        }
+    }
+
+    private var markedNote: some View {
+        let marked = markedText()
+            .font(PorchlightFont.note)
+            .lineSpacing(6)
+            .frame(minHeight: 186, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: true)
+        return TimelineView(.animation(paused: reduceMotion || animationFinished)) { timeline in
+            marked.textRenderer(QuoteHighlightRenderer(
+                elapsed: reduceMotion || animationFinished ? .infinity : timeline.date.timeIntervalSince(animationStart),
+                mark: source == .onDevice ? PorchlightColor.lampMark : PorchlightColor.cloudMark
+            ))
+        }
+        .accessibilityLabel(note)
+    }
+
+    private var resultsHeading: some View {
+        let title = items.count == 1 ? "1 note found" : "\(items.count) notes found"
+        let place = source == .onDevice ? "on this phone" : "in the cloud"
+        let duration = DisplayHelpers.formatLatency(latency).map { " in " + $0 } ?? ""
+        return VStack(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).fixedSize()
+                        .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .subheadline))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 8)
+                    Text("sorted \(place)\(duration)").fixedSize()
+                        .font(PorchlightFont.sans(12.5, weight: .medium, relativeTo: .caption))
+                        .foregroundStyle(engine)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title)
+                        .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .subheadline))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("sorted \(place)\(duration)")
+                        .font(PorchlightFont.sans(12.5, weight: .medium, relativeTo: .caption))
+                        .foregroundStyle(engine)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HairlineDivider(color: PorchlightColor.ink, height: 1.5)
+        }
+    }
+
+    private func draftRow(_ draft: StructuredCardDraft, index: Int) -> some View {
+        let urgency = DisplayHelpers.getMarginBadge(kind: draft.kind, urgency: draft.urgency)
+        let people = draft.peopleCount.map { "\($0) \($0 == 1 ? "person" : "people")" }
+        let meta = [DisplayHelpers.formatPlace(locationHint: draft.locationHint, street: draft.street), people].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("\(index + 1)")
+                        .font(PorchlightFont.sans(13, weight: .bold, relativeTo: .footnote))
+                        .foregroundStyle(engine)
+                        .accessibilityLabel("Note \(index + 1)")
+                    Text(urgency.word)
+                        .font(PorchlightFont.urgency)
+                        .foregroundStyle(PorchlightColor.urgency(urgency.tone, kind: draft.kind))
+                    Spacer()
+                    if items.count > 1 {
+                        Button("Remove") { remove(draft.id) }
+                            .accessibilityLabel("Remove note \(index + 1)")
+                            .buttonStyle(PorchlightTextButtonStyle())
+                            .disabled(isPosting)
+                    }
+                }
+                Text(draft.quote.map { "“\($0)”" } ?? draft.summary)
+                    .font(PorchlightFont.quote)
+                    .lineSpacing(3)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
+                        .foregroundStyle(PorchlightColor.ink3)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.top, items.count > 1 ? 4 : 16)
+            .padding(.bottom, 16)
+            .overlay(alignment: .leading) {
+                if source == .onDevice {
+                    OnDeviceEdge().padding(.vertical, 18)
+                }
+            }
+            HairlineDivider()
+        }
+        .modifier(DraftArrival(index: index, reduceMotion: reduceMotion))
+    }
+
+    private func markedText() -> Text {
+        // Match the original spelling and whitespace for quotes the validator accepted.
+        let matches: [(range: Range<String.Index>, index: Int)] = items.enumerated().compactMap { index, draft in
+            guard let quote = draft.quote else { return nil }
+            let pattern = quote.split(separator: " ")
+                .map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: #"\s+"#)
+            guard !pattern.isEmpty, let range = note.range(of: pattern, options: [.regularExpression, .caseInsensitive])
+            else { return nil }
+            return (range, index)
+        }
+        let boundaries = Set(matches.flatMap { [$0.range.lowerBound, $0.range.upperBound] }
+            + [note.startIndex, note.endIndex]).sorted()
+        var text = Text(verbatim: "")
+        for (start, end) in zip(boundaries, boundaries.dropFirst()) {
+            let fragment = Text(verbatim: String(note[start..<end]))
+            if let match = matches.first(where: { $0.range.contains(start) }) {
+                text = Text("\(text)\(fragment.customAttribute(QuoteMark(index: match.index)))")
+            } else {
+                text = Text("\(text)\(fragment)")
+            }
+            for match in matches where match.range.upperBound == end {
+                let number = Text(verbatim: "\u{202F}\(match.index + 1)")
+                    .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+                    .baselineOffset(7)
+                    .foregroundColor(engine)
+                    .customAttribute(QuoteNumber(index: match.index))
+                text = Text("\(text)\(number)")
+            }
+        }
+        return text
+    }
+}
+
+private struct DraftArrival: ViewModifier {
+    let index: Int
+    let reduceMotion: Bool
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(arrived || reduceMotion ? 1 : 0)
+            .offset(y: arrived || reduceMotion ? 0 : 14)
+            .accessibilityHidden(!arrived && !reduceMotion)
+            .allowsHitTesting(arrived || reduceMotion)
+            .task(id: reduceMotion) {
+                if reduceMotion {
+                    arrived = true
+                }
+                guard !arrived else { return }
+                try? await Task.sleep(for: .milliseconds(380 + index * 520))
+                guard !Task.isCancelled else { return }
+                withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.45)) {
+                    arrived = true
+                }
+            }
+    }
+}
+
+private struct QuoteMark: TextAttribute { let index: Int }
+private struct QuoteNumber: TextAttribute { let index: Int }
+
+private struct QuoteHighlightRenderer: TextRenderer {
+    let elapsed: TimeInterval
+    let mark: Color
+    private static let ease = UnitCurve.bezier(startControlPoint: .init(x: 0.2, y: 0.8),
+                                               endControlPoint: .init(x: 0.2, y: 1))
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        let runs = layout.flatMap { $0 }
+        var widths: [Int: CGFloat] = [:]
+        for run in runs {
+            if let quote = run[QuoteMark.self] {
+                widths[quote.index, default: 0] += run.typographicBounds.rect.width
+            }
+        }
+
+        var drawn: [Int: CGFloat] = [:]
+        for run in runs {
+            if let quote = run[QuoteMark.self] {
+                let rect = run.typographicBounds.rect
+                let offset = drawn[quote.index, default: 0]
+                let time = elapsed - 0.12 - Double(quote.index) * 0.52
+                let progress = Self.ease.value(at: min(1, max(0, time / 0.7)))
+                let width = min(rect.width, (widths[quote.index] ?? 0) * progress - offset)
+                if width > 0 {
+                    let band = CGRect(x: rect.minX, y: rect.minY + rect.height * 0.43,
+                                      width: width, height: rect.height * 0.48)
+                    context.fill(Path(roundedRect: band, cornerRadius: 2), with: .color(mark))
+                }
+                drawn[quote.index] = offset + rect.width
+            }
+        }
+
+        for run in runs {
+            var text = context
+            if let number = run[QuoteNumber.self] {
+                let time = elapsed - 0.62 - Double(number.index) * 0.52
+                text.opacity = min(1, max(0, time / 0.3))
+            }
+            text.draw(run)
         }
     }
 }

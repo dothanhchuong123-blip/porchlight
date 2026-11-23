@@ -2,70 +2,85 @@ import SwiftUI
 import UIKit
 
 enum PorchlightColor {
-    static let paper = adaptiveColor(light: 0xF3EFE6, dark: 0x161513)
-    static let paperRaised = adaptiveColor(light: 0xFBF9F4, dark: 0x1F1D1A)
-    static let ink = adaptiveColor(light: 0x1B1A17, dark: 0xEFEAE0)
-    static let ink2 = adaptiveColor(light: 0x4A463F, dark: 0xC9C2B5)
-    static let ink3 = adaptiveColor(light: 0x6B655A, dark: 0xA39C8F)
-    static let rule = adaptiveColor(light: 0xD9D2C3, dark: 0x34312C)
-    static let ruleStrong = adaptiveColor(light: 0x1B1A17, dark: 0xEFEAE0)
-    static let critical = adaptiveColor(light: 0xB3261E, dark: 0xFF8A80)
-    static let go = adaptiveColor(light: 0x1F5E3B, dark: 0x7FCB9B)
-    static let onInk = adaptiveColor(light: 0xF3EFE6, dark: 0x161513)
+    static let night = color(0x0C0F13)
+    static let mapText = color(0xECE6DA)
+    static let mapText2 = color(0x9AA2AB)
+    static let nightCritical = color(0xFF9A76)
+    static let dockText = adaptive(0xB9B1A4, 0x514B43)
 
-    // Amber (--lamp): reserved strictly for work that ran on this device.
-    static let lamp = adaptiveColor(light: 0xD98A1E, dark: 0xF0B44C)
-    static let lampInk = adaptiveColor(light: 0x7A4E00, dark: 0xF5C46E)
-    static let lampWash = Color(
-        uiColor: UIColor { traits in
-            if traits.userInterfaceStyle == .dark {
-                return UIColor(red: 240.0 / 255.0, green: 180.0 / 255.0, blue: 76.0 / 255.0, alpha: 0.16)
-            }
-            return UIColor(red: 217.0 / 255.0, green: 138.0 / 255.0, blue: 30.0 / 255.0, alpha: 0.16)
+    static let paper = adaptive(0xF6F2EA, 0x1C1A17)
+    static let paperRaised = adaptive(0xEFE9DE, 0x25221E)
+    static let ink = adaptive(0x1A1814, 0xEFEAE0)
+    static let ink2 = adaptive(0x514B43, 0xC9C2B5)
+    // Deepen the light reference's muted ink for AA on both paper surfaces.
+    static let ink3 = adaptive(0x70685D, 0x9D968A)
+    static let rule = adaptive(0xE3DCCF, 0x34312C)
+    static let critical = adaptive(0xBF3418, 0xFF8A70)
+    static let share = adaptive(0x2C6A4F, 0x8FC9B4)
+    static let lampEdge = color(0xDD8F1F)
+    static let lampInk = adaptive(0x8A5300, 0xF0B45A)
+    static let lampMark = color(0xF0AD48, alpha: 0.38)
+    static let cloudInk = adaptive(0x3B5878, 0x8FB0D4)
+    static let cloudMark = adaptive(0x3B5878, 0x8FB0D4, alpha: 0.16)
+
+    static func urgency(_ tone: MarginTone, kind: CardKind) -> Color {
+        switch tone {
+        case .critical: return critical
+        case .today: return ink
+        case .go: return share
+        case .calm: return kind == .need ? ink2 : ink3
         }
-    )
+    }
 
-    private static func adaptiveColor(light: UInt32, dark: UInt32) -> Color {
-        Color(
-            uiColor: UIColor { traits in
-                let hex = traits.userInterfaceStyle == .dark ? dark : light
-                return UIColor(
-                    red: CGFloat((hex >> 16) & 0xFF) / 255.0,
-                    green: CGFloat((hex >> 8) & 0xFF) / 255.0,
-                    blue: CGFloat(hex & 0xFF) / 255.0,
-                    alpha: 1.0
-                )
-            }
+    static func engine(_ source: AiSource) -> Color {
+        switch source {
+        case .onDevice: return lampInk
+        case .cloud: return cloudInk
+        case .pending: return ink2
+        }
+    }
+
+    private static func color(_ hex: UInt32, alpha: CGFloat = 1) -> Color {
+        Color(uiColor: uiColor(hex, alpha: alpha))
+    }
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32, alpha: CGFloat = 1) -> Color {
+        Color(uiColor: UIColor { traits in
+            uiColor(traits.userInterfaceStyle == .dark ? dark : light, alpha: alpha)
+        })
+    }
+
+    private static func uiColor(_ hex: UInt32, alpha: CGFloat) -> UIColor {
+        UIColor(
+            red: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: alpha
         )
     }
 }
 
 enum PorchlightFont {
     static func sans(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
-        let name: String
+        let face: String
         switch weight {
-        case .bold, .heavy, .black:
-            name = "PublicSans-Bold"
-        case .semibold:
-            name = "PublicSans-SemiBold"
-        case .medium:
-            name = "PublicSans-Medium"
-        default:
-            name = "PublicSans-Regular"
+        case .bold, .heavy, .black: face = "Bold"
+        case .semibold: face = "SemiBold"
+        case .medium: face = "Medium"
+        default: face = "Regular"
         }
-        return .custom(name, size: size, relativeTo: style)
+        return .custom("AtkinsonHyperlegibleNext-\(face)", size: size, relativeTo: style)
     }
 
-    static func sansItalic(_ size: CGFloat, relativeTo style: Font.TextStyle = .body) -> Font {
-        .custom("PublicSans-Italic", size: size, relativeTo: style)
-    }
-
-    static func mono(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .caption) -> Font {
-        let name = (weight == .medium || weight == .semibold || weight == .bold)
-            ? "JetBrainsMono-Medium"
-            : "JetBrainsMono-Regular"
-        return .custom(name, size: size, relativeTo: style)
-    }
+    // One family for everything: Atkinson Hyperlegible Next, designed by the
+    // Braille Institute for low-vision readers. Matches web/src/styles/tokens.css.
+    static let urgency = Font.custom("AtkinsonHyperlegibleNext-Bold", size: 13.5, relativeTo: .footnote)
+    static let headline = Font.custom("AtkinsonHyperlegibleNext-SemiBold", size: 32, relativeTo: .largeTitle)
+    static let title = Font.custom("AtkinsonHyperlegibleNext-SemiBold", size: 23, relativeTo: .title2)
+    static let quote = Font.custom("AtkinsonHyperlegibleNext-Regular", size: 19, relativeTo: .body)
+    static let note = Font.custom("AtkinsonHyperlegibleNext-Regular", size: 22, relativeTo: .body)
+    static let italic = Font.custom("AtkinsonHyperlegibleNext-Italic", size: 14.5, relativeTo: .footnote)
+    static let timer = Font.custom("AtkinsonHyperlegibleNext-Regular", size: 52, relativeTo: .largeTitle).monospacedDigit()
 }
 
 struct HairlineDivider: View {
@@ -76,32 +91,83 @@ struct HairlineDivider: View {
         Rectangle()
             .fill(color)
             .frame(height: height)
+            .accessibilityHidden(true)
+    }
+}
+
+struct PorchlightButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    var primary = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PorchlightFont.sans(primary ? 16.5 : 15, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .foregroundStyle(primary ? PorchlightColor.paper : PorchlightColor.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(primary ? PorchlightColor.ink : PorchlightColor.paper, in: .rect(cornerRadius: 16))
+            .overlay {
+                if !primary {
+                    RoundedRectangle(cornerRadius: 16).strokeBorder(PorchlightColor.rule, lineWidth: 1.5)
+                }
+            }
+            .contentShape(.rect(cornerRadius: 16))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+    }
+}
+
+struct SheetHeading: View {
+    let title: String
+    var actionTitle = "Close"
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .font(PorchlightFont.title)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button(actionTitle, action: action)
+                .buttonStyle(PorchlightTextButtonStyle())
+        }
+        .foregroundStyle(PorchlightColor.ink)
+    }
+}
+
+struct PorchlightTextButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PorchlightFont.sans(15, weight: .medium))
+            .foregroundStyle(PorchlightColor.ink2)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.65 : 1)
     }
 }
 
 struct ProgressRuleView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var color: Color
-
-    @State private var phase: CGFloat = -0.35
+    @State private var phase: CGFloat = -0.34
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
-            ZStack(alignment: .leading) {
-                Rectangle()
-                    .fill(PorchlightColor.rule)
-                Rectangle()
-                    .fill(color)
-                    .frame(width: max(48, width * 0.35))
-                    .offset(x: phase * width)
-            }
-            .clipped()
-            .onAppear {
-                withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) {
-                    phase = 0.7
-                }
-            }
+            Rectangle()
+                .fill(color)
+                .frame(width: proxy.size.width * 0.34)
+                .offset(x: (reduceMotion ? 0 : phase) * proxy.size.width)
         }
         .frame(height: 2)
+        .background(PorchlightColor.rule)
+        .clipShape(.rect(cornerRadius: 2))
+        .accessibilityHidden(true)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 1.4).repeatForever(autoreverses: false)) {
+                phase = 1
+            }
+        }
     }
 }

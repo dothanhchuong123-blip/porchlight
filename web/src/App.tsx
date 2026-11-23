@@ -37,12 +37,12 @@ import {
 import { recordRecentBoard } from "./lib/boards";
 import {
   computeBrief,
-  computeMapHeaderStatus,
   computeReviewTally,
   findPossibleMatch,
+  computeBoardTally,
   foldDuplicates,
 } from "./lib/display";
-import { DEFAULT_BOARD_ID, formatBoardName, formatRelativeTime, sanitizeBoardId } from "./lib/format";
+import { DEFAULT_BOARD_ID, formatBoardName, formatCount, formatRelativeTime, sanitizeBoardId } from "./lib/format";
 import { useThemePreference } from "./lib/theme";
 import {
   ensureSignedIn,
@@ -157,7 +157,6 @@ export default function App() {
   const [mobileComposeOpen, setMobileComposeOpen] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [optimisticItems, setOptimisticItems] = useState<OptimisticStructuringItem[]>([]);
-  const [offlineSinceMs, setOfflineSinceMs] = useState<number | null>(null);
   const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
   const [clockTick, setClockTick] = useState(0);
 
@@ -206,14 +205,6 @@ export default function App() {
     !navigatorOnline ||
     (cardsFromCache && (hasConnectedOnce || initialCacheTimedOut));
 
-  useEffect(() => {
-    if (isOffline) {
-      setOfflineSinceMs((prev) => prev ?? Date.now());
-    } else {
-      setOfflineSinceMs(null);
-      failedInSessionReviewCardIdsRef.current.clear();
-    }
-  }, [isOffline]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClockTick((n) => n + 1), 30_000);
@@ -424,12 +415,6 @@ export default function App() {
     lightDismiss: true,
   });
 
-  const mobileDetailDialogRef = useModalDialog({
-    isOpen: !isDesktop && selectedItem !== null && !(boardMap && viewMode === "map"),
-    onClose: () => setSelectedRef(null),
-    lightDismiss: true,
-  });
-
   const openNameDialog = useCallback(() => {
     setNameDialogSession((n) => n + 1);
     setNameDialogOpen(true);
@@ -632,16 +617,20 @@ export default function App() {
     [effectiveMap],
   );
 
+  const selectedMatch = useMemo(
+    () => selectedItem?.type === "card" ? findPossibleMatch(selectedItem.card, visibleCards) : null,
+    [selectedItem, visibleCards],
+  );
+
   const activeRoute = useMemo<MatchRoute | null>(() => {
     if (!effectiveMap || !streetGraph || selectedItem?.type !== "card") return null;
     const card = selectedItem.card;
-    const match = findPossibleMatch(card, visibleCards);
-    if (!match) return null;
+    if (!selectedMatch) return null;
     const fromPlacement = placementByCardId.get(card.id);
-    const toPlacement = placementByCardId.get(match.id);
+    const toPlacement = placementByCardId.get(selectedMatch.id);
     if (!fromPlacement || !toPlacement) return null;
     return computeMatchRoute(fromPlacement, toPlacement, effectiveMap, streetGraph);
-  }, [effectiveMap, streetGraph, selectedItem, visibleCards, placementByCardId]);
+  }, [effectiveMap, streetGraph, selectedItem, selectedMatch, placementByCardId]);
 
   const lastSyncedLabel = useMemo(() => {
     void clockTick;
@@ -658,16 +647,11 @@ export default function App() {
     return computeReviewTally(visibleReviews);
   }, [visibleCards, reviewsByCardId]);
 
-  const mapHeaderStatus = useMemo(
-    () =>
-      computeMapHeaderStatus({
-        cards: visibleCards,
-        unplacedCount: 0,
-        lastSyncedLabel: null,
-        reviewTally: null,
-      }),
-    [visibleCards],
+  const { litPorches, needHelpNow: criticalCount, canShare: sharingCount } = useMemo(
+    () => computeBoardTally(cards),
+    [cards],
   );
+  const porchHeadline = `${formatCount(litPorches)} ${litPorches === 1 ? "porch" : "porches"} lit tonight.`;
 
   const dimmedCardIds = useMemo(() => {
     const dimmed = new Set<string>();
@@ -687,19 +671,6 @@ export default function App() {
       ),
     [placedCards],
   );
-
-  const eyebrowText = useMemo(() => {
-    if (isOffline && offlineSinceMs !== null) {
-      const timeStr = new Intl.DateTimeFormat(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-      })
-        .format(new Date(offlineSinceMs))
-        .toLowerCase();
-      return `No signal${simulatedOffline ? " (simulated)" : ""} since ${timeStr}`;
-    }
-    return lastSyncedLabel ? `Connected · synced ${lastSyncedLabel}` : "Connected";
-  }, [isOffline, simulatedOffline, offlineSinceMs, lastSyncedLabel]);
 
   const selectedSheetContext = useMemo(() => {
     if (!effectiveMap || selectedItem?.type !== "card") return null;
@@ -727,6 +698,12 @@ export default function App() {
       streetName,
     };
   }, [effectiveMap, selectedItem, placementByCardId, placedCards]);
+
+  const mobileDetailDialogRef = useModalDialog({
+    isOpen: !isDesktop && selectedItem !== null && !(effectiveMap && viewMode === "map" && selectedItem.type === "card"),
+    onClose: () => setSelectedRef(null),
+    lightDismiss: true,
+  });
 
   const composeProps = {
     boardName,
@@ -798,10 +775,7 @@ export default function App() {
   }, []);
 
   const handleJumpToUnplaced = useCallback(() => {
-    if (isMapMobileShell) {
-      switchView("list");
-      return;
-    }
+    if (isMapMobileShell) switchView("list");
     setDesktopComposing(false);
     setSelectedRef(null);
     window.requestAnimationFrame(() => {
@@ -825,115 +799,52 @@ export default function App() {
     [placementByCardId, selectCard],
   );
 
+  const findCardInList = (card: CardDoc) => {
+    setFilter("all");
+    switchView("list");
+    window.requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLButtonElement>(
+        `[data-card-id="${CSS.escape(card.id)}"] .notice-row__trigger`,
+      );
+      row?.focus();
+      row?.scrollIntoView({ block: "center" });
+    });
+  };
+
   const nightHeaderEl = (
-    <header className="night-header" data-view={showingList ? "list" : "map"}>
+    <header className="night-header">
       <div className="night-header__top">
-        <span
-          className="night-header__eyebrow"
-          data-offline={isOffline ? "true" : undefined}
-          aria-live="polite"
-        >
-          Porchlight · {eyebrowText}
-        </span>
-        <span className="night-header__actions">
-          {demoMode && isMapMobileShell && (
-            <button
-              type="button"
-              className="night-header__link"
-              aria-pressed={simulatedOffline}
-              onClick={() => void handleToggleSimulatedOffline()}
-            >
-              No signal: {simulatedOffline ? "on" : "off"}
-            </button>
-          )}
-          <button
-            type="button"
-            className="night-header__link"
-            onClick={() => setBoardsDialogOpen(true)}
-          >
-            Boards
-          </button>
-          {isMapDesktopShell && (
-            <a href={`?create=1&from=${encodeURIComponent(boardId)}`} className="night-header__link">
-              New board
-            </a>
-          )}
+        <button type="button" className="night-header__link night-header__place"
+          aria-label={`${boardName} boards`} onClick={() => setBoardsDialogOpen(true)}>
+          {boardName}
+        </button>
+        <span className="night-header__eyebrow" aria-live="polite">
+          {isOffline ? (
+            ai.status === "available" ? (
+              <>No signal · sorting <b>on this phone</b></>
+            ) : "No signal · saving notes"
+          ) : lastSyncedLabel ? `Synced ${lastSyncedLabel}` : "Connected"}
         </span>
       </div>
-      <h1 className="night-header__title">{boardName}</h1>
-      <p className="night-header__status">
-        {mapHeaderStatus.lead && <b>{mapHeaderStatus.lead} </b>}
-        {mapHeaderStatus.rest}
+      <h1 className="night-header__title">{porchHeadline}</h1>
+      <div className="night-header__status">
+        <b>{criticalCount} {criticalCount === 1 ? "needs" : "need"} help now.</b>
+        {" "}{sharingCount} {sharingCount === 1 ? "neighbor" : "neighbors"} can share.
         {unplacedCount > 0 && (
-          <>
-            {" "}
-            <button
-              type="button"
-              className="night-header__inline-link"
-              onClick={handleJumpToUnplaced}
-            >
-              {unplacedCount} {unplacedCount === 1 ? "post" : "posts"} without a street
-            </button>
-            .
-          </>
+          <button type="button" className="night-header__inline-link" onClick={handleJumpToUnplaced}>
+            {unplacedCount} {unplacedCount === 1 ? "post" : "posts"} without a street
+          </button>
         )}
-      </p>
-      <div className="night-header__key-wrap" aria-hidden="true">
-        <p className="night-header__caption">Grouped by street</p>
-        <div className="night-header__key">
-          <span>
-            <i className="k-crit" />
-            critical
-          </span>
-          <span>
-            <i className="k-need" />
-            asking
-          </span>
-          <span>
-            <i className="k-offer" />
-            offering
-          </span>
-          <span>
-            <i className="k-upd" />
-            update
-          </span>
-          {hasEstimatedPlacement && (
-            <span>
-              <i className="k-est" />
-              approx.
-            </span>
-          )}
-        </div>
       </div>
     </header>
   );
 
-  const viewToggleBar = isMapMobileShell && (
-    <div className="map-view-bar">
-      <div
-        className="view-switch"
-        role="group"
-        aria-label="Show notices as"
-        data-active={viewMode}
-      >
-        <span className="view-switch__thumb" aria-hidden="true" />
-        <button
-          type="button"
-          className="view-switch__btn"
-          aria-pressed={viewMode === "map"}
-          onClick={() => switchView("map")}
-        >
-          Map
-        </button>
-        <button
-          type="button"
-          className="view-switch__btn"
-          aria-pressed={viewMode === "list"}
-          onClick={() => switchView("list")}
-        >
-          List <span className="view-switch__count">{visibleCards.length}</span>
-        </button>
-      </div>
+  const mapKey = (
+    <div className="night-header__key">
+      <span><i className="k-device" />Sorted on a phone</span>
+      <span><i className="k-crit" />Needs help now</span>
+      <span><i className="k-offer" />Can share</span>
+      {hasEstimatedPlacement && <span><i className="k-est" />Approximate</span>}
     </div>
   );
 
@@ -953,8 +864,7 @@ export default function App() {
     </button>
   );
 
-  const desktopComposeBtnLabel =
-    composeStep !== "write" ? "Resume post" : "Post a need or offer";
+  const desktopComposeBtnLabel = composeStep !== "write" ? "Resume note" : "Post a note";
 
   return (
     <>
@@ -979,6 +889,7 @@ export default function App() {
                 hoveredCardId={hoveredCardId}
                 onHoverCard={setHoveredCardId}
                 activeRoute={activeRoute}
+                matchedCardId={activeRoute ? selectedMatch?.id : undefined}
                 onSelectCard={selectCard}
                 onClearSelection={() => setSelectedRef(null)}
                 onSkipToList={() => {
@@ -991,6 +902,7 @@ export default function App() {
                   );
                 }}
               />
+              {mapKey}
             </main>
           </div>
 
@@ -1013,9 +925,9 @@ export default function App() {
                   {desktopComposeBtnLabel}
                 </button>
               )}
-              <span className="map-desktop-right__count">
-                {visibleCards.length} {visibleCards.length === 1 ? "notice" : "notices"}
-              </span>
+              <a href={`?create=1&from=${encodeURIComponent(boardId)}`} className="btn-text">
+                New board
+              </a>
             </div>
 
             <div className="map-desktop-right__body">
@@ -1108,10 +1020,10 @@ export default function App() {
       ) : isMapMobileShell && effectiveMap ? (
         <div className="app-shell--map-mobile" data-view={viewMode}>
           {nightHeaderEl}
-          {viewToggleBar}
           <StatusBanners
             variant="night"
             isOffline={isOffline}
+            showOffline={false}
             simulatedOffline={simulatedOffline}
             errorMessage={errorMessage}
             onDismissError={() => setErrorMessage(null)}
@@ -1127,49 +1039,68 @@ export default function App() {
                 selectedCardId={
                   !showingList && selectedItem?.type === "card" ? selectedItem.card.id : null
                 }
+                dimmedCardIds={dimmedCardIds}
                 activeRoute={showingList ? null : activeRoute}
-                bottomSheetOpen={!showingList && Boolean(selectedSheetContext)}
+                matchedCardId={activeRoute && !showingList ? selectedMatch?.id : undefined}
                 onSelectCard={selectCard}
                 onClearSelection={() => setSelectedRef(null)}
-                onSkipToList={() => switchView("list")}
+                onSkipToList={() => {
+                  switchView("list");
+                  document.getElementById("board-list-view")?.focus();
+                }}
                 onFirstRenderMs={(ms) => {
                   console.info(
                     `[NightMap] first render: ${ms.toFixed(1)} ms (${effectiveMap.buildings.length} buildings, ${effectiveMap.streets.length} streets)`,
                   );
                 }}
-              >
-                {!showingList && selectedSheetContext && (
-                  <NoticeSheet
-                    key={selectedSheetContext.card.id}
-                    card={selectedSheetContext.card}
-                    post={postsById.get(selectedSheetContext.card.postId) ?? null}
-                    stackedCards={selectedSheetContext.stackedCards}
-                    allCards={visibleCards}
-                    extraReports={reportsByCardId.get(selectedSheetContext.card.id)}
-                    review={reviewsByCardId.get(selectedSheetContext.card.id)}
-                    placement={selectedSheetContext.placement}
-                    streetName={selectedSheetContext.streetName}
-                    matchDistanceM={activeRoute?.distanceM ?? null}
-                    currentUid={user?.uid ?? null}
-                    onSelectCard={selectCard}
-                    onUpdateStatus={handleUpdateStatus}
-                    onAcceptReview={handleAcceptReview}
-                    onDismissReview={handleDismissReview}
-                    onClose={() => setSelectedRef(null)}
-                  />
-                )}
-              </NightMap>
+              />
+              {mapKey}
             </div>
 
             <section
               id="board-list-view"
               className="list-layer"
               aria-label="List of notices"
-              inert={!showingList}
-              aria-hidden={!showingList || undefined}
+              tabIndex={-1}
             >
-              <div className="list-layer__inner">
-                {brief && <BriefBar lead={brief.lead} text={brief.text} />}
+              <button type="button" className="list-handle"
+                aria-label={showingList ? "Collapse the list" : "Expand the list"}
+                aria-expanded={showingList}
+                onClick={() => switchView(showingList ? "map" : "list")}
+              />
+              {!showingList && selectedSheetContext && (
+                <NoticeSheet
+                  key={selectedSheetContext.card.id}
+                  card={selectedSheetContext.card}
+                  post={postsById.get(selectedSheetContext.card.postId) ?? null}
+                  stackedCards={selectedSheetContext.stackedCards}
+                  allCards={visibleCards}
+                  extraReports={reportsByCardId.get(selectedSheetContext.card.id)}
+                  review={reviewsByCardId.get(selectedSheetContext.card.id)}
+                  placement={selectedSheetContext.placement}
+                  streetName={selectedSheetContext.streetName}
+                  matchDistanceM={activeRoute?.distanceM ?? null}
+                  currentUid={user?.uid ?? null}
+                  onSelectCard={selectCard}
+                  onUpdateStatus={handleUpdateStatus}
+                  onAcceptReview={handleAcceptReview}
+                  onDismissReview={handleDismissReview}
+                  onFindInList={findCardInList}
+                  onClose={() => setSelectedRef(null)}
+                />
+              )}
+              <div className="list-layer__inner" hidden={!showingList && Boolean(selectedSheetContext)}>
+                {showingList && (
+                  <div className="list-layer__tools footer-controls">
+                    {themeToggleEl}
+                    {demoMode && (
+                      <button type="button" className="demo-footer-btn" aria-pressed={simulatedOffline}
+                        onClick={() => void handleToggleSimulatedOffline()}>
+                        {simulatedOffline ? "Restore signal" : "No signal"}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <BoardView
                   boardName={boardName}
                   cards={visibleCards}
@@ -1194,10 +1125,10 @@ export default function App() {
                     setSubscriptionEpoch((n) => n + 1);
                   }}
                 />
-                <div className="list-layer__footer">
+                {brief && <BriefBar lead={brief.lead} text={brief.text} />}
+                <footer className="list-layer__footer">
                   <OfflineAiStatus ai={ai} size="footer" />
-                  {themeToggleEl && <div className="footer-controls">{themeToggleEl}</div>}
-                </div>
+                </footer>
               </div>
             </section>
           </main>
@@ -1208,7 +1139,7 @@ export default function App() {
               className="btn-night-post"
               onClick={handleStartCompose}
             >
-              Post a need or offer
+              Post a note <small>works without signal</small>
             </button>
           </div>
         </div>
@@ -1331,21 +1262,22 @@ export default function App() {
 
       {!isDesktop && (
         <>
+          {mobileComposeOpen && (
+            <p className="compose-behind" aria-hidden="true">{boardName} · {porchHeadline}</p>
+          )}
           <dialog
             ref={mobileComposeDialogRef}
-            className="sheet-dialog sheet-dialog--mobile-full"
+            className="sheet-dialog sheet-dialog--mobile-full compose-dialog"
             aria-labelledby={mobileComposeTitleId}
           >
             <div className="dialog-header">
-              <span id={mobileComposeTitleId} className="field-label">
-                New post
-              </span>
+              <h1 id={mobileComposeTitleId}>New note</h1>
               <button
                 type="button"
                 className="btn-text"
                 onClick={() => setMobileComposeOpen(false)}
               >
-                Close
+                Cancel
               </button>
             </div>
             <div className="dialog-body">

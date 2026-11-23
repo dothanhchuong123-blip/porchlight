@@ -10,7 +10,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { getKindVerb, getMarginBadge, NO_STREET_LABEL, streetOf } from "../../lib/display";
+import { formatPlace, getMarginBadge, NO_STREET_LABEL, streetOf } from "../../lib/display";
 import { checkDuplicateForDraft, type DuplicateMatch } from "../../lib/duplicates";
 import {
   CATEGORY_LABELS,
@@ -18,7 +18,7 @@ import {
   KIND_LABELS,
   URGENCY_LABELS,
 } from "../../lib/format";
-import { countMarkSteps, findMarks } from "../../lib/marks";
+import { findMarks } from "../../lib/marks";
 import {
   hasUnclearMarker,
   preparePhotoForReading,
@@ -134,48 +134,12 @@ function readGpsPosition(): Promise<GpsReadResult> {
 }
 
 function formatSeconds(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
-/** Says plainly where the note was sorted. On-device runs also say the words stayed put. */
-function sortedStatus(
-  group: Pick<ReviewNoteGroup, "aiSource" | "routeCode" | "latencyMs">,
-  offline: boolean,
-): string {
-  const time = formatSeconds(group.latencyMs);
-  if (group.aiSource === "on_device") {
-    return offline
-      ? `Sorted on this phone in ${time}, with no signal. Your note never left it.`
-      : `Sorted on this phone in ${time}. Your note never left it.`;
-  }
-  if (group.routeCode === "cloud_retry_invalid_output") {
-    return `Sorted in the cloud in ${time}. This phone's answer didn't check out.`;
-  }
-  return `Sorted in the cloud in ${time}.`;
-}
-
-/** True when the summary already reads like the quote, so "from …" would just repeat it. */
-function quoteEchoesSummary(quote: string, summary: string): boolean {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const q = norm(quote);
-  const s = norm(summary);
-  return s.includes(q) || q.includes(s);
-}
-
-function tallyFor(items: readonly StructuredCardDraft[]): string {
-  const count = (k: Kind) => items.filter((i) => i.kind === k).length;
-  const parts = [`${items.length} ${items.length === 1 ? "post" : "posts"} found`];
-  const needs = count("need");
-  const offers = count("offer");
-  const updates = count("info");
-  if (needs) parts.push(`${needs} ${needs === 1 ? "need" : "needs"}`);
-  if (offers) parts.push(`${offers} ${offers === 1 ? "offer" : "offers"}`);
-  if (updates) parts.push(`${updates} ${updates === 1 ? "update" : "updates"}`);
-  const streets = new Set(
-    items.map((i) => streetOf(i.locationHint)).filter((s) => s !== NO_STREET_LABEL),
-  );
-  if (streets.size > 0) parts.push(`${streets.size} ${streets.size === 1 ? "street" : "streets"}`);
-  return parts.join(" · ");
+function sortedStatus(group: Pick<ReviewNoteGroup, "aiSource" | "latencyMs">): string {
+  const place = group.aiSource === "on_device" ? "on this phone" : "in the cloud";
+  return `Sorted ${place} in ${formatSeconds(group.latencyMs)}`;
 }
 
 function isImageFile(file: File): boolean {
@@ -301,7 +265,8 @@ export function ComposeFlow({
   const [step, setStep] = useState<ComposeStep>("write");
   const [structuringText, setStructuringText] = useState("");
   const [structuringLabel, setStructuringLabel] = useState("Sorting in the cloud…");
-  const [sortSource, setSortSource] = useState<"on_device" | "cloud">("cloud");
+  const [sortSource, setSortSource] = useState<"on_device" | "cloud" | null>(null);
+  const sortStartedAt = useRef(0);
   const [activeItemKey, setActiveItemKey] = useState<string | null>(null);
   const [activeTempId, setActiveTempId] = useState<string | null>(null);
   const [review, setReview] = useState<ReviewSession | null>(null);
@@ -622,7 +587,8 @@ export function ComposeFlow({
     setActiveTempId(tempId);
     setStructuringText(trimmed);
     setStructuringLabel(statusText);
-    setSortSource(routeTarget);
+    setSortSource(routeTarget === "on_device" && effectiveOnline ? null : routeTarget);
+    sortStartedAt.current = performance.now();
     setStep("structuring");
     sortAttemptIdRef.current += 1;
     const attemptId = sortAttemptIdRef.current;
@@ -778,7 +744,7 @@ export function ComposeFlow({
     const total = confirmedNotes.length;
 
     setActiveTempId(tempId);
-    setSortSource(routeTarget);
+    setSortSource(routeTarget === "on_device" && effectiveOnline ? null : routeTarget);
     setStructuringText(confirmedNotes[0] ?? "");
     setStructuringLabel(
       routeTarget === "on_device"
@@ -791,6 +757,7 @@ export function ComposeFlow({
           ? "Sorting in the cloud…"
           : `Sorting ${total} notes in the cloud…`,
     );
+    sortStartedAt.current = performance.now();
     setStep("structuring");
 
     sortAttemptIdRef.current += 1;
@@ -819,6 +786,7 @@ export function ComposeFlow({
         if (sortAttemptIdRef.current !== attemptId) return;
         const d = decisions[i];
         setStructuringText(confirmedNotes[i]);
+        setSortSource(d.route === "on_device" && effectiveOnline ? null : d.route === "cloud" ? "cloud" : "on_device");
         setStructuringLabel(
           d.route === "on_device"
             ? total === 1
@@ -1080,26 +1048,26 @@ export function ComposeFlow({
 
   const routePreviewText =
     previewDecision.route === "on_device"
-      ? "Will be sorted on this phone. Works without signal."
+      ? effectiveOnline ? "This phone will sort your note." : "No signal. This phone will sort your note."
       : previewDecision.route === "cloud"
-        ? "Will be sorted in the cloud."
+        ? "Connected. The cloud will sort your note."
         : "No signal. We'll save it now and sort it when you're back online.";
 
-  const buttonLabel = previewDecision.route === "queue" ? "Save note" : "Sort and review";
+  const buttonLabel = previewDecision.route === "queue" ? "Save note" : "Sort it";
 
   const photoPass2PreviewText = useMemo(() => {
     if (!effectiveOnline && effectiveStatus !== "available") {
       return "No signal. Notes will be saved and sorted when you're back online.";
     }
     if (effectiveStatus === "available") {
-      return "Will be sorted on this phone. Works without signal.";
+      return "This phone will sort your note.";
     }
-    return "Will be sorted in the cloud.";
+    return "Connected. The cloud will sort your note.";
   }, [effectiveOnline, effectiveStatus]);
 
   const readingStatusText =
     readingSource === "on_device"
-      ? "Reading on this device…"
+      ? "Reading on this phone…"
       : readingSource === "cloud"
         ? "Reading in the cloud…"
         : "Reading…";
@@ -1107,11 +1075,11 @@ export function ComposeFlow({
   const readCompleteLabel =
     readBy === "on_device"
       ? readLatencyMs
-        ? `Read on this device in ${formatSeconds(readLatencyMs)}`
-        : "Read on this device"
-      : readLatencyMs
-        ? `Read in the cloud in ${formatSeconds(readLatencyMs)}`
-        : "Read in the cloud";
+        ? `Read on this phone in ${formatSeconds(readLatencyMs)}`
+        : "Read on this phone"
+      : readBy === "cloud"
+        ? readLatencyMs ? `Read in the cloud in ${formatSeconds(readLatencyMs)}` : "Read in the cloud"
+        : "Photo text ready";
 
   const totalReviewDrafts = review
     ? review.groups.reduce((sum, g) => sum + g.items.length, 0)
@@ -1121,18 +1089,10 @@ export function ComposeFlow({
   const allMarkedAsDuplicate =
     allReviewItems.length > 0 && allReviewItems.every((item) => Boolean(item.duplicateOf));
 
-  // Keep total delay modest for multi-note photo reviews while preserving single-note markup pacing.
-  const reviewTailDelayMs = useMemo(() => {
-    if (!review || review.groups.length === 0) return 0;
-    const lastGroup = review.groups[review.groups.length - 1];
-    const segs = findMarks(lastGroup.rawText, lastGroup.items);
-    const baseDelay = MARK_LEAD_MS + countMarkSteps(segs) * MARK_STEP_MS + 150;
-    return baseDelay + lastGroup.items.length * 90;
-  }, [review]);
-
   return (
     <section
-      className={`compose-stack${step === "write" && isDragOver ? " compose-dropzone--active" : ""}`}
+      className={`compose-flow compose-stack${step === "write" && isDragOver ? " compose-dropzone--active" : ""}`}
+      data-step={step}
       aria-labelledby={
         step === "photo-reading"
           ? photoReadingHeadingId
@@ -1156,12 +1116,14 @@ export function ComposeFlow({
         onChange={handlePhotoInputChange}
       />
 
-      <button type="button" className="compose-author-link" onClick={onEditName}>
-        Posting as {displayName || "Neighbor"} · change
-      </button>
-
       {step === "write" && (
-        <form className="compose-stack" onSubmit={handleFormSubmit} noValidate>
+        <form className="compose-stack compose-write" onSubmit={handleFormSubmit} noValidate>
+          <div className="compose-engine" data-source={previewDecision.route}>
+            {routePreviewText}
+          </div>
+          <button type="button" className="compose-author-link" onClick={onEditName}>
+            {displayName || "Neighbor"} · change
+          </button>
           {isDragOver && (
             <p className="compose-photo-cue" role="status">
               Drop a photo to read it
@@ -1205,13 +1167,9 @@ export function ComposeFlow({
           )}
 
           <div className="field-group">
-            <label htmlFor={textareaId} id={headingId} className="compose-heading">
+            <label htmlFor={textareaId} id={headingId} className="visually-hidden">
               What do you need, or what can you share?
             </label>
-            <p id={hintId} className="compose-helper">
-              Write it however you like. Include the street. If you mention a need and an offer,
-              we'll post them separately.
-            </p>
             <textarea
               id={textareaId}
               className="compose-textarea"
@@ -1229,6 +1187,55 @@ export function ComposeFlow({
               aria-invalid={formError ? "true" : undefined}
               placeholder="Mrs. Lopez on Elm Rd needs her insulin kept cold. I have a generator at 14 Oak St."
             />
+            <p id={hintId} className={draftText.trim() ? "visually-hidden" : "compose-helper"}>
+              Write it however you like. Include the street. If you mention a need and an offer,
+              we'll post them separately.
+            </p>
+
+          </div>
+
+          <button
+            id={gpsCheckboxId}
+            type="button"
+            className="compose-gps-toggle"
+            aria-pressed={useGps}
+            onClick={() => {
+              const next = !useGps;
+              setUseGps(next);
+              writeStoredUseGps(next);
+              if (!next) setGpsDeniedNote(null);
+            }}
+          >
+            {useGps ? (
+              <>
+                <span className="compose-gps-toggle__state">Using my location</span>
+                <span className="compose-gps-toggle__action">Turn off</span>
+              </>
+            ) : (
+              <>
+                <span className="compose-gps-toggle__state">Add my location</span>
+                <span className="compose-gps-toggle__action">GPS works without signal</span>
+              </>
+            )}
+          </button>
+
+          {gpsDeniedNote && (
+            <p className="compose-gps-note" role="status">
+              {gpsDeniedNote}
+            </p>
+          )}
+
+          {charCount > 1000 && (
+            <p className="compose-char-count">{charCount} / {ON_DEVICE_MAX_CHARS}</p>
+          )}
+
+          {formError && (
+            <div id={errorId} className="field-error" role="alert">
+              {formError}
+            </div>
+          )}
+
+          <div className="compose-actions compose-dock">
             <div className="compose-photo-entry">
               <button
                 type="button"
@@ -1238,48 +1245,7 @@ export function ComposeFlow({
               >
                 {preparingPhoto ? "Preparing photo…" : "Photo of a paper note"}
               </button>
-              <span className="compose-photo-hint">or drop an image here</span>
             </div>
-          </div>
-
-          <label htmlFor={gpsCheckboxId} className="compose-gps-label">
-            <input
-              id={gpsCheckboxId}
-              type="checkbox"
-              className="compose-gps-checkbox"
-              checked={useGps}
-              onChange={(event) => {
-                const next = event.target.checked;
-                setUseGps(next);
-                writeStoredUseGps(next);
-                if (!next) setGpsDeniedNote(null);
-              }}
-            />
-            <span>This is at my location (uses GPS, works without signal)</span>
-          </label>
-
-          {gpsDeniedNote && (
-            <p className="compose-gps-note" role="status">
-              {gpsDeniedNote}
-            </p>
-          )}
-
-          <div className="compose-route-row">
-            <span>{routePreviewText}</span>
-            {charCount > 1000 && (
-              <span className="compose-char-count">
-                {charCount} / {ON_DEVICE_MAX_CHARS}
-              </span>
-            )}
-          </div>
-
-          {formError && (
-            <div id={errorId} className="field-error" role="alert">
-              {formError}
-            </div>
-          )}
-
-          <div className="compose-actions">
             <button type="submit" className="btn-primary" disabled={submitting || preparingPhoto}>
               {buttonLabel}
             </button>
@@ -1313,7 +1279,7 @@ export function ComposeFlow({
           <div
             className="sort-note"
             data-phase="sorting"
-            data-source={readingSource ?? "cloud"}
+            data-source={readingSource}
           >
             <div className="sort-note__lamp" aria-hidden="true">
               <span />
@@ -1430,21 +1396,30 @@ export function ComposeFlow({
                 })}
               </ul>
 
-              <label htmlFor={gpsCheckboxId} className="compose-gps-label">
-                <input
-                  id={gpsCheckboxId}
-                  type="checkbox"
-                  className="compose-gps-checkbox"
-                  checked={useGps}
-                  onChange={(event) => {
-                    const next = event.target.checked;
-                    setUseGps(next);
-                    writeStoredUseGps(next);
-                    if (!next) setGpsDeniedNote(null);
-                  }}
-                />
-                <span>This is at my location (uses GPS, works without signal)</span>
-              </label>
+              <button
+                id={gpsCheckboxId}
+                type="button"
+                className="compose-gps-toggle"
+                aria-pressed={useGps}
+                onClick={() => {
+                  const next = !useGps;
+                  setUseGps(next);
+                  writeStoredUseGps(next);
+                  if (!next) setGpsDeniedNote(null);
+                }}
+              >
+                {useGps ? (
+                  <>
+                    <span className="compose-gps-toggle__state">Using my location</span>
+                    <span className="compose-gps-toggle__action">Turn off</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="compose-gps-toggle__state">Add my location</span>
+                    <span className="compose-gps-toggle__action">GPS works without signal</span>
+                  </>
+                )}
+              </button>
 
               {gpsDeniedNote && (
                 <p className="compose-gps-note" role="status">
@@ -1495,38 +1470,51 @@ export function ComposeFlow({
 
       {step === "structuring" && (
         <div className="compose-stack">
+          <p className="compose-engine" data-source={sortSource}>
+            {sortSource === "on_device" ? (!effectiveOnline ? "No signal. This phone will sort your note." : "This phone will sort your note.")
+              : sortSource === "cloud" ? "Connected. The cloud will sort your note."
+              : "Sorting your note…"}
+          </p>
           <NoteMarkup
             rawText={structuringText}
             segments={null}
             source={sortSource}
-            status={structuringLabel}
+            status={sortSource === null ? "Sorting your note" : structuringLabel.replace(/…$/, "")}
             headingId={headingId}
+            author={displayName || "Neighbor"}
+            startedAt={sortStartedAt.current}
+            offline={!effectiveOnline}
           />
-          <div className="compose-actions">
-            <button type="button" className="btn-text" onClick={cancelStructuring}>
-              Cancel
-            </button>
+          <div className="compose-actions compose-dock">
+            <button type="button" className="btn-secondary" onClick={cancelStructuring}>Cancel sorting</button>
+            <button type="button" className="btn-primary" disabled>Sorting…</button>
           </div>
         </div>
       )}
 
       {step === "review" && review && (
         <div className="compose-stack" aria-live="polite">
+          {review.inputKind === "typed" && review.groups[0] && (
+            <p className="compose-engine" data-source={review.groups[0].aiSource}>
+              {review.groups[0].aiSource === "on_device"
+                ? "This phone sorted your note."
+                : "The cloud sorted your note."}
+            </p>
+          )}
           {review.inputKind === "photo" && (
-            <p className="photo-status-line" data-source={review.readBy ?? "unknown"}>
+            <p className="photo-status-line" data-source={review.readBy}>
               {review.readBy === "on_device"
                 ? review.readLatencyMs
-                  ? `Read on this device in ${formatSeconds(review.readLatencyMs)}`
-                  : "Read on this device"
-                : review.readLatencyMs
-                  ? `Read in the cloud in ${formatSeconds(review.readLatencyMs)}`
-                  : "Read in the cloud"}
+                  ? `Read on this phone in ${formatSeconds(review.readLatencyMs)}`
+                  : "Read on this phone"
+                : review.readBy === "cloud"
+                  ? review.readLatencyMs ? `Read in the cloud in ${formatSeconds(review.readLatencyMs)}` : "Read in the cloud"
+                  : "From a photo"}
             </p>
           )}
 
           {review.groups.map((group, gIdx) => {
             const segments = findMarks(group.rawText, group.items);
-            const listDelayMs = MARK_LEAD_MS + countMarkSteps(segments) * MARK_STEP_MS + 150;
             const activeItemInGroup =
               activeItemKey && activeItemKey.startsWith(`${group.groupId}:`)
                 ? Number(activeItemKey.slice(group.groupId.length + 1))
@@ -1544,11 +1532,11 @@ export function ComposeFlow({
                   rawText={group.rawText}
                   segments={segments}
                   source={group.aiSource}
-                  status={sortedStatus(group, !effectiveOnline)}
-                  tally={tallyFor(group.items)}
+                  status={sortedStatus(group)}
+                  author={displayName || "Neighbor"}
+                  tally={`${group.items.length} ${group.items.length === 1 ? "note" : "notes"} found`}
                   activeItem={activeItemInGroup}
                   headingId={gIdx === 0 ? headingId : undefined}
-                  tallyDelayMs={Math.max(0, listDelayMs - 200)}
                 />
 
                 {gIdx === 0 && gpsDeniedNote && (
@@ -1561,9 +1549,6 @@ export function ComposeFlow({
                   {group.items.map((item, idx) => {
                     const key = draftKey(group.groupId, idx);
                     const badge = getMarginBadge(item);
-                    const verb = getKindVerb(item.kind);
-                    const categoryWord = CATEGORY_LABELS[item.category].toLowerCase();
-                    const street = streetOf(item.locationHint);
                     const isEditing = editingKeys.includes(key);
                     const dupMatch = duplicateByKey[key];
                     const isDupDismissed = Boolean(dismissedDuplicates[key]);
@@ -1580,56 +1565,49 @@ export function ComposeFlow({
                       <li
                         key={key}
                         className="review-item"
-                        style={{ "--enter-delay": `${listDelayMs + idx * 90}ms` } as CSSProperties}
+                        data-source={group.aiSource}
+                        style={{ "--enter-delay": `${MARK_LEAD_MS + 260 + idx * MARK_STEP_MS}ms` } as CSSProperties}
                         onMouseEnter={() => setActiveItemKey(key)}
                         onMouseLeave={() => setActiveItemKey(null)}
                         onFocus={() => setActiveItemKey(key)}
                         onBlur={() => setActiveItemKey(null)}
                       >
-                        <div className="notice-row__grid notice-row__grid--compact">
+                        <div className="review-item__top">
                           <span className={`notice-row__margin margin--${badge.tone}`}>
-                            {badge.word}
+                            <b className="review-item__number">{idx + 1}</b> {badge.word}
                           </span>
-                          <div className="notice-row__body">
-                            <span className="notice-row__kind">
-                              <strong>{verb}</strong> {categoryWord}
-                              {street !== NO_STREET_LABEL ? ` · ${street}` : ""}
-                              {item.peopleCount !== null && item.peopleCount > 1
-                                ? ` · ${item.peopleCount} people`
-                                : ""}
-                            </span>
-                            <p className="notice-row__summary">{item.summary}</p>
-                            {item.quote && !quoteEchoesSummary(item.quote, item.summary) && (
-                              <p className="review-item__from">from “{item.quote}”</p>
-                            )}
-
-                            <div className="review-item__actions">
+                          <div className="review-item__actions">
+                            <button
+                              type="button"
+                              className="btn-text btn-text--muted"
+                              onClick={() => toggleEditKey(key)}
+                              aria-expanded={isEditing}
+                              aria-label={
+                                isEditing
+                                  ? `Done editing: ${item.summary}`
+                                  : `Edit: ${item.summary}`
+                              }
+                            >
+                              {isEditing ? "Done editing" : "Edit"}
+                            </button>
+                            {totalReviewDrafts > 1 && (
                               <button
                                 type="button"
                                 className="btn-text btn-text--muted"
-                                onClick={() => toggleEditKey(key)}
-                                aria-expanded={isEditing}
-                                aria-label={
-                                  isEditing
-                                    ? `Done editing: ${item.summary}`
-                                    : `Edit: ${item.summary}`
-                                }
+                                aria-label={`Remove: ${item.summary}`}
+                                onClick={() => removeDraftItem(group.groupId, idx)}
                               >
-                                {isEditing ? "Done editing" : "Edit"}
+                                Remove
                               </button>
-                              {totalReviewDrafts > 1 && (
-                                <button
-                                  type="button"
-                                  className="btn-text btn-text--muted"
-                                  aria-label={`Remove: ${item.summary}`}
-                                  onClick={() => removeDraftItem(group.groupId, idx)}
-                                >
-                                  Remove
-                                </button>
-                              )}
-                            </div>
+                            )}
                           </div>
                         </div>
+                        <p className="notice-row__summary">{item.quote ? `“${item.quote}”` : item.summary}</p>
+                        <p className="review-item__meta">
+                          <b>{displayName || "Neighbor"}</b>
+                          {formatPlace(item.locationHint, item.street) ? ` · ${formatPlace(item.locationHint, item.street)}` : ""}
+                          {item.peopleCount ? ` · ${item.peopleCount} ${item.peopleCount === 1 ? "person" : "people"}` : ""}
+                        </p>
 
                         {dupMatch && !isDupDismissed && (
                           <div
@@ -1804,10 +1782,11 @@ export function ComposeFlow({
             </div>
           )}
 
-          <div
-            className="compose-actions compose-actions--delayed"
-            style={{ "--enter-delay": `${reviewTailDelayMs}ms` } as CSSProperties}
-          >
+          <p className="compose-private">Every note keeps the exact words it came from, so you can check it was read right.</p>
+          <div className="compose-actions compose-dock">
+            <button type="button" className="btn-secondary" disabled={submitting} onClick={returnToEdit}>
+              Edit note
+            </button>
             <button
               type="button"
               className="btn-primary"
@@ -1818,16 +1797,9 @@ export function ComposeFlow({
                 ? "Posting…"
                 : allMarkedAsDuplicate
                   ? `Add my voice to ${boardName}`
-                  : `Post to ${boardName}`}
+                  : `Post ${totalReviewDrafts} ${totalReviewDrafts === 1 ? "note" : "notes"}`}
             </button>
-            <button
-              type="button"
-              className="btn-text"
-              disabled={submitting}
-              onClick={returnToEdit}
-            >
-              Back to edit
-            </button>
+
           </div>
         </div>
       )}

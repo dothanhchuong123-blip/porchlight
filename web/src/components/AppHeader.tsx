@@ -17,10 +17,10 @@ export function AppHeader({
   let connectionClass = "app-header__conn app-header__conn--go";
 
   if (simulatedOffline) {
-    connectionText = "No signal (simulated)";
+    connectionText = "No signal · demo";
     connectionClass = "app-header__conn app-header__conn--today";
   } else if (isOffline) {
-    connectionText = "No signal · saving on this phone";
+    connectionText = "No signal · saving notes";
     connectionClass = "app-header__conn app-header__conn--today";
   }
 

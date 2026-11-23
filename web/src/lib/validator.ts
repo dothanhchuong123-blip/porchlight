@@ -81,6 +81,35 @@ export function normalizePeopleCount(raw: unknown): number | null {
   return Math.min(rounded, MAX_PEOPLE_COUNT);
 }
 
+const STREET_SUFFIXES: Record<string, string> = {
+  ave: "avenue", av: "avenue", avenue: "avenue",
+  st: "street", str: "street", street: "street",
+  rd: "road", road: "road",
+  dr: "drive", drive: "drive",
+  ln: "lane", lane: "lane",
+  ct: "court", court: "court",
+  pl: "place", place: "place",
+  blvd: "boulevard", boulevard: "boulevard",
+  hwy: "highway", highway: "highway",
+  cir: "circle", circle: "circle",
+  trl: "trail", tr: "trail", trail: "trail",
+  pkwy: "parkway", parkway: "parkway",
+  ter: "terrace", terrace: "terrace",
+  way: "way",
+};
+
+/** Lowercase, drop punctuation, and expand a trailing street-type abbreviation ("Whitson Ave." -> "whitson avenue"). */
+export function normalizeStreetName(raw: string): string {
+  const words = raw.toLowerCase().replace(/[.,]/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (words.length > 1) {
+    const last = words[words.length - 1];
+    const expanded = STREET_SUFFIXES[last];
+    if (expanded) words[words.length - 1] = expanded;
+  }
+  return words.join(" ");
+}
+
+/** Returns the official street name from knownStreets that the model's answer refers to, or null. */
 export function verifyStreet(
   raw: unknown,
   knownStreets?: readonly string[],
@@ -88,11 +117,11 @@ export function verifyStreet(
   if (typeof raw !== "string" || !knownStreets || knownStreets.length === 0) {
     return null;
   }
-  const needle = raw.replace(/\s+/g, " ").trim().toLowerCase();
+  const needle = normalizeStreetName(raw);
   if (!needle) return null;
   for (const street of knownStreets) {
     const clean = street.trim();
-    if (clean && clean.toLowerCase() === needle) {
+    if (clean && normalizeStreetName(clean) === needle) {
       return clean;
     }
   }

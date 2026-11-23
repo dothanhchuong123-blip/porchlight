@@ -22,7 +22,7 @@ enum DisplayHelpers {
     static func kindVerb(_ kind: CardKind) -> String {
         switch kind {
         case .need: return "Needs"
-        case .offer: return "Can give"
+        case .offer: return "Can share"
         case .info: return "Update"
         }
     }
@@ -43,8 +43,8 @@ enum DisplayHelpers {
 
     static func urgencyLabel(_ urgency: CardUrgency) -> String {
         switch urgency {
-        case .critical: return "Critical"
-        case .high: return "High"
+        case .critical: return "Needs help now"
+        case .high: return "Needs help today"
         case .normal: return "Normal"
         }
     }
@@ -63,21 +63,21 @@ enum DisplayHelpers {
         status: CardStatus = .open
     ) -> (word: String, tone: MarginTone) {
         if status == .resolved {
-            return ("DONE", .calm)
+            return ("Done", .calm)
         }
         if kind == .offer {
-            return ("OFFER", .go)
+            return ("Can share", .go)
         }
         if kind == .info {
-            return ("UPDATE", .calm)
+            return ("Update", .calm)
         }
         if urgency == .critical {
-            return ("CRITICAL", .critical)
+            return ("Needs help now", .critical)
         }
         if urgency == .high {
-            return ("TODAY", .today)
+            return ("Needs help today", .today)
         }
-        return ("NEED", .calm)
+        return ("Needs", .calm)
     }
 
     static func formatLatency(_ latencyMs: Int?) -> String? {
@@ -121,12 +121,11 @@ enum DisplayHelpers {
         viewerUid: String?
     ) -> String {
         if aiSource == .onDevice {
-            let compact = formatCompactLatency(latencyMs)
-            let whose = (viewerUid != nil && authorUid == viewerUid) ? "your" : "their"
-            if let compact {
-                return "sorted on \(whose) phone in \(compact)"
+            let phone = (viewerUid != nil && authorUid == viewerUid) ? "your phone" : "a phone"
+            if let latency = formatLatency(latencyMs) {
+                return "sorted on \(phone) in \(latency)"
             }
-            return "sorted on \(whose) phone"
+            return "sorted on \(phone)"
         }
         if routeCode == .cloudRetryInvalidOutput {
             return "sorted in the cloud (retry)"
@@ -219,5 +218,90 @@ enum DisplayHelpers {
 
             return lhs.clientCreatedAt > rhs.clientCreatedAt
         }
+    }
+}
+
+// MARK: - Board headline numbers
+
+/// The few fields the board tally needs, so it can be tested without a full CardDoc.
+struct TallyCard: Equatable, Sendable {
+    let id: String
+    let kind: CardKind
+    let urgency: CardUrgency
+    let status: CardStatus
+    let duplicateOf: String?
+
+    init(id: String, kind: CardKind, urgency: CardUrgency, status: CardStatus, duplicateOf: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.urgency = urgency
+        self.status = status
+        self.duplicateOf = duplicateOf
+    }
+
+    init(_ card: CardDoc) {
+        self.init(id: card.id, kind: card.kind, urgency: card.urgency, status: card.status, duplicateOf: card.duplicateOf)
+    }
+}
+
+struct BoardTally: Equatable, Sendable {
+    /// Unresolved needs after folding duplicate reports: one lit porch per household asking.
+    let litPorches: Int
+    /// Unresolved critical needs (open or matched), duplicates folded.
+    let needHelpNow: Int
+    /// Unresolved offers, duplicates folded.
+    let canShare: Int
+}
+
+extension DisplayHelpers {
+    /// Same rule as `computeBoardTally` in web/src/lib/display.ts; keep them in sync.
+    static func boardTally(_ cards: [TallyCard]) -> BoardTally {
+        let byId = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+
+        func isFolded(_ card: TallyCard) -> Bool {
+            guard let targetId = card.duplicateOf?.trimmingCharacters(in: .whitespaces),
+                  !targetId.isEmpty, targetId != card.id,
+                  let target = byId[targetId], target.status != .resolved else { return false }
+            if let parentId = target.duplicateOf?.trimmingCharacters(in: .whitespaces),
+               !parentId.isEmpty, parentId != target.id,
+               let parent = byId[parentId], parent.status != .resolved {
+                return false
+            }
+            return true
+        }
+
+        let live = cards.filter { !isFolded($0) && $0.status != .resolved }
+        return BoardTally(
+            litPorches: live.filter { $0.kind == .need }.count,
+            needHelpNow: live.filter { $0.kind == .need && $0.urgency == .critical }.count,
+            canShare: live.filter { $0.kind == .offer }.count
+        )
+    }
+
+    static func boardTally(_ cards: [CardDoc]) -> BoardTally {
+        boardTally(cards.map(TallyCard.init))
+    }
+}
+
+extension DisplayHelpers {
+    private static let smallCounts = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
+
+    /// Words for zero to nine, digits above. Same as `formatCount` in web/src/lib/format.ts.
+    static func formatCount(_ count: Int) -> String {
+        smallCounts.indices.contains(count) ? smallCounts[count] : String(count)
+    }
+}
+
+extension DisplayHelpers {
+    /// Same as `formatPlace` in web/src/lib/display.ts: house number from the note plus the
+    /// official street ("100 whitson" + "Whitson Avenue" -> "100 Whitson Avenue").
+    static func formatPlace(locationHint: String?, street: String?) -> String? {
+        let hint = locationHint?.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let cleanHint = (hint?.isEmpty ?? true) ? nil : hint
+        guard let official = street?.trimmingCharacters(in: .whitespaces), !official.isEmpty else { return cleanHint }
+        if let cleanHint, let range = cleanHint.range(of: #"^\d{1,6}[A-Za-z]?\b"#, options: .regularExpression) {
+            return "\(cleanHint[range]) \(official)"
+        }
+        return official
     }
 }

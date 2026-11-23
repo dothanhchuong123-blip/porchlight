@@ -156,7 +156,7 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
     <div className="create-board-shell">
       <header className="app-header">
         <div className="app-header__inner">
-          <span className="app-header__product">Porchlight</span>
+
           <div className="app-header__row">
             <h1 className="app-header__title">Start a neighborhood board</h1>
             <a href={`?board=${encodeURIComponent(returnBoardId)}`} className="btn-text btn-text--muted">
