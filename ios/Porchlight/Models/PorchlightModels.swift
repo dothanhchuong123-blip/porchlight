@@ -64,6 +64,62 @@ enum RouteCode: String, CaseIterable, Codable, Sendable {
     case cloudErrorQueued = "cloud_error_queued"
     case neighborDevice = "neighbor_device"
     case remoteConfigForceCloud = "remote_config_force_cloud"
+    case conformalDeferral = "conformal_deferral"
+}
+
+enum CardHazardBlockage: String, CaseIterable, Codable, Sendable {
+    case vehicleOnly = "vehicle_only"
+    case impassableAll = "impassable_all"
+    case liveWireAvoid = "live_wire_avoid"
+}
+
+struct CardHazard: Equatable, Codable, Sendable {
+    let blockage: CardHazardBlockage
+    let quote: String
+}
+
+struct CardDeadline: Equatable, Codable, Sendable {
+    let hoursRemaining: Double
+    let deadlineAtMs: Int64
+    let resourceLabel: String
+    let quote: String
+}
+
+struct CardSupplyCapability: Equatable, Codable, Sendable {
+    let item: String
+    let capacityCount: Int
+    let quote: String
+}
+
+enum ModelFamily: String, CaseIterable, Codable, Sendable {
+    case appleFoundationModels = "apple-foundation-models"
+    case geminiNano = "gemini-nano"
+}
+
+struct DistilledPatch: Equatable, Codable, Sendable {
+    let patternLabel: String
+    let syntheticExampleInput: String
+    let expectedKind: CardKind
+    let expectedCategory: CardCategory
+    let expectedUrgency: CardUrgency
+    let rationale: String
+}
+
+struct CalibrationProfileDoc: Equatable, Codable, Sendable {
+    let modelFamily: ModelFamily
+    let version: Int
+    let targetAlpha: Double
+    let threshold: Double
+    let sampleCount: Int
+    let isWarmStart: Bool
+    let empiricalRisk: Double
+    let onDeviceCoverage: Double
+    let criticalRecall: Double?
+    let patches: [DistilledPatch]
+    let updatedAtMs: Int64
+    let signerUid: String
+    let signerKey: String
+    let sig: String
 }
 
 struct RouteDecision: Equatable, Sendable {
@@ -110,6 +166,14 @@ struct StructuredCardDraft: Identifiable, Equatable, Sendable {
     var locationHint: String?
     var street: String?
     var quote: String?
+    var conformalScore: Double?
+    var conformalThreshold: Double?
+    var needsSecondCheck: Bool
+    var deferredFromOnDevice: Bool
+    var calibrationProfileVersion: Int?
+    var hazard: CardHazard?
+    var deadline: CardDeadline?
+    var supplyCapability: CardSupplyCapability?
 
     init(
         id: UUID = UUID(),
@@ -120,7 +184,15 @@ struct StructuredCardDraft: Identifiable, Equatable, Sendable {
         peopleCount: Int? = nil,
         locationHint: String? = nil,
         street: String? = nil,
-        quote: String? = nil
+        quote: String? = nil,
+        conformalScore: Double? = nil,
+        conformalThreshold: Double? = nil,
+        needsSecondCheck: Bool = false,
+        deferredFromOnDevice: Bool = false,
+        calibrationProfileVersion: Int? = nil,
+        hazard: CardHazard? = nil,
+        deadline: CardDeadline? = nil,
+        supplyCapability: CardSupplyCapability? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -131,6 +203,14 @@ struct StructuredCardDraft: Identifiable, Equatable, Sendable {
         self.locationHint = locationHint
         self.street = street
         self.quote = quote
+        self.conformalScore = conformalScore
+        self.conformalThreshold = conformalThreshold
+        self.needsSecondCheck = needsSecondCheck
+        self.deferredFromOnDevice = deferredFromOnDevice
+        self.calibrationProfileVersion = calibrationProfileVersion
+        self.hazard = hazard
+        self.deadline = deadline
+        self.supplyCapability = supplyCapability
     }
 }
 
@@ -235,6 +315,14 @@ struct CardDoc: Identifiable, Equatable, Sendable {
     let sortedByName: String?
     let sortedByKey: String?
     let sortedBySig: String?
+    let conformalScore: Double?
+    let conformalThreshold: Double?
+    let needsSecondCheck: Bool
+    let deferredFromOnDevice: Bool
+    let calibrationProfileVersion: Int?
+    let hazard: CardHazard?
+    let deadline: CardDeadline?
+    let supplyCapability: CardSupplyCapability?
 
     init(
         id: String,
@@ -269,7 +357,15 @@ struct CardDoc: Identifiable, Equatable, Sendable {
         statusUpdatedAt: Int64? = nil,
         sortedByName: String? = nil,
         sortedByKey: String? = nil,
-        sortedBySig: String? = nil
+        sortedBySig: String? = nil,
+        conformalScore: Double? = nil,
+        conformalThreshold: Double? = nil,
+        needsSecondCheck: Bool = false,
+        deferredFromOnDevice: Bool = false,
+        calibrationProfileVersion: Int? = nil,
+        hazard: CardHazard? = nil,
+        deadline: CardDeadline? = nil,
+        supplyCapability: CardSupplyCapability? = nil
     ) {
         self.id = id
         self.postId = postId
@@ -304,6 +400,14 @@ struct CardDoc: Identifiable, Equatable, Sendable {
         self.sortedByName = sortedByName
         self.sortedByKey = sortedByKey
         self.sortedBySig = sortedBySig
+        self.conformalScore = conformalScore
+        self.conformalThreshold = conformalThreshold
+        self.needsSecondCheck = needsSecondCheck
+        self.deferredFromOnDevice = deferredFromOnDevice
+        self.calibrationProfileVersion = calibrationProfileVersion
+        self.hazard = hazard
+        self.deadline = deadline
+        self.supplyCapability = supplyCapability
     }
 }
 

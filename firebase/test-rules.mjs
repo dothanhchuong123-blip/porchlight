@@ -270,6 +270,188 @@ try {
     }),
   );
   console.log("PASS 7: Situation brief and verified match rules verified");
+
+  // 8. Card optional conformal & physical predicate fields (author create, relay create, invalid rejections)
+  const validFrontierFields = {
+    routeCode: "conformal_deferral",
+    conformalScore: 0.72,
+    conformalThreshold: 0.42,
+    needsSecondCheck: true,
+    deferredFromOnDevice: true,
+    calibrationProfileVersion: 3,
+    hazard: {
+      blockage: "impassable_all",
+      quote: "bridge washed out on Elm",
+    },
+    deadline: {
+      hoursRemaining: 2.5,
+      deadlineAtMs: now + 9_000_000,
+      resourceLabel: "oxygen tank",
+      quote: "oxygen tank has 2.5 hours left",
+    },
+    supplyCapability: {
+      item: "generator power",
+      capacityCount: 3,
+      quote: "can power 3 fridges",
+    },
+  };
+
+  await setDoc(doc(ray.db, "boards", boardId, "cards", "post-frontier-ray_0"), {
+    ...makeCardData(ray.uid, {
+      postId: "post-frontier-ray",
+      ...validFrontierFields,
+    }),
+    createdAt: serverTimestamp(),
+  });
+  await setDoc(
+    doc(ana.db, "boards", boardId, "cards", "post-frontier-relay_0"),
+    makeCardData(ray.uid, {
+      postId: "post-frontier-relay",
+      relayedBy: ana.uid,
+      relayedByName: "Ana",
+      relayHops: 1,
+      ...validFrontierFields,
+    }),
+    { merge: true },
+  );
+
+  await expectDenied(
+    "Card conformalScore > 1",
+    setDoc(
+      doc(ray.db, "boards", boardId, "cards", "post-bad-conformal_0"),
+      makeCardData(ray.uid, { postId: "post-bad-conformal", conformalScore: 1.2 }),
+    ),
+  );
+  await expectDenied(
+    "Card invalid hazard blockage",
+    setDoc(
+      doc(ray.db, "boards", boardId, "cards", "post-bad-hazard_0"),
+      makeCardData(ray.uid, {
+        postId: "post-bad-hazard",
+        hazard: { blockage: "flooded_maybe", quote: "bridge washed out" },
+      }),
+    ),
+  );
+  await expectDenied(
+    "Card deadline hoursRemaining out of bounds",
+    setDoc(
+      doc(ray.db, "boards", boardId, "cards", "post-bad-deadline_0"),
+      makeCardData(ray.uid, {
+        postId: "post-bad-deadline",
+        deadline: {
+          hoursRemaining: 0.01,
+          deadlineAtMs: now + 36_000,
+          resourceLabel: "battery",
+          quote: "battery almost dead",
+        },
+      }),
+    ),
+  );
+  await expectDenied(
+    "Card supplyCapability capacityCount < 1",
+    setDoc(
+      doc(ray.db, "boards", boardId, "cards", "post-bad-supply_0"),
+      makeCardData(ray.uid, {
+        postId: "post-bad-supply",
+        supplyCapability: {
+          item: "generator",
+          capacityCount: 0,
+          quote: "have a generator",
+        },
+      }),
+    ),
+  );
+  console.log("PASS 8: Card optional conformal and physical predicate fields verified");
+
+  // 9. Calibration profile create, monotonic update, downgrade rejection, and invalid patch rejection
+  const validPatch = {
+    patternLabel: "Medical devices without power are critical",
+    syntheticExampleInput: "Neighbor at 12 River Rd needs CPAP running tonight, power is out.",
+    expectedKind: "need",
+    expectedCategory: "medical",
+    expectedUrgency: "critical",
+    rationale: "Life-support or refrigerated medicine during outage is critical.",
+  };
+  const makeCalProfile = (signerUid, overrides = {}) => ({
+    modelFamily: "apple-foundation-models",
+    version: 1,
+    targetAlpha: 0.05,
+    threshold: 0.42,
+    sampleCount: 14,
+    isWarmStart: false,
+    empiricalRisk: 0.02,
+    onDeviceCoverage: 0.85,
+    criticalRecall: 0.96,
+    patches: [validPatch],
+    updatedAtMs: now,
+    signerUid,
+    signerKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    sig: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA==",
+    ...overrides,
+  });
+
+  const calRefRay = doc(ray.db, "boards", boardId, "calibration", "apple-foundation-models");
+  await setDoc(calRefRay, makeCalProfile(ray.uid, { version: 1 }));
+  await setDoc(calRefRay, makeCalProfile(ray.uid, { version: 2, threshold: 0.38 }));
+  // Same-version idempotent update allowed
+  await setDoc(calRefRay, makeCalProfile(ray.uid, { version: 2, threshold: 0.38 }));
+
+  await expectDenied(
+    "Calibration version downgrade",
+    setDoc(calRefRay, makeCalProfile(ray.uid, { version: 1 })),
+  );
+  await expectDenied(
+    "Calibration invalid patch rationale too short",
+    setDoc(
+      calRefRay,
+      makeCalProfile(ray.uid, {
+        version: 3,
+        patches: [{ ...validPatch, rationale: "short" }],
+      }),
+    ),
+  );
+  await expectDenied(
+    "Calibration too many patches (> 3)",
+    setDoc(
+      calRefRay,
+      makeCalProfile(ray.uid, {
+        version: 3,
+        patches: [validPatch, validPatch, validPatch, validPatch],
+      }),
+    ),
+  );
+  await expectDenied(
+    "Calibration unknown modelFamily",
+    setDoc(
+      doc(ray.db, "boards", boardId, "calibration", "unknown-model"),
+      makeCalProfile(ray.uid, { modelFamily: "unknown-model" }),
+    ),
+  );
+
+  // 10. Calibration distillation claim lifecycle
+  const claimRefRay = doc(ray.db, "boards", boardId, "calibrationClaims", "apple-foundation-models");
+  const claimRefAna = doc(ana.db, "boards", boardId, "calibrationClaims", "apple-foundation-models");
+  await setDoc(claimRefRay, {
+    claimedBy: ray.uid,
+    claimedAt: now,
+    state: "claimed",
+  });
+  await updateDoc(claimRefRay, { state: "done" });
+  // Lease re-claim by another client -> allowed
+  await setDoc(claimRefAna, {
+    claimedBy: ana.uid,
+    claimedAt: now + 180_000,
+    state: "claimed",
+  });
+  await expectDenied(
+    "Calibration claim spoofed claimedBy",
+    setDoc(doc(ray.db, "boards", boardId, "calibrationClaims", "gemini-nano"), {
+      claimedBy: ana.uid,
+      claimedAt: now,
+      state: "claimed",
+    }),
+  );
+  console.log("PASS 9-10: Calibration profile and calibrationClaims rules verified");
 } finally {
   await Promise.all([deleteApp(ray.app), deleteApp(ana.app)]);
 }

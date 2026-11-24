@@ -790,7 +790,15 @@ final class BoardRepository {
             statusUpdatedAt: asInt64(data["statusUpdatedAt"]),
             sortedByName: asNonEmptyString(data["sortedByName"]),
             sortedByKey: asNonEmptyString(data["sortedByKey"]),
-            sortedBySig: asNonEmptyString(data["sortedBySig"])
+            sortedBySig: asNonEmptyString(data["sortedBySig"]),
+            conformalScore: parseUnitIntervalDouble(data["conformalScore"]),
+            conformalThreshold: parseUnitIntervalDouble(data["conformalThreshold"]),
+            needsSecondCheck: (data["needsSecondCheck"] as? Bool) ?? false,
+            deferredFromOnDevice: (data["deferredFromOnDevice"] as? Bool) ?? false,
+            calibrationProfileVersion: parseCalibrationProfileVersion(data["calibrationProfileVersion"]),
+            hazard: parseHazard(data["hazard"]),
+            deadline: parseDeadline(data["deadline"]),
+            supplyCapability: parseSupplyCapability(data["supplyCapability"])
         )
     }
 
@@ -872,6 +880,60 @@ final class BoardRepository {
             return nil
         }
         return CardGeoPoint(lat: lat, lng: lng, accuracyM: accuracyM)
+    }
+
+    private static func parseUnitIntervalDouble(_ value: Any?) -> Double? {
+        guard let dbl = asDouble(value), dbl >= 0, dbl <= 1 else { return nil }
+        return dbl
+    }
+
+    private static func parseCalibrationProfileVersion(_ value: Any?) -> Int? {
+        guard let ver = asInt(value), ver >= 0, ver <= 1_000_000 else { return nil }
+        return ver
+    }
+
+    private static func parseHazard(_ value: Any?) -> CardHazard? {
+        guard let map = value as? [String: Any],
+              let blockageRaw = map["blockage"] as? String,
+              let blockage = CardHazardBlockage(rawValue: blockageRaw),
+              let quote = map["quote"] as? String,
+              quote.count >= 3, quote.count <= 120 else {
+            return nil
+        }
+        return CardHazard(blockage: blockage, quote: quote)
+    }
+
+    private static func parseDeadline(_ value: Any?) -> CardDeadline? {
+        guard let map = value as? [String: Any],
+              let hoursRemaining = asDouble(map["hoursRemaining"]),
+              hoursRemaining >= 0.1, hoursRemaining <= 720,
+              let deadlineAtMs = asInt64(map["deadlineAtMs"]),
+              deadlineAtMs >= 0,
+              let resourceLabel = map["resourceLabel"] as? String,
+              resourceLabel.count >= 1, resourceLabel.count <= 40,
+              let quote = map["quote"] as? String,
+              quote.count >= 3, quote.count <= 120 else {
+            return nil
+        }
+        return CardDeadline(
+            hoursRemaining: hoursRemaining,
+            deadlineAtMs: deadlineAtMs,
+            resourceLabel: resourceLabel,
+            quote: quote
+        )
+    }
+
+    private static func parseSupplyCapability(_ value: Any?) -> CardSupplyCapability? {
+        guard let map = value as? [String: Any],
+              let item = map["item"] as? String,
+              item.count >= 1, item.count <= 40,
+              let capacityCount = asInt(map["capacityCount"]),
+              capacityCount >= 1, capacityCount <= 500,
+              let quote = map["quote"] as? String,
+              quote.count >= 3, quote.count <= 120 else {
+            return nil
+        }
+        return CardSupplyCapability(item: item, capacityCount: capacityCount, quote: quote)
     }
 
     private static func asDouble(_ value: Any?) -> Double? {

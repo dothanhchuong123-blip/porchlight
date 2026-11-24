@@ -34,6 +34,14 @@ struct RelayCard: Codable, Equatable, Sendable {
     let sortedByName: String?
     let sortedByKey: String?
     let sortedBySig: String?
+    let conformalScore: Double?
+    let conformalThreshold: Double?
+    let needsSecondCheck: Bool?
+    let deferredFromOnDevice: Bool?
+    let calibrationProfileVersion: Int?
+    let hazard: CardHazard?
+    let deadline: CardDeadline?
+    let supplyCapability: CardSupplyCapability?
 
     init(
         id: String,
@@ -66,7 +74,15 @@ struct RelayCard: Codable, Equatable, Sendable {
         relayHops: Int = 0,
         sortedByName: String? = nil,
         sortedByKey: String? = nil,
-        sortedBySig: String? = nil
+        sortedBySig: String? = nil,
+        conformalScore: Double? = nil,
+        conformalThreshold: Double? = nil,
+        needsSecondCheck: Bool? = nil,
+        deferredFromOnDevice: Bool? = nil,
+        calibrationProfileVersion: Int? = nil,
+        hazard: CardHazard? = nil,
+        deadline: CardDeadline? = nil,
+        supplyCapability: CardSupplyCapability? = nil
     ) {
         self.id = id
         self.postId = postId
@@ -99,6 +115,14 @@ struct RelayCard: Codable, Equatable, Sendable {
         self.sortedByName = sortedByName
         self.sortedByKey = sortedByKey
         self.sortedBySig = sortedBySig
+        self.conformalScore = conformalScore
+        self.conformalThreshold = conformalThreshold
+        self.needsSecondCheck = needsSecondCheck
+        self.deferredFromOnDevice = deferredFromOnDevice
+        self.calibrationProfileVersion = calibrationProfileVersion
+        self.hazard = hazard
+        self.deadline = deadline
+        self.supplyCapability = supplyCapability
     }
 
     init?(card: CardDoc) {
@@ -137,7 +161,15 @@ struct RelayCard: Codable, Equatable, Sendable {
             relayHops: card.relayHops ?? 0,
             sortedByName: card.sortedByName,
             sortedByKey: card.sortedByKey,
-            sortedBySig: card.sortedBySig
+            sortedBySig: card.sortedBySig,
+            conformalScore: card.conformalScore,
+            conformalThreshold: card.conformalThreshold,
+            needsSecondCheck: card.needsSecondCheck ? true : nil,
+            deferredFromOnDevice: card.deferredFromOnDevice ? true : nil,
+            calibrationProfileVersion: card.calibrationProfileVersion,
+            hazard: card.hazard,
+            deadline: card.deadline,
+            supplyCapability: card.supplyCapability
         )
     }
 
@@ -179,6 +211,7 @@ struct RelayHello: Codable, Equatable, Sendable {
     let devicePublicKey: String
     let canLendCompute: Bool
     let modelVersion: String?
+    let calibrationVersions: [String: Int]?
 
     init(
         protocolVersion: Int,
@@ -186,7 +219,8 @@ struct RelayHello: Codable, Equatable, Sendable {
         displayName: String,
         devicePublicKey: String,
         canLendCompute: Bool = false,
-        modelVersion: String? = nil
+        modelVersion: String? = nil,
+        calibrationVersions: [String: Int]? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.boardId = boardId
@@ -194,6 +228,7 @@ struct RelayHello: Codable, Equatable, Sendable {
         self.devicePublicKey = devicePublicKey
         self.canLendCompute = canLendCompute
         self.modelVersion = modelVersion
+        self.calibrationVersions = calibrationVersions
     }
 
     init(from decoder: Decoder) throws {
@@ -204,6 +239,7 @@ struct RelayHello: Codable, Equatable, Sendable {
         self.devicePublicKey = try container.decode(String.self, forKey: .devicePublicKey)
         self.canLendCompute = try container.decodeIfPresent(Bool.self, forKey: .canLendCompute) ?? false
         self.modelVersion = try container.decodeIfPresent(String.self, forKey: .modelVersion)
+        self.calibrationVersions = try container.decodeIfPresent([String: Int].self, forKey: .calibrationVersions)
     }
 }
 
@@ -271,6 +307,48 @@ struct RelaySortDeclined: Codable, Equatable, Sendable {
     let reason: String
 }
 
+struct RelayCalibrationProfile: Codable, Equatable, Sendable {
+    let boardId: String
+    let profile: CalibrationProfileDoc
+}
+
+struct RelayQuorumCheckRequest: Codable, Equatable, Sendable {
+    let boardId: String
+    let cardId: String
+    let postId: String
+    let rawText: String
+    let knownStreets: [String]
+    let requesterModelFamily: ModelFamily?
+    let requesterKey: String
+    let requestSig: String
+}
+
+struct RelayQuorumDraftItem: Codable, Equatable, Sendable {
+    let kind: CardKind
+    let category: CardCategory
+    let urgency: CardUrgency
+    let summary: String
+    let peopleCount: Int?
+    let locationHint: String?
+    let street: String?
+    let quote: String?
+}
+
+struct RelayQuorumCheckResponse: Codable, Equatable, Sendable {
+    let boardId: String
+    let cardId: String
+    let postId: String
+    let rawTextHash: String
+    let items: [RelayQuorumDraftItem]
+    let responderModelFamily: ModelFamily?
+    let modelVersion: String
+    let latencyMs: Int
+    let responderUid: String
+    let responderName: String
+    let responderKey: String
+    let responseSig: String
+}
+
 enum RelayMessage: Codable, Equatable, Sendable {
     case hello(RelayHello)
     case have(RelayHave)
@@ -280,6 +358,9 @@ enum RelayMessage: Codable, Equatable, Sendable {
     case sortRequest(RelaySortRequest)
     case sortResponse(RelaySortResponse)
     case sortDeclined(RelaySortDeclined)
+    case calibrationProfile(RelayCalibrationProfile)
+    case quorumCheckRequest(RelayQuorumCheckRequest)
+    case quorumCheckResponse(RelayQuorumCheckResponse)
 }
 
 enum RelayCodecError: Error, Equatable, Sendable {

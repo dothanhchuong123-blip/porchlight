@@ -697,6 +697,18 @@ final class RelayService {
             isBorrowingCompute = !inFlightBorrowedPostIds.isEmpty
             let peerName = peerContexts[peerID]?.displayName ?? peerID.displayName
             computeStatusNote = "\(peerName): \(declined.reason)"
+
+        case let .calibrationProfile(payload):
+            guard payload.boardId == activeBoardId else { return }
+            logger.debug("Received calibrationProfile v\(payload.profile.version) for \(payload.profile.modelFamily.rawValue, privacy: .public)")
+
+        case let .quorumCheckRequest(request):
+            guard request.boardId == activeBoardId else { return }
+            logger.debug("Received quorumCheckRequest for card \(request.cardId, privacy: .public)")
+
+        case let .quorumCheckResponse(response):
+            guard response.boardId == activeBoardId else { return }
+            logger.debug("Received quorumCheckResponse for card \(response.cardId, privacy: .public)")
         }
     }
 

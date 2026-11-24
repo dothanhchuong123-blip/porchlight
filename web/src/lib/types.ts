@@ -50,7 +50,33 @@ export type RouteCode =
   | "cloud_retry_invalid_output"
   | "cloud_error_queued"
   | "neighbor_device"
-  | "remote_config_force_cloud";
+  | "remote_config_force_cloud"
+  | "conformal_deferral";
+
+export const CARD_HAZARD_BLOCKAGES = [
+  "vehicle_only",
+  "impassable_all",
+  "live_wire_avoid",
+] as const;
+export type CardHazardBlockage = (typeof CARD_HAZARD_BLOCKAGES)[number];
+
+export interface CardHazard {
+  blockage: CardHazardBlockage;
+  quote: string;
+}
+
+export interface CardDeadline {
+  hoursRemaining: number;
+  deadlineAtMs: number;
+  resourceLabel: string;
+  quote: string;
+}
+
+export interface CardSupplyCapability {
+  item: string;
+  capacityCount: number;
+  quote: string;
+}
 
 export interface RouteDecision {
   route: RouteTarget;
@@ -86,6 +112,14 @@ export interface StructuredCardDraft {
   quote?: string | null;
   /** ID of an existing card this draft duplicates, if confirmed by the author. */
   duplicateOf?: string | null;
+  conformalScore?: number | null;
+  conformalThreshold?: number | null;
+  needsSecondCheck?: boolean;
+  deferredFromOnDevice?: boolean;
+  calibrationProfileVersion?: number | null;
+  hazard?: CardHazard | null;
+  deadline?: CardDeadline | null;
+  supplyCapability?: CardSupplyCapability | null;
 }
 
 export interface PostDoc {
@@ -146,6 +180,14 @@ export interface CardDoc {
   sortedByName?: string | null;
   sortedByKey?: string | null;
   sortedBySig?: string | null;
+  conformalScore?: number | null;
+  conformalThreshold?: number | null;
+  needsSecondCheck?: boolean;
+  deferredFromOnDevice?: boolean;
+  calibrationProfileVersion?: number | null;
+  hazard?: CardHazard | null;
+  deadline?: CardDeadline | null;
+  supplyCapability?: CardSupplyCapability | null;
 }
 
 export interface OptimisticStructuringItem {
@@ -215,4 +257,43 @@ export interface MatchDoc {
   model: string;
   createdBy: string;
   clientCreatedAt: number;
+}
+
+export const MODEL_FAMILIES = ["apple-foundation-models", "gemini-nano"] as const;
+export type ModelFamily = (typeof MODEL_FAMILIES)[number];
+
+export interface DistilledPatch {
+  patternLabel: string;
+  syntheticExampleInput: string;
+  expectedKind: Kind;
+  expectedCategory: Category;
+  expectedUrgency: Urgency;
+  rationale: string;
+}
+
+export interface CalibrationProfileDoc {
+  modelFamily: ModelFamily;
+  version: number;
+  targetAlpha: number;
+  threshold: number;
+  sampleCount: number;
+  isWarmStart: boolean;
+  empiricalRisk: number;
+  onDeviceCoverage: number;
+  criticalRecall: number | null;
+  patches: DistilledPatch[];
+  updatedAtMs: number;
+  signerUid: string;
+  signerKey: string;
+  sig: string;
+}
+
+export const CALIBRATION_CLAIM_STATES = ["claimed", "done", "failed"] as const;
+export type CalibrationClaimState = (typeof CALIBRATION_CLAIM_STATES)[number];
+
+export interface CalibrationClaimDoc {
+  modelFamily: ModelFamily;
+  claimedBy: string;
+  claimedAt: number;
+  state: CalibrationClaimState;
 }

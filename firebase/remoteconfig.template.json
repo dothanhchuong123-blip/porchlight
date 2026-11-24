@@ -34,6 +34,41 @@
       },
       "description": "Optional additional system instruction appended to the cloud coordinator situation brief prompt.",
       "valueType": "STRING"
+    },
+    "conformal_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Enables zero-logit conformal risk control deferral and offline second-check flagging.",
+      "valueType": "BOOLEAN"
+    },
+    "conformal_target_alpha": {
+      "defaultValue": {
+        "value": "0.05"
+      },
+      "description": "Target conformal triage risk bound alpha, parsed and clamped to [0.01, 0.30].",
+      "valueType": "NUMBER"
+    },
+    "conformal_distillation_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Allows cloud Gemini to distill recurring on-device blind spots into signed calibration prompt patches.",
+      "valueType": "BOOLEAN"
+    },
+    "zero_radio_sync_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Enables zero-radio acoustic walkie-talkie and optical LT-fountain QR sync bridges.",
+      "valueType": "BOOLEAN"
+    },
+    "hazard_routing_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Enables dynamic hazard street severing, Tarjan isolation detection, and volunteer walking-round routing.",
+      "valueType": "BOOLEAN"
     }
   }
 }

@@ -14,7 +14,15 @@ export interface RuntimeConfig {
   relayEnabled: boolean;
   relayComputeLendingEnabled: boolean;
   briefPromptOverride: string;
+  conformalEnabled: boolean;
+  conformalTargetAlpha: number;
+  conformalDistillationEnabled: boolean;
+  zeroRadioSyncEnabled: boolean;
+  hazardRoutingEnabled: boolean;
 }
+
+export const MIN_CONFORMAL_TARGET_ALPHA = 0.01;
+export const MAX_CONFORMAL_TARGET_ALPHA = 0.3;
 
 export const DEFAULT_RUNTIME_CONFIG: RuntimeConfig = {
   cloudModelName: "gemini-3.5-flash-lite",
@@ -22,11 +30,24 @@ export const DEFAULT_RUNTIME_CONFIG: RuntimeConfig = {
   relayEnabled: true,
   relayComputeLendingEnabled: true,
   briefPromptOverride: "",
+  conformalEnabled: true,
+  conformalTargetAlpha: 0.05,
+  conformalDistillationEnabled: true,
+  zeroRadioSyncEnabled: true,
+  hazardRoutingEnabled: true,
 };
 
 export interface RawConfigReader {
   getString(key: string): string;
   getBoolean(key: string): boolean;
+}
+
+export function parseConformalTargetAlpha(raw: string, fallback = 0.05): number {
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(MAX_CONFORMAL_TARGET_ALPHA, Math.max(MIN_CONFORMAL_TARGET_ALPHA, parsed));
 }
 
 export function parseRuntimeConfig(
@@ -42,6 +63,14 @@ export function parseRuntimeConfig(
     relayEnabled: Boolean(reader.getBoolean("relay_enabled")),
     relayComputeLendingEnabled: Boolean(reader.getBoolean("relay_compute_lending_enabled")),
     briefPromptOverride: rawOverride.slice(0, 600),
+    conformalEnabled: Boolean(reader.getBoolean("conformal_enabled")),
+    conformalTargetAlpha: parseConformalTargetAlpha(
+      reader.getString("conformal_target_alpha"),
+      fallback.conformalTargetAlpha,
+    ),
+    conformalDistillationEnabled: Boolean(reader.getBoolean("conformal_distillation_enabled")),
+    zeroRadioSyncEnabled: Boolean(reader.getBoolean("zero_radio_sync_enabled")),
+    hazardRoutingEnabled: Boolean(reader.getBoolean("hazard_routing_enabled")),
   };
 }
 
@@ -93,6 +122,11 @@ export async function initRemoteConfig(): Promise<RuntimeConfig> {
         relay_enabled: DEFAULT_RUNTIME_CONFIG.relayEnabled,
         relay_compute_lending_enabled: DEFAULT_RUNTIME_CONFIG.relayComputeLendingEnabled,
         brief_prompt_override: DEFAULT_RUNTIME_CONFIG.briefPromptOverride,
+        conformal_enabled: DEFAULT_RUNTIME_CONFIG.conformalEnabled,
+        conformal_target_alpha: String(DEFAULT_RUNTIME_CONFIG.conformalTargetAlpha),
+        conformal_distillation_enabled: DEFAULT_RUNTIME_CONFIG.conformalDistillationEnabled,
+        zero_radio_sync_enabled: DEFAULT_RUNTIME_CONFIG.zeroRadioSyncEnabled,
+        hazard_routing_enabled: DEFAULT_RUNTIME_CONFIG.hazardRoutingEnabled,
       };
       notifyListeners(readFromSdk(rc));
       await fetchAndActivate(rc);

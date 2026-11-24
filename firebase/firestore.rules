@@ -6,15 +6,64 @@ service cloud.firestore {
     }
 
     function optionalString(data, key, maxLen) {
-      return !(key in data)
-        || data[key] == null
-        || (data[key] is string && data[key].size() <= maxLen);
+      let v = data.get(key, null);
+      return v == null || (v is string && v.size() <= maxLen);
     }
 
     function optionalNumber(data, key) {
-      return !(key in data)
-        || data[key] == null
-        || (data[key] is number && data[key] >= 0);
+      let v = data.get(key, null);
+      return v == null || (v is number && v >= 0);
+    }
+
+    function optionalUnitNumber(data, key) {
+      let v = data.get(key, null);
+      return v == null || (v is number && v >= 0 && v <= 1);
+    }
+
+    function optionalBool(data, key) {
+      let v = data.get(key, null);
+      return v == null || v is bool;
+    }
+
+    function optionalIntRange(data, key, minVal, maxVal) {
+      let v = data.get(key, null);
+      return v == null || (v is int && v >= minVal && v <= maxVal);
+    }
+
+    function validHazardMap(h) {
+      return h is map
+        && h.blockage in ['vehicle_only', 'impassable_all', 'live_wire_avoid']
+        && h.quote is string
+        && h.quote.size() >= 3
+        && h.quote.size() <= 120;
+    }
+
+    function validDeadlineMap(dl) {
+      return dl is map
+        && dl.hoursRemaining is number
+        && dl.hoursRemaining >= 0.1
+        && dl.hoursRemaining <= 720
+        && dl.deadlineAtMs is number
+        && dl.deadlineAtMs >= 0
+        && dl.resourceLabel is string
+        && dl.resourceLabel.size() >= 1
+        && dl.resourceLabel.size() <= 40
+        && dl.quote is string
+        && dl.quote.size() >= 3
+        && dl.quote.size() <= 120;
+    }
+
+    function validSupplyMap(s) {
+      return s is map
+        && s.item is string
+        && s.item.size() >= 1
+        && s.item.size() <= 40
+        && s.capacityCount is int
+        && s.capacityCount >= 1
+        && s.capacityCount <= 500
+        && s.quote is string
+        && s.quote.size() >= 3
+        && s.quote.size() <= 120;
     }
 
     function optionalPeopleCount(data) {
@@ -34,12 +83,12 @@ service cloud.firestore {
     }
 
     function optionalGeo(data) {
-      return !('geo' in data)
-        || data.geo == null
-        || (validLatLng(data.geo)
-          && data.geo.accuracyM is number
-          && data.geo.accuracyM >= 0
-          && data.geo.accuracyM <= 5000);
+      let g = data.get('geo', null);
+      return g == null
+        || (validLatLng(g)
+          && g.accuracyM is number
+          && g.accuracyM >= 0
+          && g.accuracyM <= 5000);
     }
 
     function validBoardFields(data) {
@@ -151,65 +200,103 @@ service cloud.firestore {
         && optionalGeo(data);
     }
 
-    function validCardFields(data) {
-      return data.postId is string
-        && data.postId.size() >= 1
-        && data.postId.size() <= 128
-        && data.rawText is string
-        && data.rawText.size() >= 1
-        && data.rawText.size() <= 2000
-        && data.authorUid is string
-        && data.authorName is string
-        && data.authorName.size() >= 1
-        && data.authorName.size() <= 60
-        && validKind(data.kind)
-        && validCategory(data.category)
-        && validUrgency(data.urgency)
-        && data.summary is string
-        && data.summary.size() >= 1
-        && data.summary.size() <= 80
-        && optionalPeopleCount(data)
-        && optionalString(data, 'locationHint', 120)
-        && optionalString(data, 'street', 120)
-        && validStatus(data.status)
-        && data.aiSource in ['on_device', 'cloud']
-        && data.routeCode is string
-        && data.routeCode.size() >= 1
-        && data.routeCode.size() <= 64
-        && data.routeReason is string
-        && data.routeReason.size() <= 160
-        && data.clientCreatedAt is number
-        && optionalString(data, 'fallbackReason', 240)
-        && optionalNumber(data, 'latencyMs')
-        && optionalString(data, 'modelVersion', 80)
-        && optionalString(data, 'duplicateOf', 128)
-        && optionalGeo(data)
-        && optionalString(data, 'authorKey', 128)
-        && optionalString(data, 'sig', 256)
-        && optionalString(data, 'relayedBy', 128)
-        && optionalString(data, 'relayedByName', 60)
-        && (!('relayHops' in data)
-          || data.relayHops == null
-          || (data.relayHops is int && data.relayHops >= 0 && data.relayHops <= 8))
-        && optionalNumber(data, 'statusUpdatedAt')
-        && optionalString(data, 'sortedByName', 60)
-        && optionalString(data, 'sortedByKey', 128)
-        && optionalString(data, 'sortedBySig', 256);
+    function validCardFields(d) {
+      return d.postId is string && d.postId.size() > 0 && d.postId.size() <= 128
+        && d.rawText is string && d.rawText.size() > 0 && d.rawText.size() <= 2000
+        && d.authorUid is string
+        && d.authorName is string && d.authorName.size() > 0 && d.authorName.size() <= 60
+        && d.kind in ['need', 'offer', 'info']
+        && d.category in ['water', 'food', 'medical', 'power', 'shelter', 'transport', 'rescue', 'supplies', 'other']
+        && d.urgency in ['critical', 'high', 'normal']
+        && d.summary is string && d.summary.size() > 0 && d.summary.size() <= 80
+        && (!('peopleCount' in d) || d.peopleCount == null || (d.peopleCount is int && d.peopleCount >= 1 && d.peopleCount <= 10000))
+        && (!('locationHint' in d) || d.locationHint == null || (d.locationHint is string && d.locationHint.size() <= 120))
+        && (!('street' in d) || d.street == null || (d.street is string && d.street.size() <= 120))
+        && d.status in ['open', 'matched', 'resolved']
+        && d.aiSource in ['on_device', 'cloud']
+        && d.routeCode is string && d.routeCode.size() > 0 && d.routeCode.size() <= 64
+        && d.routeReason is string && d.routeReason.size() <= 160
+        && d.clientCreatedAt is number
+        && (!('fallbackReason' in d) || d.fallbackReason == null || (d.fallbackReason is string && d.fallbackReason.size() <= 240))
+        && (!('latencyMs' in d) || d.latencyMs == null || (d.latencyMs is number && d.latencyMs >= 0))
+        && (!('modelVersion' in d) || d.modelVersion == null || (d.modelVersion is string && d.modelVersion.size() <= 80))
+        && (!('duplicateOf' in d) || d.duplicateOf == null || (d.duplicateOf is string && d.duplicateOf.size() <= 128))
+        && (!('geo' in d) || d.geo == null || (validLatLng(d.geo) && d.geo.accuracyM is number && d.geo.accuracyM >= 0 && d.geo.accuracyM <= 5000))
+        && (!('authorKey' in d) || d.authorKey == null || (d.authorKey is string && d.authorKey.size() <= 128))
+        && (!('sig' in d) || d.sig == null || (d.sig is string && d.sig.size() <= 256))
+        && (!('relayedBy' in d) || d.relayedBy == null || (d.relayedBy is string && d.relayedBy.size() <= 128))
+        && (!('relayedByName' in d) || d.relayedByName == null || (d.relayedByName is string && d.relayedByName.size() <= 60))
+        && (!('relayHops' in d) || d.relayHops == null || (d.relayHops is int && d.relayHops >= 0 && d.relayHops <= 8))
+        && (!('statusUpdatedAt' in d) || d.statusUpdatedAt == null || (d.statusUpdatedAt is number && d.statusUpdatedAt >= 0))
+        && (!('sortedByName' in d) || d.sortedByName == null || (d.sortedByName is string && d.sortedByName.size() <= 60))
+        && (!('sortedByKey' in d) || d.sortedByKey == null || (d.sortedByKey is string && d.sortedByKey.size() <= 128))
+        && (!('sortedBySig' in d) || d.sortedBySig == null || (d.sortedBySig is string && d.sortedBySig.size() <= 256))
+        && (!('conformalScore' in d) || d.conformalScore == null || (d.conformalScore is number && d.conformalScore >= 0 && d.conformalScore <= 1))
+        && (!('conformalThreshold' in d) || d.conformalThreshold == null || (d.conformalThreshold is number && d.conformalThreshold >= 0 && d.conformalThreshold <= 1))
+        && (!('needsSecondCheck' in d) || d.needsSecondCheck == null || d.needsSecondCheck is bool)
+        && (!('deferredFromOnDevice' in d) || d.deferredFromOnDevice == null || d.deferredFromOnDevice is bool)
+        && (!('calibrationProfileVersion' in d) || d.calibrationProfileVersion == null || (d.calibrationProfileVersion is int && d.calibrationProfileVersion >= 0 && d.calibrationProfileVersion <= 1000000))
+        && (!('hazard' in d) || d.hazard == null || validHazardMap(d.hazard))
+        && (!('deadline' in d) || d.deadline == null || validDeadlineMap(d.deadline))
+        && (!('supplyCapability' in d) || d.supplyCapability == null || validSupplyMap(d.supplyCapability));
+    }
+
+    function validRelayCreateMeta(d) {
+      return d.relayedBy is string
+        && d.relayedBy == request.auth.uid
+        && d.authorKey is string && d.authorKey.size() >= 32 && d.authorKey.size() <= 128
+        && d.sig is string && d.sig.size() >= 64 && d.sig.size() <= 256
+        && d.relayHops is int && d.relayHops >= 1 && d.relayHops <= 8;
     }
 
     function validRelayCreate(data) {
-      return data.relayedBy is string
-        && data.relayedBy == request.auth.uid
-        && data.authorKey is string
-        && data.authorKey.size() >= 32
-        && data.authorKey.size() <= 128
-        && data.sig is string
-        && data.sig.size() >= 64
-        && data.sig.size() <= 256
-        && data.relayHops is int
-        && data.relayHops >= 1
-        && data.relayHops <= 8
-        && validCardFields(data);
+      return validRelayCreateMeta(data) && validCardFields(data);
+    }
+
+    function canCreateCard() {
+      let d = request.resource.data;
+      return signedIn()
+        && ((d.authorUid == request.auth.uid && d.status == 'open') || validRelayCreateMeta(d))
+        && validCardFields(d);
+    }
+
+    function canUpdateCard() {
+      let d = request.resource.data;
+      let old = resource.data;
+      let uid = request.auth.uid;
+      let changed = d.diff(old).affectedKeys();
+      return signedIn()
+        && d.authorUid == old.authorUid
+        && d.postId == old.postId
+        && d.rawText == old.rawText
+        && d.clientCreatedAt == old.clientCreatedAt
+        && validStatus(d.status)
+        && (
+          (old.authorUid == uid && validCardFields(d))
+          || changed.size() == 0
+          || (
+            changed.hasOnly(['status', 'statusUpdatedAt', 'duplicateOf'])
+            && optionalNumber(d, 'statusUpdatedAt')
+            && optionalString(d, 'duplicateOf', 128)
+          )
+          || (
+            d.relayedBy == uid
+            && d.relayHops is int
+            && d.relayHops >= 1
+            && d.relayHops <= 8
+            && optionalString(d, 'relayedByName', 60)
+            && optionalNumber(d, 'statusUpdatedAt')
+            && optionalString(d, 'duplicateOf', 128)
+            && changed.hasOnly([
+              'relayedBy',
+              'relayedByName',
+              'relayHops',
+              'status',
+              'statusUpdatedAt',
+              'duplicateOf'
+            ])
+          )
+        );
     }
 
     match /users/{uid} {
@@ -267,47 +354,8 @@ service cloud.firestore {
 
       match /cards/{cardId} {
         allow read: if signedIn();
-        allow create: if signedIn()
-          && (
-            (
-              request.resource.data.authorUid == request.auth.uid
-              && request.resource.data.status == 'open'
-              && validCardFields(request.resource.data)
-            )
-            || validRelayCreate(request.resource.data)
-          );
-        allow update: if signedIn()
-          && request.resource.data.authorUid == resource.data.authorUid
-          && request.resource.data.postId == resource.data.postId
-          && request.resource.data.rawText == resource.data.rawText
-          && request.resource.data.clientCreatedAt == resource.data.clientCreatedAt
-          && validStatus(request.resource.data.status)
-          && (
-            (resource.data.authorUid == request.auth.uid && validCardFields(request.resource.data))
-            || request.resource.data.diff(resource.data).affectedKeys().size() == 0
-            || (
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusUpdatedAt', 'duplicateOf'])
-              && optionalNumber(request.resource.data, 'statusUpdatedAt')
-              && optionalString(request.resource.data, 'duplicateOf', 128)
-            )
-            || (
-              request.resource.data.relayedBy == request.auth.uid
-              && request.resource.data.relayHops is int
-              && request.resource.data.relayHops >= 1
-              && request.resource.data.relayHops <= 8
-              && optionalString(request.resource.data, 'relayedByName', 60)
-              && optionalNumber(request.resource.data, 'statusUpdatedAt')
-              && optionalString(request.resource.data, 'duplicateOf', 128)
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                'relayedBy',
-                'relayedByName',
-                'relayHops',
-                'status',
-                'statusUpdatedAt',
-                'duplicateOf'
-              ])
-            )
-          );
+        allow create: if canCreateCard();
+        allow update: if canUpdateCard();
         allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
       }
 
@@ -374,6 +422,99 @@ service cloud.firestore {
           && (
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
             || request.resource.data.createdBy == request.auth.uid
+          );
+      }
+
+      function validDistilledPatch(p) {
+        return p is map
+          && p.patternLabel is string
+          && p.patternLabel.size() >= 4
+          && p.patternLabel.size() <= 48
+          && p.syntheticExampleInput is string
+          && p.syntheticExampleInput.size() >= 10
+          && p.syntheticExampleInput.size() <= 140
+          && validKind(p.expectedKind)
+          && validCategory(p.expectedCategory)
+          && validUrgency(p.expectedUrgency)
+          && p.rationale is string
+          && p.rationale.size() >= 10
+          && p.rationale.size() <= 90;
+      }
+
+      function validDistilledPatchesList(list) {
+        return list is list
+          && list.size() <= 3
+          && (list.size() < 1 || validDistilledPatch(list[0]))
+          && (list.size() < 2 || validDistilledPatch(list[1]))
+          && (list.size() < 3 || validDistilledPatch(list[2]));
+      }
+
+      function validCalibrationProfile(data, modelFamily) {
+        return data.modelFamily == modelFamily
+          && data.version is int
+          && data.version >= 1
+          && data.targetAlpha is number
+          && data.targetAlpha >= 0.01
+          && data.targetAlpha <= 0.5
+          && data.threshold is number
+          && data.threshold >= 0
+          && data.threshold <= 1
+          && data.sampleCount is int
+          && data.sampleCount >= 0
+          && data.sampleCount <= 100000
+          && data.isWarmStart is bool
+          && data.empiricalRisk is number
+          && data.empiricalRisk >= 0
+          && data.empiricalRisk <= 1
+          && data.onDeviceCoverage is number
+          && data.onDeviceCoverage >= 0
+          && data.onDeviceCoverage <= 1
+          && optionalUnitNumber(data, 'criticalRecall')
+          && validDistilledPatchesList(data.patches)
+          && data.updatedAtMs is number
+          && data.updatedAtMs >= 0
+          && data.signerUid == request.auth.uid
+          && data.signerKey is string
+          && data.signerKey.size() >= 32
+          && data.signerKey.size() <= 128
+          && data.sig is string
+          && data.sig.size() >= 64
+          && data.sig.size() <= 256;
+      }
+
+      function validCalibrationClaimDoc(data) {
+        return data.state in ['claimed', 'done', 'failed']
+          && data.claimedBy is string
+          && data.claimedBy.size() >= 1
+          && data.claimedBy.size() <= 128
+          && data.claimedAt is number
+          && data.claimedAt >= 0;
+      }
+
+      match /calibration/{modelFamily} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && modelFamily in ['apple-foundation-models', 'gemini-nano']
+          && validCalibrationProfile(request.resource.data, modelFamily);
+        allow update: if signedIn()
+          && modelFamily in ['apple-foundation-models', 'gemini-nano']
+          && validCalibrationProfile(request.resource.data, modelFamily)
+          && request.resource.data.version >= resource.data.version;
+      }
+
+      match /calibrationClaims/{modelFamily} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && modelFamily in ['apple-foundation-models', 'gemini-nano']
+          && request.resource.data.state == 'claimed'
+          && request.resource.data.claimedBy == request.auth.uid
+          && validCalibrationClaimDoc(request.resource.data);
+        allow update: if signedIn()
+          && modelFamily in ['apple-foundation-models', 'gemini-nano']
+          && validCalibrationClaimDoc(request.resource.data)
+          && (
+            (request.resource.data.state == 'claimed' && request.resource.data.claimedBy == request.auth.uid)
+            || (resource.data.claimedBy == request.auth.uid && request.resource.data.claimedBy == resource.data.claimedBy)
           );
       }
 

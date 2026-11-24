@@ -24,6 +24,7 @@ import type { PendingQueueStore } from "./pendingQueue";
 import { canClaimReview, type ReviewStore } from "./review";
 import {
   AI_SOURCES,
+  CARD_HAZARD_BLOCKAGES,
   CARD_STATUSES,
   CATEGORIES,
   KINDS,
@@ -34,8 +35,12 @@ import {
   type AiSource,
   type BoardMeta,
   type BriefDoc,
+  type CardDeadline,
   type CardDoc,
+  type CardHazard,
+  type CardHazardBlockage,
   type CardStatus,
+  type CardSupplyCapability,
   type Category,
   type GeoPoint,
   type InputKind,
@@ -213,6 +218,83 @@ function parseStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
 }
 
+function parseUnitIntervalNumber(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return value >= 0 && value <= 1 ? value : null;
+}
+
+function parseCalibrationProfileVersion(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  return value >= 0 && value <= 1_000_000 ? value : null;
+}
+
+function parseHazard(value: unknown): CardHazard | null {
+  if (typeof value !== "object" || value === null) return null;
+  const h = value as Record<string, unknown>;
+  if (
+    typeof h.blockage === "string" &&
+    (CARD_HAZARD_BLOCKAGES as readonly string[]).includes(h.blockage) &&
+    typeof h.quote === "string" &&
+    h.quote.length >= 3 &&
+    h.quote.length <= 120
+  ) {
+    return { blockage: h.blockage as CardHazardBlockage, quote: h.quote };
+  }
+  return null;
+}
+
+function parseDeadline(value: unknown): CardDeadline | null {
+  if (typeof value !== "object" || value === null) return null;
+  const d = value as Record<string, unknown>;
+  if (
+    typeof d.hoursRemaining === "number" &&
+    Number.isFinite(d.hoursRemaining) &&
+    d.hoursRemaining >= 0.1 &&
+    d.hoursRemaining <= 720 &&
+    typeof d.deadlineAtMs === "number" &&
+    Number.isFinite(d.deadlineAtMs) &&
+    d.deadlineAtMs >= 0 &&
+    typeof d.resourceLabel === "string" &&
+    d.resourceLabel.length >= 1 &&
+    d.resourceLabel.length <= 40 &&
+    typeof d.quote === "string" &&
+    d.quote.length >= 3 &&
+    d.quote.length <= 120
+  ) {
+    return {
+      hoursRemaining: d.hoursRemaining,
+      deadlineAtMs: d.deadlineAtMs,
+      resourceLabel: d.resourceLabel,
+      quote: d.quote,
+    };
+  }
+  return null;
+}
+
+function parseSupplyCapability(value: unknown): CardSupplyCapability | null {
+  if (typeof value !== "object" || value === null) return null;
+  const s = value as Record<string, unknown>;
+  if (
+    typeof s.item === "string" &&
+    s.item.length >= 1 &&
+    s.item.length <= 40 &&
+    typeof s.capacityCount === "number" &&
+    Number.isInteger(s.capacityCount) &&
+    s.capacityCount >= 1 &&
+    s.capacityCount <= 500 &&
+    typeof s.quote === "string" &&
+    s.quote.length >= 3 &&
+    s.quote.length <= 120
+  ) {
+    return {
+      item: s.item,
+      capacityCount: s.capacityCount,
+      quote: s.quote,
+    };
+  }
+  return null;
+}
+
 export function parsePostDoc(
   id: string,
   data: Record<string, unknown>,
@@ -297,6 +379,14 @@ export function parseCardDoc(
     sortedByName: asNullableString(data.sortedByName),
     sortedByKey: asNullableString(data.sortedByKey),
     sortedBySig: asNullableString(data.sortedBySig),
+    conformalScore: parseUnitIntervalNumber(data.conformalScore),
+    conformalThreshold: parseUnitIntervalNumber(data.conformalThreshold),
+    needsSecondCheck: data.needsSecondCheck === true,
+    deferredFromOnDevice: data.deferredFromOnDevice === true,
+    calibrationProfileVersion: parseCalibrationProfileVersion(data.calibrationProfileVersion),
+    hazard: parseHazard(data.hazard),
+    deadline: parseDeadline(data.deadline),
+    supplyCapability: parseSupplyCapability(data.supplyCapability),
   };
 }
 

@@ -568,6 +568,7 @@ const ROUTE_CODE_MESSAGES: Record<RouteCode, string> = {
   cloud_error_queued: "Cloud didn't respond, so it was saved and retried later",
   neighbor_device: "Borrowed a nearby device's on-device model with no signal",
   remote_config_force_cloud: "Routed to the cloud by Remote Config",
+  conformal_deferral: "On-device confidence was below the safety bar, so we checked in the cloud",
 };
 
 export function humanizeRouteCode(routeCode: RouteCode): string {

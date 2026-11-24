@@ -171,6 +171,8 @@ enum DisplayHelpers {
             return "Borrowed a nearby device's on-device model with no signal"
         case .remoteConfigForceCloud:
             return "Routed to the cloud by Remote Config"
+        case .conformalDeferral:
+            return "On-device confidence was below the safety bar, so we checked in the cloud"
         }
     }
 

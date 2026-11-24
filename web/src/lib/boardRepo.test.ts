@@ -102,7 +102,7 @@ describe("parseCardDoc", () => {
     expect(parsed.statusUpdatedAt).toBe(1700000005000);
   });
 
-  it("handles legacy cards without relay fields cleanly", () => {
+  it("handles legacy cards without relay or frontier optional fields cleanly", () => {
     const parsed = parseCardDoc("p-1_0", { ...baseCard, relayHops: -1 }, false);
     expect(parsed.authorKey).toBeNull();
     expect(parsed.sig).toBeNull();
@@ -110,5 +110,62 @@ describe("parseCardDoc", () => {
     expect(parsed.relayedByName).toBeNull();
     expect(parsed.relayHops).toBeNull();
     expect(parsed.statusUpdatedAt).toBeNull();
+    expect(parsed.conformalScore).toBeNull();
+    expect(parsed.conformalThreshold).toBeNull();
+    expect(parsed.needsSecondCheck).toBe(false);
+    expect(parsed.deferredFromOnDevice).toBe(false);
+    expect(parsed.calibrationProfileVersion).toBeNull();
+    expect(parsed.hazard).toBeNull();
+    expect(parsed.deadline).toBeNull();
+    expect(parsed.supplyCapability).toBeNull();
+  });
+
+  it("parses conformal and physical predicate optional fields when valid", () => {
+    const parsed = parseCardDoc(
+      "p-2_0",
+      {
+        ...baseCard,
+        routeCode: "conformal_deferral",
+        conformalScore: 0.68,
+        conformalThreshold: 0.42,
+        needsSecondCheck: true,
+        deferredFromOnDevice: true,
+        calibrationProfileVersion: 3,
+        hazard: { blockage: "live_wire_avoid", quote: "live wire sparking on Elm" },
+        deadline: {
+          hoursRemaining: 2.5,
+          deadlineAtMs: 1700009000000,
+          resourceLabel: "oxygen tank",
+          quote: "2.5 hours left on oxygen",
+        },
+        supplyCapability: {
+          item: "generator power",
+          capacityCount: 3,
+          quote: "can power 3 fridges",
+        },
+      },
+      false,
+    );
+    expect(parsed.routeCode).toBe("conformal_deferral");
+    expect(parsed.conformalScore).toBe(0.68);
+    expect(parsed.conformalThreshold).toBe(0.42);
+    expect(parsed.needsSecondCheck).toBe(true);
+    expect(parsed.deferredFromOnDevice).toBe(true);
+    expect(parsed.calibrationProfileVersion).toBe(3);
+    expect(parsed.hazard).toEqual({
+      blockage: "live_wire_avoid",
+      quote: "live wire sparking on Elm",
+    });
+    expect(parsed.deadline).toEqual({
+      hoursRemaining: 2.5,
+      deadlineAtMs: 1700009000000,
+      resourceLabel: "oxygen tank",
+      quote: "2.5 hours left on oxygen",
+    });
+    expect(parsed.supplyCapability).toEqual({
+      item: "generator power",
+      capacityCount: 3,
+      quote: "can power 3 fridges",
+    });
   });
 });
