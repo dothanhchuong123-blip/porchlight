@@ -146,6 +146,8 @@ service cloud.firestore {
         && optionalNumber(data, 'claimedAt')
         && (!('inputKind' in data) || data.inputKind == null || data.inputKind in ['typed', 'photo'])
         && (!('readBy' in data) || data.readBy == null || data.readBy in ['on_device', 'cloud'])
+        && optionalString(data, 'sortedByName', 60)
+        && optionalString(data, 'sortedByKey', 128)
         && optionalGeo(data);
     }
 
@@ -181,7 +183,33 @@ service cloud.firestore {
         && optionalNumber(data, 'latencyMs')
         && optionalString(data, 'modelVersion', 80)
         && optionalString(data, 'duplicateOf', 128)
-        && optionalGeo(data);
+        && optionalGeo(data)
+        && optionalString(data, 'authorKey', 128)
+        && optionalString(data, 'sig', 256)
+        && optionalString(data, 'relayedBy', 128)
+        && optionalString(data, 'relayedByName', 60)
+        && (!('relayHops' in data)
+          || data.relayHops == null
+          || (data.relayHops is int && data.relayHops >= 0 && data.relayHops <= 8))
+        && optionalNumber(data, 'statusUpdatedAt')
+        && optionalString(data, 'sortedByName', 60)
+        && optionalString(data, 'sortedByKey', 128)
+        && optionalString(data, 'sortedBySig', 256);
+    }
+
+    function validRelayCreate(data) {
+      return data.relayedBy is string
+        && data.relayedBy == request.auth.uid
+        && data.authorKey is string
+        && data.authorKey.size() >= 32
+        && data.authorKey.size() <= 128
+        && data.sig is string
+        && data.sig.size() >= 64
+        && data.sig.size() <= 256
+        && data.relayHops is int
+        && data.relayHops >= 1
+        && data.relayHops <= 8
+        && validCardFields(data);
     }
 
     match /users/{uid} {
@@ -240,9 +268,14 @@ service cloud.firestore {
       match /cards/{cardId} {
         allow read: if signedIn();
         allow create: if signedIn()
-          && request.resource.data.authorUid == request.auth.uid
-          && request.resource.data.status == 'open'
-          && validCardFields(request.resource.data);
+          && (
+            (
+              request.resource.data.authorUid == request.auth.uid
+              && request.resource.data.status == 'open'
+              && validCardFields(request.resource.data)
+            )
+            || validRelayCreate(request.resource.data)
+          );
         allow update: if signedIn()
           && request.resource.data.authorUid == resource.data.authorUid
           && request.resource.data.postId == resource.data.postId
@@ -251,17 +284,97 @@ service cloud.firestore {
           && validStatus(request.resource.data.status)
           && (
             (resource.data.authorUid == request.auth.uid && validCardFields(request.resource.data))
-            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            || request.resource.data.diff(resource.data).affectedKeys().size() == 0
+            || (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusUpdatedAt', 'duplicateOf'])
+              && optionalNumber(request.resource.data, 'statusUpdatedAt')
+              && optionalString(request.resource.data, 'duplicateOf', 128)
+            )
+            || (
+              request.resource.data.relayedBy == request.auth.uid
+              && request.resource.data.relayHops is int
+              && request.resource.data.relayHops >= 1
+              && request.resource.data.relayHops <= 8
+              && optionalString(request.resource.data, 'relayedByName', 60)
+              && optionalNumber(request.resource.data, 'statusUpdatedAt')
+              && optionalString(request.resource.data, 'duplicateOf', 128)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'relayedBy',
+                'relayedByName',
+                'relayHops',
+                'status',
+                'statusUpdatedAt',
+                'duplicateOf'
+              ])
+            )
           );
         allow delete: if signedIn() && resource.data.authorUid == request.auth.uid;
       }
 
+      function validBriefFields(data) {
+        return data.headline is string
+          && data.headline.size() >= 1
+          && data.headline.size() <= 120
+          && data.text is string
+          && data.text.size() >= 1
+          && data.text.size() <= 600
+          && data.postCount is int
+          && data.postCount >= 0
+          && data.postCount <= 500
+          && data.model is string
+          && data.model.size() >= 1
+          && data.model.size() <= 120
+          && optionalNumber(data, 'latencyMs')
+          && data.createdBy == request.auth.uid
+          && data.clientCreatedAt is number;
+      }
+
+      function validMatchFields(data) {
+        return data.briefId is string
+          && data.briefId.size() >= 1
+          && data.briefId.size() <= 128
+          && data.needId is string
+          && data.needId.size() >= 1
+          && data.needId.size() <= 128
+          && data.offerId is string
+          && data.offerId.size() >= 1
+          && data.offerId.size() <= 128
+          && data.reason is string
+          && data.reason.size() >= 1
+          && data.reason.size() <= 120
+          && data.quoteNeed is string
+          && data.quoteNeed.size() >= 3
+          && data.quoteNeed.size() <= 120
+          && data.quoteOffer is string
+          && data.quoteOffer.size() >= 3
+          && data.quoteOffer.size() <= 120
+          && optionalNumber(data, 'distanceM')
+          && data.status in ['suggested', 'accepted', 'dismissed']
+          && data.model is string
+          && data.model.size() >= 1
+          && data.model.size() <= 120
+          && data.createdBy is string
+          && data.createdBy.size() >= 1
+          && data.createdBy.size() <= 128
+          && data.clientCreatedAt is number;
+      }
+
       match /briefs/{briefId} {
-        allow read, create: if signedIn();
+        allow read: if signedIn();
+        allow create: if signedIn() && validBriefFields(request.resource.data);
       }
 
       match /matches/{matchId} {
-        allow read, create, update: if signedIn();
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.createdBy == request.auth.uid
+          && validMatchFields(request.resource.data);
+        allow update: if signedIn()
+          && validMatchFields(request.resource.data)
+          && (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            || request.resource.data.createdBy == request.auth.uid
+          );
       }
 
       match /reviews/{cardId} {

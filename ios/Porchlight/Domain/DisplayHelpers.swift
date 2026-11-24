@@ -109,7 +109,8 @@ enum DisplayHelpers {
             routeCode: card.routeCode,
             latencyMs: card.latencyMs,
             authorUid: card.authorUid,
-            viewerUid: viewerUid
+            viewerUid: viewerUid,
+            sortedByName: card.sortedByName
         )
     }
 
@@ -118,9 +119,17 @@ enum DisplayHelpers {
         routeCode: RouteCode,
         latencyMs: Int?,
         authorUid: String,
-        viewerUid: String?
+        viewerUid: String?,
+        sortedByName: String? = nil
     ) -> String {
         if aiSource == .onDevice {
+            if let sortedByName = sortedByName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !sortedByName.isEmpty {
+                if let latency = formatLatency(latencyMs) {
+                    return "sorted on \(sortedByName) in \(latency)"
+                }
+                return "sorted on \(sortedByName)"
+            }
             let phone = (viewerUid != nil && authorUid == viewerUid) ? "your phone" : "a phone"
             if let latency = formatLatency(latencyMs) {
                 return "sorted on \(phone) in \(latency)"
@@ -158,6 +167,10 @@ enum DisplayHelpers {
             return "Phone's answer didn't check out, so we asked the cloud"
         case .cloudErrorQueued:
             return "Cloud didn't respond, so it was saved and retried later"
+        case .neighborDevice:
+            return "Borrowed a nearby device's on-device model with no signal"
+        case .remoteConfigForceCloud:
+            return "Routed to the cloud by Remote Config"
         }
     }
 

@@ -33,12 +33,15 @@ import {
   URGENCIES,
   type AiSource,
   type BoardMeta,
+  type BriefDoc,
   type CardDoc,
   type CardStatus,
   type Category,
   type GeoPoint,
   type InputKind,
   type Kind,
+  type MatchDoc,
+  type MatchStatus,
   type PostDoc,
   type ReadBy,
   type ReviewChange,
@@ -240,6 +243,8 @@ export function parsePostDoc(
     clientCreatedAt,
     createdAtMs: readTimestampMs(data.createdAt, clientCreatedAt),
     hasPendingWrites,
+    sortedByName: asNullableString(data.sortedByName),
+    sortedByKey: asNullableString(data.sortedByKey),
   };
 }
 
@@ -253,6 +258,11 @@ export function parseCardDoc(
       ? data.clientCreatedAt
       : Date.now();
   const rawAi = asAiSource(data.aiSource);
+  const rawRelayHops = asNullableNumber(data.relayHops);
+  const relayHops =
+    rawRelayHops !== null && Number.isInteger(rawRelayHops) && rawRelayHops >= 0
+      ? rawRelayHops
+      : null;
   return {
     id,
     postId: asString(data.postId),
@@ -278,6 +288,15 @@ export function parseCardDoc(
     clientCreatedAt,
     createdAtMs: readTimestampMs(data.createdAt, clientCreatedAt),
     hasPendingWrites,
+    authorKey: asNullableString(data.authorKey),
+    sig: asNullableString(data.sig),
+    relayedBy: asNullableString(data.relayedBy),
+    relayedByName: asNullableString(data.relayedByName),
+    relayHops,
+    statusUpdatedAt: asNullableNumber(data.statusUpdatedAt),
+    sortedByName: asNullableString(data.sortedByName),
+    sortedByKey: asNullableString(data.sortedByKey),
+    sortedBySig: asNullableString(data.sortedBySig),
   };
 }
 
@@ -617,7 +636,10 @@ export async function updateCardStatus(
   onDeferredError?: (err: unknown) => void,
 ): Promise<void> {
   await commitOfflineSafe(
-    updateDoc(doc(db, "boards", boardId, "cards", cardId), { status }),
+    updateDoc(doc(db, "boards", boardId, "cards", cardId), {
+      status,
+      statusUpdatedAt: Date.now(),
+    }),
     isOffline,
     onDeferredError,
   );
@@ -931,4 +953,173 @@ export async function dismissReviewSuggestion(
     isOffline,
     onDeferredError,
   );
+}
+
+function asMatchStatus(value: unknown): MatchStatus {
+  if (value === "accepted" || value === "dismissed") return value;
+  return "suggested";
+}
+
+export function parseBriefDoc(id: string, data: Record<string, unknown>): BriefDoc {
+  return {
+    id,
+    headline: asString(data.headline),
+    text: asString(data.text),
+    postCount:
+      typeof data.postCount === "number" && Number.isFinite(data.postCount)
+        ? Math.max(0, Math.round(data.postCount))
+        : 0,
+    model: asString(data.model),
+    latencyMs: asNullableNumber(data.latencyMs),
+    createdBy: asString(data.createdBy),
+    clientCreatedAt:
+      typeof data.clientCreatedAt === "number" && Number.isFinite(data.clientCreatedAt)
+        ? data.clientCreatedAt
+        : Date.now(),
+  };
+}
+
+export function parseMatchDoc(id: string, data: Record<string, unknown>): MatchDoc {
+  return {
+    id,
+    briefId: asString(data.briefId),
+    needId: asString(data.needId),
+    offerId: asString(data.offerId),
+    reason: asString(data.reason),
+    quoteNeed: asString(data.quoteNeed),
+    quoteOffer: asString(data.quoteOffer),
+    distanceM: asNullableNumber(data.distanceM),
+    status: asMatchStatus(data.status),
+    model: asString(data.model),
+    createdBy: asString(data.createdBy),
+    clientCreatedAt:
+      typeof data.clientCreatedAt === "number" && Number.isFinite(data.clientCreatedAt)
+        ? data.clientCreatedAt
+        : Date.now(),
+  };
+}
+
+export function subscribeLatestBrief(
+  boardId: string,
+  onBrief: (brief: BriefDoc | null) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(
+    collection(db, "boards", boardId, "briefs"),
+    orderBy("clientCreatedAt", "desc"),
+    limit(1),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const first = snapshot.docs[0];
+      onBrief(first ? parseBriefDoc(first.id, first.data()) : null);
+    },
+    (err) => onError?.(err),
+  );
+}
+
+export function subscribeMatches(
+  boardId: string,
+  onMatches: (matches: MatchDoc[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const q = query(
+    collection(db, "boards", boardId, "matches"),
+    orderBy("clientCreatedAt", "desc"),
+    limit(40),
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onMatches(snapshot.docs.map((d) => parseMatchDoc(d.id, d.data())));
+    },
+    (err) => onError?.(err),
+  );
+}
+
+export async function saveBriefWithMatches(input: {
+  boardId: string;
+  headline: string;
+  text: string;
+  postCount: number;
+  model: string;
+  latencyMs: number;
+  createdBy: string;
+  matches: ReadonlyArray<{
+    needId: string;
+    offerId: string;
+    reason: string;
+    quoteNeed: string;
+    quoteOffer: string;
+    distanceM: number | null;
+  }>;
+}): Promise<string> {
+  const now = Date.now();
+  const briefRef = doc(collection(db, "boards", input.boardId, "briefs"));
+  const briefId = briefRef.id;
+  const batch = writeBatch(db);
+
+  batch.set(briefRef, {
+    headline: input.headline,
+    text: input.text,
+    postCount: input.postCount,
+    model: input.model,
+    latencyMs: input.latencyMs,
+    createdBy: input.createdBy,
+    clientCreatedAt: now,
+    createdAt: serverTimestamp(),
+  });
+
+  for (let i = 0; i < input.matches.length; i += 1) {
+    const m = input.matches[i];
+    if (!m) continue;
+    // Deterministic pair doc ID keeps the board match list clean across refreshes.
+    const matchId = `${m.needId}__${m.offerId}`.slice(0, 120);
+    const matchRef = doc(db, "boards", input.boardId, "matches", matchId);
+    batch.set(matchRef, {
+      briefId,
+      needId: m.needId,
+      offerId: m.offerId,
+      reason: m.reason,
+      quoteNeed: m.quoteNeed,
+      quoteOffer: m.quoteOffer,
+      distanceM: m.distanceM,
+      status: "suggested",
+      model: input.model,
+      createdBy: input.createdBy,
+      clientCreatedAt: now + i,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit();
+  return briefId;
+}
+
+export async function updateMatchStatus(
+  boardId: string,
+  matchId: string,
+  status: MatchStatus,
+  cardsToMatch: { needId: string; offerId: string } | null,
+  isOffline: boolean,
+  onDeferredError?: (err: unknown) => void,
+): Promise<void> {
+  const batch = writeBatch(db);
+  const matchRef = doc(db, "boards", boardId, "matches", matchId);
+  batch.update(matchRef, { status });
+
+  if (status === "accepted" && cardsToMatch) {
+    const now = Date.now();
+    batch.update(doc(db, "boards", boardId, "cards", cardsToMatch.needId), {
+      status: "matched",
+      statusUpdatedAt: now,
+    });
+    batch.update(doc(db, "boards", boardId, "cards", cardsToMatch.offerId), {
+      status: "matched",
+      statusUpdatedAt: now,
+    });
+  }
+
+  await commitOfflineSafe(batch.commit(), isOffline, onDeferredError);
 }

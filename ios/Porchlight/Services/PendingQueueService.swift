@@ -20,7 +20,8 @@ final class PendingQueueService {
         posts: [PostDoc],
         currentUid: String,
         clientId: String,
-        knownStreets: [String]
+        knownStreets: [String],
+        cloudModelName: String = StructurerSpec.cloudModelName
     ) async {
         // Wait until hasPendingWrites is false so the raw post exists on the server before runTransaction runs.
         let eligible = posts.filter { post in
@@ -52,7 +53,8 @@ final class PendingQueueService {
 
                 let result = await structurer.structureNoteInCloud(
                     rawText: claimed.rawText,
-                    knownStreets: knownStreets
+                    knownStreets: knownStreets,
+                    cloudModelName: cloudModelName
                 )
 
                 switch result {

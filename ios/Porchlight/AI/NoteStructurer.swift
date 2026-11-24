@@ -50,7 +50,8 @@ final class NoteStructurer {
         rawText: String,
         decision: RouteDecision,
         allowCloudFallback: Bool,
-        knownStreets: [String] = []
+        knownStreets: [String] = [],
+        cloudModelName: String = StructurerSpec.cloudModelName
     ) async -> StructureResult {
         if decision.route == .queue {
             return .queued(
@@ -79,7 +80,8 @@ final class NoteStructurer {
                 routeCode: decision.code,
                 routeReason: decision.reason,
                 fallbackReason: nil,
-                startedAt: startedAt
+                startedAt: startedAt,
+                cloudModelName: cloudModelName
             )
         }
 
@@ -87,7 +89,7 @@ final class NoteStructurer {
         // or SystemLanguageModel alone when offline/simulated offline so the cloud is never attempted.
         let session: GenerativeModelSession
         if allowCloudFallback {
-            let cloudModel = ai.geminiModel(name: StructurerSpec.cloudModelName)
+            let cloudModel = ai.geminiModel(name: cloudModelName)
             let systemModel = FirebaseAI.SystemLanguageModel.default
             session = ai.generativeModelSession(
                 model: HybridModel(primary: systemModel, secondary: cloudModel),
@@ -140,7 +142,8 @@ final class NoteStructurer {
                         routeCode: .cloudRetryInvalidOutput,
                         routeReason: "On-device output invalid — retried in cloud",
                         fallbackReason: "On-device output failed validation: \(reason)",
-                        startedAt: startedAt
+                        startedAt: startedAt,
+                        cloudModelName: cloudModelName
                     )
                 }
 
@@ -165,7 +168,8 @@ final class NoteStructurer {
                     routeCode: .cloudRetryInvalidOutput,
                     routeReason: "On-device error — retried in cloud",
                     fallbackReason: "On-device inference error: \(message)",
-                    startedAt: startedAt
+                    startedAt: startedAt,
+                    cloudModelName: cloudModelName
                 )
             }
 
@@ -179,7 +183,94 @@ final class NoteStructurer {
         }
     }
 
-    func structureNoteInCloud(rawText: String, knownStreets: [String] = []) async -> StructureResult {
+    /// Strictly on-device structuring for Neighbor Compute Lending. Never calls the cloud.
+    func structureNoteOnDeviceOnly(rawText: String, knownStreets: [String] = []) async -> StructureResult {
+        guard currentOnDeviceStatus() == .available else {
+            return .queued(
+                routeCode: .onDeviceUnavailable,
+                routeReason: "On-device model is not available for lending",
+                fallbackReason: nil,
+                latencyMs: nil,
+                error: "On-device model is unavailable"
+            )
+        }
+
+        let cappedStreets = knownStreets
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .prefix(80)
+        let streetList = Array(cappedStreets)
+        let streetBlock = streetList.isEmpty ? "" : "\nKnown streets: \(streetList.joined(separator: ", "))"
+        let prompt = "Message: \"\"\"\(String(rawText.prefix(2000)))\"\"\"\(streetBlock)"
+        let startedAt = CFAbsoluteTimeGetCurrent()
+
+        let systemModel = FirebaseAI.SystemLanguageModel.default
+        let session = ai.generativeModelSession(
+            model: systemModel,
+            instructions: StructurerSpec.systemPrompt
+        )
+
+        do {
+            let response = try await session.respond(to: prompt, generating: MultiCardGenerationOutput.self)
+            let rawModelVersion = String(response.rawResponse.modelVersion.prefix(80))
+            let actualSource = Self.aiSource(fromModelVersion: rawModelVersion)
+            let latencyMs = Self.elapsedMs(since: startedAt)
+
+            guard actualSource == .onDevice else {
+                return .queued(
+                    routeCode: .onDeviceUnavailable,
+                    routeReason: "Lender model response did not come from on-device engine",
+                    fallbackReason: nil,
+                    latencyMs: latencyMs,
+                    error: "Non-on-device modelVersion returned"
+                )
+            }
+
+            let validated = Validator.validateStructuredOutput(
+                response.rawContent.jsonString,
+                rawText: rawText,
+                knownStreets: streetList
+            )
+
+            switch validated {
+            case let .success(items, warnings):
+                return .structured(
+                    items: items,
+                    aiSource: .onDevice,
+                    routeCode: .neighborDevice,
+                    routeReason: "Sorted on nearby device",
+                    fallbackReason: nil,
+                    latencyMs: latencyMs,
+                    modelVersion: rawModelVersion,
+                    warnings: warnings
+                )
+
+            case let .failure(reason):
+                return .queued(
+                    routeCode: .cloudErrorQueued,
+                    routeReason: "On-device output failed validation",
+                    fallbackReason: reason,
+                    latencyMs: latencyMs,
+                    error: reason
+                )
+            }
+        } catch {
+            let message = error.localizedDescription
+            return .queued(
+                routeCode: .cloudErrorQueued,
+                routeReason: "On-device lending error",
+                fallbackReason: message,
+                latencyMs: Self.elapsedMs(since: startedAt),
+                error: message
+            )
+        }
+    }
+
+    func structureNoteInCloud(
+        rawText: String,
+        knownStreets: [String] = [],
+        cloudModelName: String = StructurerSpec.cloudModelName
+    ) async -> StructureResult {
         await structureNote(
             rawText: rawText,
             decision: RouteDecision(
@@ -188,7 +279,8 @@ final class NoteStructurer {
                 reason: "Queued offline — structured in cloud on reconnect"
             ),
             allowCloudFallback: true,
-            knownStreets: knownStreets
+            knownStreets: knownStreets,
+            cloudModelName: cloudModelName
         )
     }
 
@@ -199,9 +291,13 @@ final class NoteStructurer {
         routeCode: RouteCode,
         routeReason: String,
         fallbackReason: String?,
-        startedAt: CFAbsoluteTime
+        startedAt: CFAbsoluteTime,
+        cloudModelName: String = StructurerSpec.cloudModelName
     ) async -> StructureResult {
-        let cloudModel = ai.geminiModel(name: StructurerSpec.cloudModelName)
+        let resolvedModelName = cloudModelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? StructurerSpec.cloudModelName
+            : cloudModelName
+        let cloudModel = ai.geminiModel(name: resolvedModelName)
         let session = ai.generativeModelSession(
             model: cloudModel,
             instructions: StructurerSpec.systemPrompt

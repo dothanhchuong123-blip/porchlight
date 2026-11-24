@@ -9,5 +9,8 @@
     "public": "web/dist",
     "ignore": ["firebase.json", "**/.*"],
     "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  },
+  "remoteconfig": {
+    "template": "firebase/remoteconfig.template.json"
   }
 }

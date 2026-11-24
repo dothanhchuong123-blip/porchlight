@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./firebase", () => ({ db: {} }));
 
-import { parsePostDoc } from "./boardRepo";
+import { parseCardDoc, parsePostDoc } from "./boardRepo";
 
 describe("parsePostDoc", () => {
   const basePost = {
@@ -54,5 +54,61 @@ describe("parsePostDoc", () => {
     );
     expect(parsed.inputKind).toBe("typed");
     expect(parsed.readBy).toBeNull();
+  });
+});
+
+describe("parseCardDoc", () => {
+  const baseCard = {
+    postId: "p-1",
+    rawText: "Ray on Elm Rd, insulin needs a fridge, power out 3 days",
+    kind: "need",
+    category: "medical",
+    urgency: "critical",
+    summary: "Insulin needs refrigeration, power out 3 days",
+    peopleCount: 1,
+    locationHint: "Elm Rd",
+    street: "Elm Rd",
+    status: "open",
+    aiSource: "on_device",
+    routeCode: "on_device_ready",
+    routeReason: "On-device model ready",
+    fallbackReason: null,
+    latencyMs: 1200,
+    modelVersion: "apple-foundation-models-system-language-model",
+    authorUid: "u-ray",
+    authorName: "Ray",
+    clientCreatedAt: 1700000000000,
+  };
+
+  it("parses relay metadata fields when present", () => {
+    const parsed = parseCardDoc(
+      "p-1_0",
+      {
+        ...baseCard,
+        authorKey: "pubKey123",
+        sig: "sig123",
+        relayedBy: "u-ana",
+        relayedByName: "Ana",
+        relayHops: 1,
+        statusUpdatedAt: 1700000005000,
+      },
+      false,
+    );
+    expect(parsed.authorKey).toBe("pubKey123");
+    expect(parsed.sig).toBe("sig123");
+    expect(parsed.relayedBy).toBe("u-ana");
+    expect(parsed.relayedByName).toBe("Ana");
+    expect(parsed.relayHops).toBe(1);
+    expect(parsed.statusUpdatedAt).toBe(1700000005000);
+  });
+
+  it("handles legacy cards without relay fields cleanly", () => {
+    const parsed = parseCardDoc("p-1_0", { ...baseCard, relayHops: -1 }, false);
+    expect(parsed.authorKey).toBeNull();
+    expect(parsed.sig).toBeNull();
+    expect(parsed.relayedBy).toBeNull();
+    expect(parsed.relayedByName).toBeNull();
+    expect(parsed.relayHops).toBeNull();
+    expect(parsed.statusUpdatedAt).toBeNull();
   });
 });

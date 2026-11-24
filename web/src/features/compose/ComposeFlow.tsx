@@ -210,6 +210,7 @@ export interface ComposeFlowProps {
   photoOnDeviceStatus: OnDeviceStatus | null;
   isOnline: boolean;
   simulatedOffline: boolean;
+  forceCloud?: boolean;
   authorReady: boolean;
   onStartOptimistic: (item: OptimisticStructuringItem) => void;
   onUpdateOptimistic: (tempId: string, patch: Partial<OptimisticStructuringItem>) => void;
@@ -237,6 +238,7 @@ export function ComposeFlow({
   photoOnDeviceStatus,
   isOnline,
   simulatedOffline,
+  forceCloud = false,
   authorReady,
   onStartOptimistic,
   onUpdateOptimistic,
@@ -323,8 +325,9 @@ export function ComposeFlow({
         onDeviceStatus: effectiveStatus,
         isOnline,
         simulatedOffline,
+        forceCloud,
       }),
-    [draftText, effectiveStatus, isOnline, simulatedOffline],
+    [draftText, effectiveStatus, isOnline, simulatedOffline, forceCloud],
   );
 
   const trimmed = draftText.trim();
@@ -540,6 +543,7 @@ export function ComposeFlow({
       onDeviceStatus: effectiveStatus,
       isOnline,
       simulatedOffline,
+      forceCloud,
     });
 
     const gpsPromise: Promise<GpsReadResult> = useGps
@@ -701,6 +705,7 @@ export function ComposeFlow({
         onDeviceStatus: effectiveStatus,
         isOnline,
         simulatedOffline,
+        forceCloud,
       }),
     );
 

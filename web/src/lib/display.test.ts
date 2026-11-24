@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeBoardTally,
+  formatCarriedBy,
   formatPlace,
   computeBrief,
   computeMapHeaderStatus,
@@ -592,5 +593,52 @@ describe("formatPlace", () => {
   it("falls back to the neighbor's words when no street matched", () => {
     expect(formatPlace("near the church", null)).toBe("near the church");
     expect(formatPlace(null, null)).toBeNull();
+  });
+});
+
+describe("formatCarriedBy", () => {
+  it("returns null when relayedBy is absent or matches the author", () => {
+    expect(formatCarriedBy({ authorUid: "u-ray" })).toBeNull();
+    expect(
+      formatCarriedBy({ authorUid: "u-ray", relayedBy: null, relayedByName: null }),
+    ).toBeNull();
+    expect(
+      formatCarriedBy({ authorUid: "u-ray", relayedBy: "u-ray", relayedByName: "Ray" }),
+    ).toBeNull();
+  });
+
+  it("formats relayer display name when relayed by another neighbor", () => {
+    expect(
+      formatCarriedBy({ authorUid: "u-ray", relayedBy: "u-ana", relayedByName: "Ana" }),
+    ).toBe("Carried by Ana's phone");
+    expect(
+      formatCarriedBy({ authorUid: "u-ray", relayedBy: "u-ana", relayedByName: null }),
+    ).toBe("Carried by a neighbor's phone");
+  });
+});
+
+describe("neighbor compute lending provenance & route labels", () => {
+  it("formats neighbor-device provenance in amber and preserves accepted cloud review tail", () => {
+    const borrowed = makeCard({
+      id: "c-borrowed",
+      aiSource: "on_device",
+      routeCode: "neighbor_device",
+      latencyMs: 1400,
+      authorUid: "u-ana",
+      sortedByName: "Ray's iPad",
+    });
+
+    expect(getCardProvenanceParts(borrowed, "u-ana", null)).toEqual([
+      { text: "sorted on Ray's iPad in 1.4 s", onDevice: true },
+    ]);
+    expect(getCardProvenanceParts(borrowed, "u-ana", "accepted")).toEqual([
+      { text: "sorted on Ray's iPad", onDevice: true },
+      { text: ", corrected by the cloud", onDevice: false },
+    ]);
+  });
+
+  it("humanizes neighbor_device and remote_config_force_cloud route codes", () => {
+    expect(humanizeRouteCode("neighbor_device")).toContain("nearby device");
+    expect(humanizeRouteCode("remote_config_force_cloud")).toContain("Remote Config");
   });
 });

@@ -130,4 +130,32 @@ describe("routeNote", () => {
       reason: "Simulated offline — on-device AI",
     });
   });
+
+  it("honors Remote Config forceCloud when online without disabling offline on-device sorting", () => {
+    expect(
+      routeNote({
+        text: "Need water on Elm Rd",
+        onDeviceStatus: "available",
+        isOnline: true,
+        forceCloud: true,
+      }),
+    ).toEqual({
+      route: "cloud",
+      code: "remote_config_force_cloud",
+      reason: "Routed to cloud by Remote Config",
+    });
+
+    expect(
+      routeNote({
+        text: "Need water on Elm Rd",
+        onDeviceStatus: "available",
+        isOnline: false,
+        forceCloud: true,
+      }),
+    ).toEqual({
+      route: "on_device",
+      code: "on_device_ready",
+      reason: "Offline — running on device",
+    });
+  });
 });

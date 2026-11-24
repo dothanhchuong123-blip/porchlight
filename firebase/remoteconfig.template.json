@@ -1,0 +1,39 @@
+{
+  "parameters": {
+    "cloud_model_name": {
+      "defaultValue": {
+        "value": "gemini-3.5-flash-lite"
+      },
+      "description": "Cloud Gemini model ID used for fallback structuring, blind second opinions, and coordinator situation briefs.",
+      "valueType": "STRING"
+    },
+    "force_cloud": {
+      "defaultValue": {
+        "value": "false"
+      },
+      "description": "Kill switch to route online notes directly to the cloud when needed. Offline notes still run on-device when available.",
+      "valueType": "BOOLEAN"
+    },
+    "relay_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Enables phone-to-phone Porch Relay transport over MultipeerConnectivity.",
+      "valueType": "BOOLEAN"
+    },
+    "relay_compute_lending_enabled": {
+      "defaultValue": {
+        "value": "true"
+      },
+      "description": "Allows devices with an available on-device model to sort offline notes for nearby older devices with dual Ed25519 signatures.",
+      "valueType": "BOOLEAN"
+    },
+    "brief_prompt_override": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "Optional additional system instruction appended to the cloud coordinator situation brief prompt.",
+      "valueType": "STRING"
+    }
+  }
+}

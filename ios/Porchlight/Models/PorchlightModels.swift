@@ -62,6 +62,8 @@ enum RouteCode: String, CaseIterable, Codable, Sendable {
     case simulatedOfflineQueued = "simulated_offline_queued"
     case cloudRetryInvalidOutput = "cloud_retry_invalid_output"
     case cloudErrorQueued = "cloud_error_queued"
+    case neighborDevice = "neighbor_device"
+    case remoteConfigForceCloud = "remote_config_force_cloud"
 }
 
 struct RouteDecision: Equatable, Sendable {
@@ -149,6 +151,54 @@ struct PostDoc: Identifiable, Equatable, Sendable {
     let clientCreatedAt: Int64
     let createdAtMs: Int64
     let hasPendingWrites: Bool
+    let sortedByName: String?
+    let sortedByKey: String?
+
+    init(
+        id: String,
+        rawText: String,
+        authorUid: String,
+        authorName: String,
+        aiSource: AiSource,
+        routeCode: RouteCode,
+        routeReason: String,
+        fallbackReason: String?,
+        latencyMs: Int?,
+        modelVersion: String?,
+        cardCount: Int,
+        claimedBy: String?,
+        claimedAt: Int64?,
+        clientCreatedAt: Int64,
+        createdAtMs: Int64,
+        hasPendingWrites: Bool,
+        sortedByName: String? = nil,
+        sortedByKey: String? = nil
+    ) {
+        self.id = id
+        self.rawText = rawText
+        self.authorUid = authorUid
+        self.authorName = authorName
+        self.aiSource = aiSource
+        self.routeCode = routeCode
+        self.routeReason = routeReason
+        self.fallbackReason = fallbackReason
+        self.latencyMs = latencyMs
+        self.modelVersion = modelVersion
+        self.cardCount = cardCount
+        self.claimedBy = claimedBy
+        self.claimedAt = claimedAt
+        self.clientCreatedAt = clientCreatedAt
+        self.createdAtMs = createdAtMs
+        self.hasPendingWrites = hasPendingWrites
+        self.sortedByName = sortedByName
+        self.sortedByKey = sortedByKey
+    }
+}
+
+struct CardGeoPoint: Equatable, Codable, Sendable {
+    let lat: Double
+    let lng: Double
+    let accuracyM: Double
 }
 
 struct CardDoc: Identifiable, Equatable, Sendable {
@@ -163,6 +213,7 @@ struct CardDoc: Identifiable, Equatable, Sendable {
     let locationHint: String?
     let street: String?
     let duplicateOf: String?
+    let geo: CardGeoPoint?
     let status: CardStatus
     let aiSource: AiSource
     let routeCode: RouteCode
@@ -175,6 +226,85 @@ struct CardDoc: Identifiable, Equatable, Sendable {
     let clientCreatedAt: Int64
     let createdAtMs: Int64
     let hasPendingWrites: Bool
+    let authorKey: String?
+    let sig: String?
+    let relayedBy: String?
+    let relayedByName: String?
+    let relayHops: Int?
+    let statusUpdatedAt: Int64?
+    let sortedByName: String?
+    let sortedByKey: String?
+    let sortedBySig: String?
+
+    init(
+        id: String,
+        postId: String,
+        rawText: String,
+        kind: CardKind,
+        category: CardCategory,
+        urgency: CardUrgency,
+        summary: String,
+        peopleCount: Int? = nil,
+        locationHint: String? = nil,
+        street: String? = nil,
+        duplicateOf: String? = nil,
+        geo: CardGeoPoint? = nil,
+        status: CardStatus = .open,
+        aiSource: AiSource = .onDevice,
+        routeCode: RouteCode = .onDeviceReady,
+        routeReason: String = "",
+        fallbackReason: String? = nil,
+        latencyMs: Int? = nil,
+        modelVersion: String? = nil,
+        authorUid: String,
+        authorName: String,
+        clientCreatedAt: Int64,
+        createdAtMs: Int64? = nil,
+        hasPendingWrites: Bool = false,
+        authorKey: String? = nil,
+        sig: String? = nil,
+        relayedBy: String? = nil,
+        relayedByName: String? = nil,
+        relayHops: Int? = nil,
+        statusUpdatedAt: Int64? = nil,
+        sortedByName: String? = nil,
+        sortedByKey: String? = nil,
+        sortedBySig: String? = nil
+    ) {
+        self.id = id
+        self.postId = postId
+        self.rawText = rawText
+        self.kind = kind
+        self.category = category
+        self.urgency = urgency
+        self.summary = summary
+        self.peopleCount = peopleCount
+        self.locationHint = locationHint
+        self.street = street
+        self.duplicateOf = duplicateOf
+        self.geo = geo
+        self.status = status
+        self.aiSource = aiSource
+        self.routeCode = routeCode
+        self.routeReason = routeReason
+        self.fallbackReason = fallbackReason
+        self.latencyMs = latencyMs
+        self.modelVersion = modelVersion
+        self.authorUid = authorUid
+        self.authorName = authorName
+        self.clientCreatedAt = clientCreatedAt
+        self.createdAtMs = createdAtMs ?? clientCreatedAt
+        self.hasPendingWrites = hasPendingWrites
+        self.authorKey = authorKey
+        self.sig = sig
+        self.relayedBy = relayedBy
+        self.relayedByName = relayedByName
+        self.relayHops = relayHops
+        self.statusUpdatedAt = statusUpdatedAt
+        self.sortedByName = sortedByName
+        self.sortedByKey = sortedByKey
+        self.sortedBySig = sortedBySig
+    }
 }
 
 enum StructureResult: Equatable, Sendable {

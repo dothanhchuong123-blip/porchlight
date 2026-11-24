@@ -358,20 +358,23 @@ export interface ProvenancePart {
  * so amber is applied strictly to work that ran on a user's device.
  */
 export function getCardProvenanceParts(
-  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid"> & {
+  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid" | "sortedByName"> & {
     authorName?: string;
   },
   viewerUid: string | null = null,
   reviewOutcome: ReviewOutcome | null = null,
   postMeta: PhotoProvenanceMeta | null = null,
 ): ProvenancePart[] {
+  const neighborSorter = card.sortedByName?.trim() || null;
+
   if (postMeta?.inputKind === "photo") {
     const deviceLabel =
-      viewerUid !== null && card.authorUid === viewerUid
+      neighborSorter ??
+      (viewerUid !== null && card.authorUid === viewerUid
         ? "this phone"
         : card.authorName?.trim()
           ? `${card.authorName.trim()}'s phone`
-          : "their phone";
+          : "their phone");
 
     const cloudSortTail =
       card.routeCode === "cloud_retry_invalid_output"
@@ -431,14 +434,16 @@ export function getCardProvenanceParts(
   }
 
   if (card.aiSource === "on_device") {
+    const phone =
+      neighborSorter ??
+      (viewerUid !== null && card.authorUid === viewerUid ? "this phone" : "their phone");
     if (reviewOutcome === "accepted") {
       return [
-        { text: viewerUid !== null && card.authorUid === viewerUid ? "sorted on this phone" : "sorted on their phone", onDevice: true },
+        { text: `sorted on ${phone}`, onDevice: true },
         { text: ", corrected by the cloud", onDevice: false },
       ];
     }
     const compact = formatCompactLatency(card.latencyMs);
-    const phone = viewerUid !== null && card.authorUid === viewerUid ? "this phone" : "their phone";
     return [
       {
         text: compact ? `sorted on ${phone} in ${compact}` : `sorted on ${phone}`,
@@ -460,7 +465,7 @@ export function getCardProvenanceParts(
  * so other viewers read "their phone", never "this phone".
  */
 export function getCardProvenance(
-  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid"> & {
+  card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid" | "sortedByName"> & {
     authorName?: string;
   },
   viewerUid: string | null = null,
@@ -561,6 +566,8 @@ const ROUTE_CODE_MESSAGES: Record<RouteCode, string> = {
   simulated_offline_device: "No signal (simulated), so it was sorted on this phone",
   cloud_retry_invalid_output: "Phone's answer didn't check out, so we asked the cloud",
   cloud_error_queued: "Cloud didn't respond, so it was saved and retried later",
+  neighbor_device: "Borrowed a nearby device's on-device model with no signal",
+  remote_config_force_cloud: "Routed to the cloud by Remote Config",
 };
 
 export function humanizeRouteCode(routeCode: RouteCode): string {
@@ -671,6 +678,17 @@ export function computeBoardTally(cards: readonly CardDoc[]): BoardTally {
     needHelpNow: live.filter((card) => card.kind === "need" && card.urgency === "critical").length,
     canShare: live.filter((card) => card.kind === "offer").length,
   };
+}
+
+export function formatCarriedBy(
+  card: Pick<CardDoc, "authorUid" | "relayedBy" | "relayedByName">,
+): string | null {
+  const relayer = card.relayedBy?.trim();
+  if (!relayer || relayer === card.authorUid) {
+    return null;
+  }
+  const relayerName = card.relayedByName?.trim();
+  return relayerName ? `Carried by ${relayerName}'s phone` : "Carried by a neighbor's phone";
 }
 
 /**

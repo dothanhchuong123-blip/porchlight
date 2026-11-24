@@ -6,6 +6,7 @@ struct BoardScreen: View {
     @State private var selectedCard: CardDoc?
     @State private var showingCompose = false
     @State private var showingDemo = false
+    @State private var showingRelay = false
 
     private var showPendingPosts: Bool {
         store.activeFilter == .all && !store.pendingPosts.isEmpty
@@ -57,6 +58,11 @@ struct BoardScreen: View {
                 .presentationDetents([.large])
                 .presentationCornerRadius(26)
         }
+        .sheet(isPresented: $showingRelay) {
+            RelayScreen(store: store)
+                .presentationDetents([.large])
+                .presentationCornerRadius(26)
+        }
     }
 
     private var header: some View {
@@ -74,6 +80,16 @@ struct BoardScreen: View {
                 Text(store.boardMeta.name)
                     .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .footnote))
                 Spacer()
+                Button {
+                    showingRelay = true
+                } label: {
+                    Text(store.relayService.isRunning ? "Relay (on)" : "Relay")
+                        .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("board-relay-button")
+                .buttonStyle(.plain)
                 Button {
                     showingDemo = true
                 } label: {

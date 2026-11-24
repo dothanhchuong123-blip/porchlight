@@ -81,6 +81,12 @@ struct CardDetailSheet: View {
             }
             let time = DisplayHelpers.formatRelativeTime(timestampMs: card.clientCreatedAt)
             detailRow("Posted by", "\(card.authorName) · \(time)")
+            if let relayedBy = card.relayedBy, relayedBy != card.authorUid {
+                detailRow("Carried by", "\(card.relayedByName ?? "Neighbor")'s phone")
+            }
+            if let sortedByName = card.sortedByName, !sortedByName.isEmpty {
+                detailRow("Sorted on", "\(sortedByName) (nearby device)")
+            }
             detailRow("Sync", card.hasPendingWrites ? "Not sent yet, will send when there's signal" : "Sent")
             if let model = card.modelVersion {
                 detailRow("Model", model)
@@ -89,6 +95,14 @@ struct CardDetailSheet: View {
                 detailRow("Sorting time", latency)
             }
             detailRow("Route", DisplayHelpers.humanizeRouteCode(card.routeCode))
+            if card.sig != nil {
+                detailRow(
+                    card.sortedBySig != nil ? "Signatures" : "Signature",
+                    card.sortedBySig != nil
+                        ? "Author + neighbor device (Ed25519)"
+                        : "Author signed (Ed25519)"
+                )
+            }
         }
     }
 

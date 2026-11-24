@@ -10,6 +10,10 @@ final class AppStore {
     let networkMonitor: NetworkMonitor
     private let repository: BoardRepository
     let structurer: NoteStructurer
+    let signer: CardSigner
+    let relayService: RelayService
+    let mergeAdvisor: MergeAdvisor
+    let remoteConfig: RemoteConfigService
     private let pendingQueue: PendingQueueService
     private let logger = Logger(subsystem: "com.porchlight.app", category: "AppStore")
 
@@ -17,6 +21,8 @@ final class AppStore {
     private var cardsListener: ListenerRegistration?
     private var postsListener: ListenerRegistration?
     private var started = false
+    private var dismissedSuggestionIds: Set<String> = []
+    private var pendingMergeCardIds: Set<String> = []
 
     private(set) var boardMeta: BoardMeta
     private(set) var cards: [CardDoc] = []
@@ -25,6 +31,10 @@ final class AppStore {
     private(set) var isFromCache: Bool = false
     private(set) var onDeviceStatus: OnDeviceStatus = .unavailable
     private(set) var availabilityDetail: String = ""
+    private(set) var mergeSuggestions: [MergeSuggestion] = []
+    private(set) var isCheckingMerges: Bool = false
+    private(set) var lastMergeSource: AiSource?
+    private(set) var mergeNote: String?
 
     var simulatedOffline: Bool = false
     var demoForceNoModel: Bool = false
@@ -87,12 +97,17 @@ final class AppStore {
     init() {
         let auth = AuthService()
         let monitor = NetworkMonitor()
-        let repo = BoardRepository()
+        let signer = CardSigner()
+        let repo = BoardRepository(signer: signer)
         let structurer = NoteStructurer()
         self.authService = auth
         self.networkMonitor = monitor
+        self.signer = signer
         self.repository = repo
         self.structurer = structurer
+        self.relayService = RelayService()
+        self.mergeAdvisor = MergeAdvisor()
+        self.remoteConfig = RemoteConfigService()
         self.pendingQueue = PendingQueueService(repository: repo, structurer: structurer)
         self.boardMeta = BoardMeta.empty(boardId: auth.boardId)
     }
@@ -101,6 +116,7 @@ final class AppStore {
         guard !started else { return }
         started = true
         networkMonitor.start()
+        remoteConfig.start()
         refreshOnDeviceAvailability()
         if authService.uid != nil || isEffectivelyOffline {
             subscribeToActiveBoard()
@@ -146,8 +162,20 @@ final class AppStore {
     func switchBoard(_ rawBoardId: String) {
         let cleaned = DisplayHelpers.sanitizeBoardId(rawBoardId)
         guard cleaned != authService.boardId else { return }
+        let wasRelaying = relayService.isRunning
+        if wasRelaying {
+            relayService.stop()
+        }
+        mergeSuggestions = []
+        lastMergeSource = nil
+        mergeNote = nil
+        dismissedSuggestionIds = []
+        pendingMergeCardIds = []
         authService.setBoardId(cleaned)
         subscribeToActiveBoard()
+        if wasRelaying {
+            startRelay()
+        }
     }
 
     func subscribeToActiveBoard() {
@@ -177,6 +205,18 @@ final class AppStore {
                 self.cards = cards
                 self.isFromCache = fromCache
                 self.isLoadingBoard = false
+                self.pruneStaleSuggestions(against: cards)
+                if self.relayService.isRunning {
+                    self.relayService.notifyLocalCardsChanged()
+                }
+                let cardIds = Set(cards.map(\.id))
+                let readyMergeIds = self.pendingMergeCardIds.intersection(cardIds)
+                if !readyMergeIds.isEmpty {
+                    self.pendingMergeCardIds.subtract(readyMergeIds)
+                    Task { @MainActor [weak self] in
+                        await self?.runMergeCheck(newCardIds: readyMergeIds)
+                    }
+                }
                 self.logger.info("Board \(boardId, privacy: .public) loaded \(cards.count) cards (fromCache=\(fromCache))")
             },
             onError: { [weak self] error in
@@ -192,6 +232,9 @@ final class AppStore {
                 guard let self else { return }
                 self.posts = posts
                 self.triggerPendingQueueIfReady()
+                if self.relayService.isRunning {
+                    self.relayService.notifyLocalPendingPostsChanged()
+                }
             },
             onError: { [weak self] error in
                 self?.logger.warning("Posts subscription error: \(error.localizedDescription, privacy: .public)")
@@ -217,6 +260,7 @@ final class AppStore {
         let currentPosts = posts
         let clientId = authService.clientId
         let streets = boardMeta.streetNames
+        let cloudModelName = remoteConfig.cloudModelName
 
         Task {
             await pendingQueue.processPendingPosts(
@@ -224,7 +268,8 @@ final class AppStore {
                 posts: currentPosts,
                 currentUid: uid,
                 clientId: clientId,
-                knownStreets: streets
+                knownStreets: streets,
+                cloudModelName: cloudModelName
             )
         }
     }
@@ -236,7 +281,8 @@ final class AppStore {
                 text: rawText,
                 onDeviceStatus: effectiveOnDeviceStatus,
                 isOnline: networkMonitor.isOnline,
-                simulatedOffline: simulatedOffline
+                simulatedOffline: simulatedOffline,
+                forceCloud: remoteConfig.forceCloud
             )
         )
     }
@@ -246,7 +292,8 @@ final class AppStore {
             rawText: rawText,
             decision: decision,
             allowCloudFallback: !isEffectivelyOffline,
-            knownStreets: boardMeta.streetNames
+            knownStreets: boardMeta.streetNames,
+            cloudModelName: remoteConfig.cloudModelName
         )
     }
 
@@ -336,6 +383,317 @@ final class AppStore {
         } catch {
             errorMessage = "Could not update status: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: - Porch Relay & On-Device Merge
+
+    func startRelay() {
+        guard remoteConfig.relayEnabled else {
+            errorMessage = "Nearby relay is disabled by board configuration."
+            return
+        }
+        let displayName = authService.displayName.isEmpty ? "Neighbor" : authService.displayName
+        relayService.start(
+            boardId: authService.boardId,
+            displayName: displayName,
+            localPublicKey: signer.publicKeyBase64,
+            signer: signer,
+            localUidProvider: { [weak self] in
+                self?.authService.uid
+            },
+            canLendComputeProvider: { [weak self] in
+                guard let self else { return false }
+                self.refreshOnDeviceAvailability()
+                return self.remoteConfig.relayComputeLendingEnabled && self.effectiveOnDeviceStatus == .available
+            },
+            localModelVersionProvider: { [weak self] in
+                guard let self, self.effectiveOnDeviceStatus == .available else { return nil }
+                return "\(StructurerSpec.onDeviceModelVersionPrefix)-system-language-model"
+            },
+            cardsProvider: { [weak self] in
+                self?.cards ?? []
+            },
+            pendingPostsProvider: { [weak self] in
+                self?.pendingPosts ?? []
+            },
+            knownStreetsProvider: { [weak self] in
+                self?.boardMeta.streetNames ?? []
+            },
+            onVerifiedCards: { [weak self] verifiedCards, _ in
+                guard let self else { return RelayUpsertResult(insertedIds: [], updatedIds: []) }
+                let localUid = self.authService.uid ?? self.authService.clientId
+                let localName = self.authService.displayName.isEmpty ? "Neighbor" : self.authService.displayName
+                let existingMap = Dictionary(self.cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                do {
+                    let result = try await self.repository.upsertRelayedCards(
+                        boardId: self.authService.boardId,
+                        cards: verifiedCards,
+                        localUid: localUid,
+                        localDisplayName: localName,
+                        existingCardsById: existingMap,
+                        isOffline: self.isEffectivelyOffline,
+                        onDeferredError: { [weak self] error in
+                            self?.errorMessage = "Relayed notice failed to sync: \(error.localizedDescription)"
+                        }
+                    )
+                    if !result.insertedIds.isEmpty {
+                        let insertedSet = Set(result.insertedIds)
+                        let currentIds = Set(self.cards.map(\.id))
+                        let alreadyPresent = insertedSet.intersection(currentIds)
+                        let awaitingSnapshot = insertedSet.subtracting(alreadyPresent)
+                        self.pendingMergeCardIds.formUnion(awaitingSnapshot)
+                        if !alreadyPresent.isEmpty {
+                            Task { @MainActor [weak self] in
+                                await self?.runMergeCheck(newCardIds: alreadyPresent)
+                            }
+                        }
+                    }
+                    return result
+                } catch {
+                    self.errorMessage = "Could not save relayed notices: \(error.localizedDescription)"
+                    return RelayUpsertResult(insertedIds: [], updatedIds: [])
+                }
+            },
+            onSortRequest: { [weak self] request in
+                guard let self else {
+                    return .sortDeclined(RelaySortDeclined(boardId: request.boardId, postId: request.postId, reason: "Relay unavailable"))
+                }
+                return await self.handleIncomingSortRequest(request)
+            },
+            onSortResponse: { [weak self] response, peerName in
+                guard let self else { return false }
+                return await self.handleIncomingSortResponse(response, peerName: peerName)
+            }
+        )
+    }
+
+    func requestComputeFromPeers() {
+        relayService.requestComputeFromPeers()
+    }
+
+    private func handleIncomingSortRequest(_ request: RelaySortRequest) async -> RelayMessage {
+        refreshOnDeviceAvailability()
+        let validation = ComputeLending.validateIncomingRequest(
+            request,
+            expectedBoardId: authService.boardId,
+            localOnDeviceAvailable: effectiveOnDeviceStatus == .available,
+            lendingEnabled: remoteConfig.relayComputeLendingEnabled
+        )
+        if case let .rejected(reason) = validation {
+            return .sortDeclined(RelaySortDeclined(boardId: request.boardId, postId: request.postId, reason: reason))
+        }
+
+        let result = await structurer.structureNoteOnDeviceOnly(
+            rawText: request.rawText,
+            knownStreets: request.knownStreets
+        )
+        switch result {
+        case let .structured(items, _, _, _, _, latencyMs, modelVersion, _):
+            let sorterUid = authService.uid ?? authService.clientId
+            let sorterName = authService.displayName.isEmpty ? "Neighbor" : authService.displayName
+            do {
+                if let response = try ComputeLending.buildSignedResponse(
+                    for: request,
+                    drafts: items,
+                    modelVersion: modelVersion,
+                    latencyMs: latencyMs,
+                    sorterUid: sorterUid,
+                    sorterName: sorterName,
+                    signer: signer
+                ) {
+                    return .sortResponse(response)
+                }
+                return .sortDeclined(
+                    RelaySortDeclined(
+                        boardId: request.boardId,
+                        postId: request.postId,
+                        reason: "Could not verify verbatim quotes on device"
+                    )
+                )
+            } catch {
+                return .sortDeclined(
+                    RelaySortDeclined(
+                        boardId: request.boardId,
+                        postId: request.postId,
+                        reason: "Signing failed"
+                    )
+                )
+            }
+
+        case let .queued(_, _, _, _, error):
+            return .sortDeclined(
+                RelaySortDeclined(
+                    boardId: request.boardId,
+                    postId: request.postId,
+                    reason: error ?? "On-device sorting failed"
+                )
+            )
+        }
+    }
+
+    private func handleIncomingSortResponse(_ response: RelaySortResponse, peerName: String) async -> Bool {
+        guard let post = posts.first(where: { $0.id == response.postId && $0.aiSource == .pending }) else {
+            return false
+        }
+        if let uid = authService.uid, !uid.isEmpty, post.authorUid != uid {
+            return false
+        }
+
+        let verification = ComputeLending.verifyResponse(
+            response,
+            against: post,
+            boardId: authService.boardId,
+            authorKey: signer.publicKeyBase64,
+            knownStreets: boardMeta.streetNames
+        )
+
+        switch verification {
+        case let .rejected(reason):
+            logger.warning("Rejected borrowed sort from \(peerName, privacy: .public): \(reason, privacy: .public)")
+            return false
+
+        case let .accepted(verifiedItems, sorterName, sorterKey, modelVersion, latencyMs):
+            do {
+                try await repository.completePendingPostFromNeighbor(
+                    boardId: authService.boardId,
+                    post: post,
+                    verifiedItems: verifiedItems,
+                    sorterName: sorterName,
+                    sorterKey: sorterKey,
+                    modelVersion: modelVersion,
+                    latencyMs: latencyMs,
+                    isOffline: isEffectivelyOffline,
+                    onDeferredError: { [weak self] error in
+                        self?.errorMessage = "Neighbor-sorted notice failed to sync: \(error.localizedDescription)"
+                    }
+                )
+                return true
+            } catch {
+                logger.warning("Failed to commit neighbor-sorted cards: \(error.localizedDescription, privacy: .public)")
+                return false
+            }
+        }
+    }
+
+    func stopRelay() {
+        relayService.stop()
+    }
+
+    func setRelayForeground(_ isActive: Bool) {
+        if isActive {
+            relayService.resumeForForeground()
+        } else {
+            relayService.pauseForBackground()
+        }
+    }
+
+    func resyncRelay() {
+        relayService.resyncNow()
+    }
+
+    func runMergeCheck(newCardIds: Set<String>? = nil) async {
+        guard !isCheckingMerges else { return }
+        isCheckingMerges = true
+        mergeNote = nil
+        defer { isCheckingMerges = false }
+
+        refreshOnDeviceAvailability()
+        let result = await mergeAdvisor.advise(
+            newCardIds: newCardIds,
+            allCards: cards,
+            allowCloudFallback: !isEffectivelyOffline,
+            onDeviceAvailable: effectiveOnDeviceStatus == .available,
+            cloudModelName: remoteConfig.cloudModelName
+        )
+
+        switch result {
+        case .noCandidates:
+            if mergeSuggestions.isEmpty {
+                mergeNote = "No overlapping reports or nearby matches to review yet."
+            }
+
+        case .unavailableOffline:
+            if mergeSuggestions.isEmpty {
+                mergeNote = "No signal and no on-device model on this phone to check matches."
+            }
+
+        case let .completed(suggestions, aiSource, _):
+            lastMergeSource = aiSource
+            let openIds = Set(cards.filter { $0.status == .open && ($0.duplicateOf?.isEmpty ?? true) }.map(\.id))
+            let fresh = suggestions.filter {
+                !dismissedSuggestionIds.contains($0.id)
+                && openIds.contains($0.cardAId)
+                && openIds.contains($0.cardBId)
+            }
+            var byId = Dictionary(mergeSuggestions.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+            for item in fresh {
+                byId[item.id] = item
+            }
+            mergeSuggestions = Array(byId.values).sorted { $0.id < $1.id }
+            if mergeSuggestions.isEmpty {
+                mergeNote = aiSource == .onDevice
+                    ? "Checked on this phone · no overlapping reports or matches found."
+                    : "Checked in the cloud · no overlapping reports or matches found."
+            }
+
+        case let .failed(reason):
+            mergeNote = "Could not check matches right now: \(reason)"
+        }
+    }
+
+    func confirmDuplicate(_ suggestion: MergeSuggestion) async {
+        guard let cardA = cards.first(where: { $0.id == suggestion.cardAId }),
+              let cardB = cards.first(where: { $0.id == suggestion.cardBId }) else {
+            dismissSuggestion(suggestion)
+            return
+        }
+        let aIsOlder = cardA.clientCreatedAt < cardB.clientCreatedAt ||
+            (cardA.clientCreatedAt == cardB.clientCreatedAt && cardA.id < cardB.id)
+        let original = aIsOlder ? cardA : cardB
+        let duplicate = aIsOlder ? cardB : cardA
+
+        do {
+            try await repository.markDuplicate(
+                boardId: authService.boardId,
+                cardId: duplicate.id,
+                duplicateOfId: original.id,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Duplicate update failed to sync: \(error.localizedDescription)"
+                }
+            )
+            mergeSuggestions.removeAll { $0.id == suggestion.id }
+        } catch {
+            errorMessage = "Could not mark duplicate: \(error.localizedDescription)"
+        }
+    }
+
+    func confirmMatch(_ suggestion: MergeSuggestion) async {
+        do {
+            try await repository.markMatchedPair(
+                boardId: authService.boardId,
+                cardAId: suggestion.cardAId,
+                cardBId: suggestion.cardBId,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Match update failed to sync: \(error.localizedDescription)"
+                }
+            )
+            mergeSuggestions.removeAll { $0.id == suggestion.id }
+        } catch {
+            errorMessage = "Could not mark matched: \(error.localizedDescription)"
+        }
+    }
+
+    func dismissSuggestion(_ suggestion: MergeSuggestion) {
+        dismissedSuggestionIds.insert(suggestion.id)
+        mergeSuggestions.removeAll { $0.id == suggestion.id }
+    }
+
+    private func pruneStaleSuggestions(against currentCards: [CardDoc]) {
+        guard !mergeSuggestions.isEmpty else { return }
+        let openIds = Set(currentCards.filter { $0.status == .open && ($0.duplicateOf?.isEmpty ?? true) }.map(\.id))
+        mergeSuggestions.removeAll { !openIds.contains($0.cardAId) || !openIds.contains($0.cardBId) }
     }
 
     private func resolveAuthorUid() async -> String? {

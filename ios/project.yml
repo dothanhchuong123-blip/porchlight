@@ -36,6 +36,15 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: "Porchlight uses the local network to swap neighborhood notices with nearby phones when there is no cell service."
+        NSBonjourServices:
+          - _porch-relay._tcp
+          - _porch-relay._udp
         CFBundleURLTypes:
           - CFBundleURLName: com.porchlight.app
             CFBundleURLSchemes:
@@ -50,9 +59,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.porchlight.app
         GENERATE_INFOPLIST_FILE: NO
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
     dependencies:
+      - sdk: libz.tbd
       - package: Firebase
         product: FirebaseCore
       - package: Firebase
@@ -63,6 +73,8 @@ targets:
         product: FirebaseAppCheck
       - package: Firebase
         product: FirebaseAILogic
+      - package: Firebase
+        product: FirebaseRemoteConfig
 
   PorchlightTests:
     type: bundle.unit-test

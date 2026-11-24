@@ -8,6 +8,7 @@ import { StatusBanners } from "./components/StatusBanners";
 import { BoardView, type SelectedItem } from "./features/board/BoardView";
 import { BriefBar } from "./features/board/BriefBar";
 import { CardDetail } from "./features/board/CardDetail";
+import { SituationBriefPanel } from "./features/board/SituationBriefPanel";
 import { CreateBoard } from "./features/create/CreateBoard";
 import { NightMap, type PlacedCardItem } from "./features/map/NightMap";
 import { NoticeSheet } from "./features/map/NoticeSheet";
@@ -27,13 +28,22 @@ import {
   dismissReviewSuggestion,
   ensureBoardDoc,
   loadBoardMap,
+  saveBriefWithMatches,
   setFirestoreNetworkEnabled,
   subscribeBoardMeta,
   subscribeCards,
+  subscribeLatestBrief,
+  subscribeMatches,
   subscribePosts,
   subscribeReviews,
   updateCardStatus,
+  updateMatchStatus,
 } from "./lib/boardRepo";
+import {
+  buildPairDistancesMap,
+  buildSituationBriefPrompt,
+  validateSituationBrief,
+} from "./lib/brief";
 import { recordRecentBoard } from "./lib/boards";
 import {
   computeBrief,
@@ -55,12 +65,20 @@ import type { DecodedMap } from "./lib/mapdata";
 import { processPendingPosts } from "./lib/pendingQueue";
 import { placeCard, type MapWithOptionalCenter, type Placement } from "./lib/placement";
 import { canClaimReview, processSecondOpinions } from "./lib/review";
-import { structureNoteInCloud } from "./lib/structurer";
+import {
+  getRuntimeConfig,
+  initRemoteConfig,
+  subscribeRuntimeConfig,
+  type RuntimeConfig,
+} from "./lib/remoteConfig";
+import { runCloudSituationBrief, structureNoteInCloud } from "./lib/structurer";
 import type {
   BoardFilter,
   BoardMeta,
+  BriefDoc,
   CardDoc,
   CardStatus,
+  MatchDoc,
   OptimisticStructuringItem,
   PostDoc,
   ReviewDoc,
@@ -130,6 +148,11 @@ export default function App() {
   const [reviewsByCardId, setReviewsByCardId] = useState<Map<string, ReviewDoc>>(
     () => new Map(),
   );
+  const [latestBrief, setLatestBrief] = useState<BriefDoc | null>(null);
+  const [boardMatches, setBoardMatches] = useState<MatchDoc[]>([]);
+  const [isGeneratingBrief, setIsGeneratingBrief] = useState(false);
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeConfig>(() => getRuntimeConfig());
   const [boardLoading, setBoardLoading] = useState(true);
   const [boardError, setBoardError] = useState<string | null>(null);
   const [subscriptionEpoch, setSubscriptionEpoch] = useState(0);
@@ -180,6 +203,11 @@ export default function App() {
     const timer = window.setTimeout(() => setToastMessage(null), 3000);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
+
+  useEffect(() => {
+    void initRemoteConfig().then(setRuntimeConfig);
+    return subscribeRuntimeConfig(setRuntimeConfig);
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setNavigatorOnline(true);
@@ -278,12 +306,22 @@ export default function App() {
       setReviewsByCardId(nextReviews);
     });
 
+    const unsubBrief = subscribeLatestBrief(boardId, (nextBrief) => {
+      setLatestBrief(nextBrief);
+    });
+
+    const unsubMatches = subscribeMatches(boardId, (nextMatches) => {
+      setBoardMatches(nextMatches);
+    });
+
     return () => {
       mapCancelled = true;
       unsubMeta();
       unsubCards();
       unsubPosts();
       unsubReviews();
+      unsubBrief();
+      unsubMatches();
     };
   }, [user, boardId, subscriptionEpoch, isCreateMode]);
 
@@ -718,6 +756,7 @@ export default function App() {
     photoOnDeviceStatus: ai.photoStatus,
     isOnline: navigatorOnline,
     simulatedOffline,
+    forceCloud: runtimeConfig.forceCloud,
     authorReady: Boolean(user),
     onStartOptimistic: handleStartOptimistic,
     onUpdateOptimistic: handleUpdateOptimistic,
@@ -810,6 +849,97 @@ export default function App() {
       row?.scrollIntoView({ block: "center" });
     });
   };
+
+  const handleGenerateBrief = useCallback(async () => {
+    if (!user || isOffline || isGeneratingBrief) return;
+    setIsGeneratingBrief(true);
+    setBriefError(null);
+    try {
+      const pairDistances = buildPairDistancesMap(visibleCards, effectiveMap, streetGraph);
+      const prompt = buildSituationBriefPrompt(visibleCards, {
+        boardName,
+        pairDistancesM: pairDistances,
+      });
+      const res = await runCloudSituationBrief(prompt, runtimeConfig.briefPromptOverride);
+      const validated = validateSituationBrief(res.text, visibleCards, pairDistances);
+      if (!validated) {
+        setBriefError("Could not build a situation brief right now. Try again.");
+        return;
+      }
+      await saveBriefWithMatches({
+        boardId,
+        headline: validated.headline,
+        text: validated.text,
+        postCount: validated.postCount,
+        model: res.model,
+        latencyMs: res.latencyMs,
+        createdBy: user.uid,
+        matches: validated.matches,
+      });
+    } catch {
+      setBriefError("Could not reach the cloud to summarize this board right now.");
+    } finally {
+      setIsGeneratingBrief(false);
+    }
+  }, [
+    user,
+    isOffline,
+    isGeneratingBrief,
+    visibleCards,
+    effectiveMap,
+    streetGraph,
+    boardName,
+    runtimeConfig.briefPromptOverride,
+    boardId,
+  ]);
+
+  const handleAcceptMatch = useCallback(
+    async (match: MatchDoc) => {
+      try {
+        await updateMatchStatus(
+          boardId,
+          match.id,
+          "accepted",
+          { needId: match.needId, offerId: match.offerId },
+          isOffline,
+          () => {
+            setErrorMessage("Couldn't save that match yet.");
+          },
+        );
+      } catch {
+        setErrorMessage("Couldn't mark those notices as matched right now. Try again.");
+      }
+    },
+    [boardId, isOffline],
+  );
+
+  const handleDismissMatch = useCallback(
+    async (match: MatchDoc) => {
+      try {
+        await updateMatchStatus(boardId, match.id, "dismissed", null, isOffline, () => {
+          setErrorMessage("Couldn't dismiss that match yet.");
+        });
+      } catch {
+        setErrorMessage("Couldn't update that suggestion right now. Try again.");
+      }
+    },
+    [boardId, isOffline],
+  );
+
+  const situationBriefNode = (
+    <SituationBriefPanel
+      brief={latestBrief}
+      matches={boardMatches}
+      cards={visibleCards}
+      isOffline={isOffline}
+      isGenerating={isGeneratingBrief}
+      briefError={briefError}
+      onGenerate={handleGenerateBrief}
+      onSelectCard={isMapMobileShell ? selectFromList : selectCard}
+      onAcceptMatch={handleAcceptMatch}
+      onDismissMatch={handleDismissMatch}
+    />
+  );
 
   const nightHeaderEl = (
     <header className="night-header">
@@ -986,6 +1116,7 @@ export default function App() {
                     onSelectCard={selectCard}
                     onSelectPending={selectPending}
                     currentUid={user?.uid ?? null}
+                    situationBrief={situationBriefNode}
                     onStartCompose={handleStartCompose}
                     loading={boardLoading}
                     errorMessage={boardError}
@@ -1116,6 +1247,7 @@ export default function App() {
                   onSelectCard={selectFromList}
                   onSelectPending={selectPending}
                   currentUid={user?.uid ?? null}
+                  situationBrief={situationBriefNode}
                   onStartCompose={handleStartCompose}
                   loading={boardLoading}
                   errorMessage={boardError}
@@ -1183,6 +1315,7 @@ export default function App() {
                 onSelectCard={selectCard}
                 onSelectPending={selectPending}
                 currentUid={user?.uid ?? null}
+                situationBrief={situationBriefNode}
                 onStartCompose={handleStartCompose}
                 loading={boardLoading}
                 errorMessage={boardError}

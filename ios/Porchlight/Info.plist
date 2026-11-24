@@ -31,6 +31,13 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_porch-relay._tcp</string>
+		<string>_porch-relay._udp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Porchlight uses the local network to swap neighborhood notices with nearby phones when there is no cell service.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>AtkinsonHyperlegibleNext-Regular.ttf</string>
@@ -44,6 +51,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { verifyCardSignatures, type CardSignatureStatus } from "../../lib/cardCrypto";
 import {
   findPossibleMatch,
+  formatCarriedBy,
   formatPlaceLabel,
   getCardProvenanceParts,
   getMarginBadge,
@@ -67,6 +69,25 @@ export function NoticeSheet({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
+  const sigKey = `${card.id}|${card.sig ?? ""}|${card.sortedBySig ?? ""}|${card.status}`;
+  const [sigResult, setSigResult] = useState<{
+    key: string;
+    status: CardSignatureStatus;
+  } | null>(null);
+  useEffect(() => {
+    if (!card.sig && !card.sortedBySig) {
+      return;
+    }
+    let cancelled = false;
+    void verifyCardSignatures(card).then((status) => {
+      if (!cancelled) setSigResult({ key: sigKey, status });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [card, sigKey]);
+  const sigStatus = sigResult?.key === sigKey ? sigResult.status : null;
+
   const meta = getMarginBadge(card);
   const placeLabel = formatPlaceLabel(card, placement, streetName);
   const timeLabel = formatRelativeTime(card.clientCreatedAt);
@@ -83,7 +104,9 @@ export function NoticeSheet({
   const formattedLatency = formatLatency(card.latencyMs);
   const sortedBy =
     card.aiSource === "on_device"
-      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
+      ? card.sortedByName?.trim()
+        ? `${card.sortedByName.trim()} (nearby device)`
+        : `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
       : card.modelVersion ? `The cloud (${card.modelVersion})` : "The cloud";
   const isPhoto = post?.inputKind === "photo";
   const readByLabel =
@@ -96,6 +119,7 @@ export function NoticeSheet({
     review?.outcome ?? null,
     post,
   );
+  const carriedBy = formatCarriedBy(card);
 
   return (
     <section
@@ -179,6 +203,7 @@ export function NoticeSheet({
           ),
         )}
         {card.hasPendingWrites ? " · Not sent yet, will send when there’s signal" : ""}
+        {carriedBy ? ` · ${carriedBy}` : ""}
       </p>
 
       {extraReports && extraReports.length > 0 && (
@@ -239,6 +264,12 @@ export function NoticeSheet({
           <dd>{humanizeRouteCode(card.routeCode)}</dd>
           <dt>Time</dt>
           <dd className="tabular">{formattedLatency ?? "n/a"}</dd>
+          {carriedBy && (
+            <>
+              <dt>Carried by</dt>
+              <dd>{carriedBy}</dd>
+            </>
+          )}
           {card.street && (
             <>
               <dt>Street</dt>
@@ -252,6 +283,14 @@ export function NoticeSheet({
             <>
               <dt>Review</dt>
               <dd>{review.model}</dd>
+            </>
+          )}
+          {sigStatus && sigStatus.summary !== "Unsigned" && (
+            <>
+              <dt>Signatures</dt>
+              <dd className={sigStatus.hasFailure ? "detail-sig--invalid" : undefined}>
+                {sigStatus.summary}
+              </dd>
             </>
           )}
         </dl>

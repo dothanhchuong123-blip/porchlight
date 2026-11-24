@@ -7,6 +7,7 @@ import {
 } from "firebase/ai";
 import { ai } from "./firebase";
 import { PHOTO_READ_TIMEOUT_MS } from "./photo";
+import { getRuntimeConfig } from "./remoteConfig";
 import type {
   OnDeviceStatus,
   RouteCode,
@@ -99,6 +100,43 @@ const onlyInCloudModel = getGenerativeModel(ai, {
   onDeviceParams: sharedOnDeviceParams,
 });
 
+const dynamicModelCache = new Map<string, GenerativeModel>();
+
+function resolveCloudModelName(): string {
+  const configured = getRuntimeConfig().cloudModelName.trim();
+  return configured || CLOUD_MODEL_NAME;
+}
+
+function getCachedModel(
+  cacheKey: string,
+  factory: () => GenerativeModel,
+): GenerativeModel {
+  let cached = dynamicModelCache.get(cacheKey);
+  if (!cached) {
+    cached = factory();
+    dynamicModelCache.set(cacheKey, cached);
+  }
+  return cached;
+}
+
+function getMainModel(mode: "prefer_on_device" | "only_on_device" | "only_in_cloud"): GenerativeModel {
+  const modelName = resolveCloudModelName();
+  if (mode === "only_on_device") return onlyOnDeviceModel;
+  if (modelName === CLOUD_MODEL_NAME) {
+    return mode === "prefer_on_device" ? preferOnDeviceModel : onlyInCloudModel;
+  }
+  return getCachedModel(`main:${mode}:${modelName}`, () =>
+    getGenerativeModel(ai, {
+      mode:
+        mode === "prefer_on_device"
+          ? InferenceMode.PREFER_ON_DEVICE
+          : InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: { ...sharedInCloudParams, model: modelName },
+      onDeviceParams: sharedOnDeviceParams,
+    }),
+  );
+}
+
 const duplicateCheckSchema = Schema.object({
   properties: {
     sameAs: Schema.string({
@@ -163,7 +201,18 @@ export async function runDuplicateInference(
   prompt: string,
   allowCloudFallback: boolean,
 ): Promise<{ text: string; aiSource: "on_device" | "cloud" }> {
-  const model = allowCloudFallback ? duplicatePreferOnDeviceModel : duplicateOnlyOnDeviceModel;
+  const modelName = resolveCloudModelName();
+  const model = !allowCloudFallback
+    ? duplicateOnlyOnDeviceModel
+    : modelName === CLOUD_MODEL_NAME
+      ? duplicatePreferOnDeviceModel
+      : getCachedModel(`dup:${modelName}`, () =>
+          getGenerativeModel(ai, {
+            mode: InferenceMode.PREFER_ON_DEVICE,
+            inCloudParams: { ...duplicateInCloudParams, model: modelName },
+            onDeviceParams: duplicateOnDeviceParams,
+          }),
+        );
   const result = await model.generateContent(prompt);
   const aiSource: "on_device" | "cloud" =
     result.response.inferenceSource === "on_device" ? "on_device" : "cloud";
@@ -241,8 +290,98 @@ const reviewOnlyInCloudModel = getGenerativeModel(ai, {
 export async function runCloudReviewBatch(
   prompt: string,
 ): Promise<{ text: string; model: string; latencyMs: number }> {
+  const modelName = resolveCloudModelName();
+  const model =
+    modelName === CLOUD_MODEL_NAME
+      ? reviewOnlyInCloudModel
+      : getCachedModel(`review:${modelName}`, () =>
+          getGenerativeModel(ai, {
+            mode: InferenceMode.ONLY_IN_CLOUD,
+            inCloudParams: {
+              model: modelName,
+              systemInstruction: REVIEW_SYSTEM_PROMPT,
+              generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: reviewBatchSchema,
+              },
+            },
+            onDeviceParams: sharedOnDeviceParams,
+          }),
+        );
   const startedAtMs = performance.now();
-  const result = await reviewOnlyInCloudModel.generateContent(prompt);
+  const result = await model.generateContent(prompt);
+  const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
+  return {
+    text: result.response.text(),
+    model: readModelVersion(result.response, "cloud"),
+    latencyMs,
+  };
+}
+
+const briefMatchSchema = Schema.object({
+  properties: {
+    needId: Schema.string({ description: "Exact ID of an unresolved need card from the input" }),
+    offerId: Schema.string({ description: "Exact ID of an unresolved offer card from the input" }),
+    quoteNeed: Schema.string({
+      description: "Exact verbatim substring (3 to 120 characters) copied from the need card's rawText",
+    }),
+    quoteOffer: Schema.string({
+      description: "Exact verbatim substring (3 to 120 characters) copied from the offer card's rawText",
+    }),
+    reason: Schema.string({
+      description: "Neutral factual explanation of how the offer helps the need, max 100 characters",
+    }),
+  },
+});
+
+const situationBriefSchema = Schema.object({
+  properties: {
+    headline: Schema.string({ description: "Short factual situation headline, max 120 characters" }),
+    summary: Schema.string({
+      description: "Concise coordinator situation brief across unresolved notices, max 600 characters",
+    }),
+    matches: Schema.array({
+      items: briefMatchSchema,
+      minItems: 0,
+      maxItems: 6,
+    }),
+  },
+});
+
+const BRIEF_SYSTEM_PROMPT = `You synthesize a neighborhood disaster needs board for volunteer coordinators inside { "headline": string, "summary": string, "matches": [...] }.
+
+Rules:
+- Report only facts directly present in the input notices. Never invent addresses, people, quantities, or capabilities.
+- Never give medical, rescue, or safety advice.
+- headline: crisp one-line overview of critical needs and key bottlenecks, max 120 characters.
+- summary: concise factual situation brief across streets and categories, max 600 characters.
+- matches: propose 0 to 6 practical pairings between unresolved "need" and "offer" cards (prioritizing critical needs and shorter walking distances when listed).
+- Each match MUST use exact "needId" and "offerId" from the input, a neutral "reason" (max 100 characters), "quoteNeed" copied verbatim from that need card's rawText (3 to 120 characters), and "quoteOffer" copied verbatim from that offer card's rawText (3 to 120 characters). Never paraphrase quotes.`;
+
+export async function runCloudSituationBrief(
+  prompt: string,
+  overrideInstruction?: string,
+): Promise<{ text: string; model: string; latencyMs: number }> {
+  const modelName = resolveCloudModelName();
+  const extra = overrideInstruction?.trim();
+  const systemInstruction = extra ? `${BRIEF_SYSTEM_PROMPT}\n\nAdditional guidance:\n${extra}` : BRIEF_SYSTEM_PROMPT;
+  const cacheKey = `brief:${modelName}:${extra ?? ""}`;
+  const model = getCachedModel(cacheKey, () =>
+    getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        model: modelName,
+        systemInstruction,
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: situationBriefSchema,
+        },
+      },
+      onDeviceParams: sharedOnDeviceParams,
+    }),
+  );
+  const startedAtMs = performance.now();
+  const result = await model.generateContent(prompt);
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
   return {
     text: result.response.text(),
@@ -345,7 +484,7 @@ export async function getOnDevicePhotoStatus(): Promise<OnDeviceStatus> {
 
 /** Call from a user gesture so Chrome can download Gemini Nano locally. */
 export function prepareOnDeviceModel(onProgress?: (fraction: number) => void): Promise<void> {
-  return preferOnDeviceModel.initializeDeviceModel(onProgress);
+  return getMainModel("prefer_on_device").initializeDeviceModel(onProgress);
 }
 
 function readModelVersion(response: unknown, aiSource: "on_device" | "cloud"): string {
@@ -398,7 +537,7 @@ async function runCloudStructuring(
   startedAtMs: number,
 ): Promise<StructureResult> {
   try {
-    const result = await onlyInCloudModel.generateContent(prompt);
+    const result = await getMainModel("only_in_cloud").generateContent(prompt);
     const validated = validateStructuredOutput(result.response.text(), rawText, knownStreets);
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
 
@@ -488,7 +627,7 @@ export async function structureNote(
   }
 
   // On-device route: enforce local-only execution when offline/simulated offline so cloud isn't attempted.
-  const deviceModel = allowCloudFallback ? preferOnDeviceModel : onlyOnDeviceModel;
+  const deviceModel = getMainModel(allowCloudFallback ? "prefer_on_device" : "only_on_device");
 
   try {
     const result = await deviceModel.generateContent(prompt);
@@ -773,11 +912,33 @@ export async function readPhotoNotes(options: ReadPhotoOptions): Promise<ReadPho
     { type: "text", text: "Read every handwritten note in this photo." },
   ];
 
+  const photoCloudModelName = resolveCloudModelName();
+  const resolvedPhotoCloudModel =
+    photoCloudModelName === CLOUD_MODEL_NAME
+      ? readPhotoOnlyInCloud
+      : getCachedModel(`photo:cloud:${photoCloudModelName}`, () =>
+          getGenerativeModel(ai, {
+            mode: InferenceMode.ONLY_IN_CLOUD,
+            inCloudParams: { ...photoInCloudParams, model: photoCloudModelName },
+            onDeviceParams: photoOnDeviceParams,
+          }),
+        );
+  const resolvedPhotoPreferModel =
+    photoCloudModelName === CLOUD_MODEL_NAME
+      ? readPhotoPreferOnDevice
+      : getCachedModel(`photo:prefer:${photoCloudModelName}`, () =>
+          getGenerativeModel(ai, {
+            mode: InferenceMode.PREFER_ON_DEVICE,
+            inCloudParams: { ...photoInCloudParams, model: photoCloudModelName },
+            onDeviceParams: photoOnDeviceParams,
+          }),
+        );
+
   const primaryModel = !allowCloud
     ? readPhotoOnlyOnDevice
     : photoOnDeviceStatus === "available"
-      ? readPhotoPreferOnDevice
-      : readPhotoOnlyInCloud;
+      ? resolvedPhotoPreferModel
+      : resolvedPhotoCloudModel;
 
   try {
     const result = await streamPhotoTranscript(primaryModel, parts, timeoutMs, signal, onProgress);
@@ -809,7 +970,7 @@ export async function readPhotoNotes(options: ReadPhotoOptions): Promise<ReadPho
     }
 
     const canRetryCloud =
-      primaryModel !== readPhotoOnlyInCloud || !isTimeoutError(err);
+      primaryModel !== resolvedPhotoCloudModel || !isTimeoutError(err);
     if (!canRetryCloud) {
       return {
         ok: false,
@@ -822,7 +983,7 @@ export async function readPhotoNotes(options: ReadPhotoOptions): Promise<ReadPho
     onProgress?.({ text: "", source: null });
     try {
       const retryResult = await streamPhotoTranscript(
-        readPhotoOnlyInCloud,
+        resolvedPhotoCloudModel,
         parts,
         timeoutMs,
         signal,

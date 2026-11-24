@@ -5,17 +5,20 @@ struct RouteInput: Equatable, Sendable {
     let onDeviceStatus: OnDeviceStatus
     let isOnline: Bool
     let simulatedOffline: Bool
+    let forceCloud: Bool
 
     init(
         text: String,
         onDeviceStatus: OnDeviceStatus,
         isOnline: Bool,
-        simulatedOffline: Bool = false
+        simulatedOffline: Bool = false,
+        forceCloud: Bool = false
     ) {
         self.text = text
         self.onDeviceStatus = onDeviceStatus
         self.isOnline = isOnline
         self.simulatedOffline = simulatedOffline
+        self.forceCloud = forceCloud
     }
 }
 
@@ -89,6 +92,13 @@ enum Router {
             }
             if unsupportedLang {
                 return RouteDecision(route: .cloud, code: .language, reason: "Language")
+            }
+            if input.forceCloud {
+                return RouteDecision(
+                    route: .cloud,
+                    code: .remoteConfigForceCloud,
+                    reason: "Cloud routing enabled by board config"
+                )
             }
             if input.onDeviceStatus == .available {
                 return RouteDecision(

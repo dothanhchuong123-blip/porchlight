@@ -1,4 +1,4 @@
-import { formatReviewListLine, getCardProvenanceParts, getMarginBadge } from "../../lib/display";
+import { formatCarriedBy, formatReviewListLine, getCardProvenanceParts, getMarginBadge } from "../../lib/display";
 import { formatRelativeTime } from "../../lib/format";
 import type { CardDoc, PostDoc, ReviewDoc } from "../../lib/types";
 
@@ -21,6 +21,7 @@ export function CardItem({
   const provenance = getCardProvenanceParts(card, currentUid, review?.outcome ?? null, post);
   const secondOpinion = card.aiSource === "on_device" ? formatReviewListLine(review) : null;
   const onDevice = card.aiSource === "on_device";
+  const carriedBy = formatCarriedBy(card);
   return (
     <li
       className="notice-row"
@@ -45,23 +46,34 @@ export function CardItem({
           <span className="notice-row__summary">“{card.rawText || card.summary}”</span>
         </button>
         {card.hasPendingWrites ? (
-          <p className="notice-row__footnote">Not sent yet, will send when there’s signal</p>
+          <p className="notice-row__footnote">
+            Not sent yet, will send when there’s signal
+            {carriedBy ? ` · ${carriedBy}` : ""}
+          </p>
         ) : secondOpinion ? (
           <p className="notice-row__footnote notice-row__second">
             {secondOpinion.text}{secondOpinion.quote && <> <q>{secondOpinion.quote}</q></>}
+            {carriedBy ? ` · ${carriedBy}` : ""}
           </p>
         ) : extraReports?.length ? (
-          <p className="notice-row__footnote">Reported by {1 + extraReports.length} neighbors</p>
+          <p className="notice-row__footnote">
+            Reported by {1 + extraReports.length} neighbors
+            {carriedBy ? ` · ${carriedBy}` : ""}
+          </p>
         ) : post?.inputKind === "photo" ? (
-          <p className="notice-row__footnote">Copied from a paper note by <b>{card.authorName}</b></p>
+          <p className="notice-row__footnote">
+            Copied from a paper note by <b>{card.authorName}</b>
+            {carriedBy ? ` · ${carriedBy}` : ""}
+          </p>
         ) : (
           <p className="notice-row__footnote">
             <b>{card.authorName}</b>
-            {(!onDevice || review?.outcome === "accepted") && (
+            {(!onDevice || review?.outcome === "accepted" || Boolean(card.sortedByName)) && (
               <> · {provenance.map((part, index) => (
                 <span key={index} className={part.onDevice ? "provenance--device" : "provenance--cloud"}>{part.text}</span>
               ))}</>
             )}
+            {carriedBy ? ` · ${carriedBy}` : ""}
           </p>
         )}
       </article>

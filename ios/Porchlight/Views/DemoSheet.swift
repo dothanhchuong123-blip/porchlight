@@ -71,8 +71,16 @@ struct DemoSheet: View {
                     diagnosticLine("Network", store.networkMonitor.isOnline ? "online" : "offline")
                     diagnosticLine("Simulated offline", store.simulatedOffline ? "on" : "off")
                     diagnosticLine("Apple Foundation Models", store.availabilityDetail)
+                    diagnosticLine("Cloud model (Remote Config)", store.remoteConfig.cloudModelName)
+                    diagnosticLine("Force cloud (Remote Config)", store.remoteConfig.forceCloud ? "on" : "off")
+                    diagnosticLine("Relay / Compute lending", "\(store.remoteConfig.relayEnabled ? "on" : "off") / \(store.remoteConfig.relayComputeLendingEnabled ? "on" : "off")")
                     diagnosticLine("Board ID", store.authService.boardId)
                     diagnosticLine("Author UID", store.authService.uid ?? "signing in…")
+
+                    Button("Refresh Remote Config") {
+                        Task { await store.remoteConfig.refresh() }
+                    }
+                    .buttonStyle(PorchlightTextButtonStyle())
                 }
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)

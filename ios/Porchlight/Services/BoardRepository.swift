@@ -2,9 +2,19 @@ import Foundation
 import os
 import FirebaseFirestore
 
+struct RelayUpsertResult: Equatable, Sendable {
+    let insertedIds: [String]
+    let updatedIds: [String]
+}
+
 final class BoardRepository {
     private var db: Firestore { Firestore.firestore() }
     private let logger = Logger(subsystem: "com.porchlight.app", category: "Firestore")
+    let signer: CardSigner
+
+    init(signer: CardSigner = CardSigner()) {
+        self.signer = signer
+    }
 
     func ensureBoardDoc(boardId: String, isOffline: Bool) async {
         guard !isOffline else { return }
@@ -145,36 +155,60 @@ final class BoardRepository {
         ], forDocument: postRef)
 
         for (index, item) in clampedItems.enumerated() {
-            let cardRef = db.collection("boards").document(boardId).collection("cards").document("\(postId)_\(index)")
+            let cardId = "\(postId)_\(index)"
+            let cardRef = db.collection("boards").document(boardId).collection("cards").document(cardId)
             let cardSummary = Validator.clampSummary(item.summary)
             let finalSummary = cardSummary.isEmpty ? "Neighborhood update" : cardSummary
-            let peopleValue: Any = item.peopleCount.map { min(max($0, 1), Validator.maxPeopleCount) } ?? NSNull()
-            let locationValue: Any = item.locationHint.flatMap { Validator.normalizeLocationHint($0) } ?? NSNull()
-            let streetValue: Any = item.street.flatMap { Validator.normalizeLocationHint($0) } ?? NSNull()
+            let peopleInt = item.peopleCount.map { min(max($0, 1), Validator.maxPeopleCount) }
+            let locationStr = item.locationHint.flatMap { Validator.normalizeLocationHint($0) }
+            let streetStr = item.street.flatMap { Validator.normalizeLocationHint($0) }
+            let cardClientCreatedAt = nowMs + Int64(index)
 
-            batch.setData([
-                "postId": postId,
-                "rawText": boundedRawText,
-                "kind": item.kind.rawValue,
-                "category": item.category.rawValue,
-                "urgency": item.urgency.rawValue,
-                "summary": finalSummary,
-                "peopleCount": peopleValue,
-                "locationHint": locationValue,
-                "street": streetValue,
-                "geo": NSNull(),
-                "status": CardStatus.open.rawValue,
-                "aiSource": aiSource == .onDevice ? AiSource.onDevice.rawValue : AiSource.cloud.rawValue,
-                "routeCode": routeCode.rawValue,
-                "routeReason": boundedRouteReason,
-                "fallbackReason": boundedFallback,
-                "latencyMs": max(0, latencyMs),
-                "modelVersion": boundedModel,
-                "authorUid": authorUid,
-                "authorName": boundedAuthorName,
-                "clientCreatedAt": nowMs + Int64(index),
-                "createdAt": FieldValue.serverTimestamp(),
-            ], forDocument: cardRef)
+            let payload = SignedCardPayload(
+                id: cardId,
+                postId: postId,
+                rawText: boundedRawText,
+                kind: item.kind,
+                category: item.category,
+                urgency: item.urgency,
+                summary: finalSummary,
+                peopleCount: peopleInt,
+                street: streetStr,
+                authorUid: authorUid,
+                authorName: boundedAuthorName,
+                clientCreatedAt: cardClientCreatedAt
+            )
+            let signature = try signer.sign(payload)
+            let normalizedAiSource: AiSource = aiSource == .onDevice ? .onDevice : .cloud
+
+            var cardData = Self.makeCardFirestoreFields(
+                postId: postId,
+                rawText: boundedRawText,
+                kind: item.kind,
+                category: item.category,
+                urgency: item.urgency,
+                summary: finalSummary,
+                peopleCount: peopleInt,
+                locationHint: locationStr,
+                street: streetStr,
+                duplicateOf: nil,
+                geo: nil,
+                status: .open,
+                statusUpdatedAt: cardClientCreatedAt,
+                aiSource: normalizedAiSource,
+                routeCode: routeCode,
+                routeReason: boundedRouteReason,
+                fallbackReason: fallbackReason.map { String($0.prefix(240)) },
+                latencyMs: max(0, latencyMs),
+                modelVersion: boundedModel.isEmpty ? nil : boundedModel,
+                authorUid: authorUid,
+                authorName: boundedAuthorName,
+                clientCreatedAt: cardClientCreatedAt,
+                authorKey: signature.authorKey,
+                sig: signature.sig
+            )
+            cardData["createdAt"] = FieldValue.serverTimestamp()
+            batch.setData(cardData, forDocument: cardRef)
         }
 
         try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
@@ -235,9 +269,148 @@ final class BoardRepository {
         onDeferredError: (@MainActor (Error) -> Void)? = nil
     ) async throws {
         let cardRef = db.collection("boards").document(boardId).collection("cards").document(cardId)
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
         try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
-            try await cardRef.updateData(["status": status.rawValue])
+            try await cardRef.updateData([
+                "status": status.rawValue,
+                "statusUpdatedAt": nowMs,
+            ])
         }
+    }
+
+    func markDuplicate(
+        boardId: String,
+        cardId: String,
+        duplicateOfId: String,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        let cardRef = db.collection("boards").document(boardId).collection("cards").document(cardId)
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await cardRef.updateData([
+                "duplicateOf": duplicateOfId,
+            ])
+        }
+    }
+
+    func markMatchedPair(
+        boardId: String,
+        cardAId: String,
+        cardBId: String,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        let cardsCol = db.collection("boards").document(boardId).collection("cards")
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        let batch = db.batch()
+        batch.updateData([
+            "status": CardStatus.matched.rawValue,
+            "statusUpdatedAt": nowMs,
+        ], forDocument: cardsCol.document(cardAId))
+        batch.updateData([
+            "status": CardStatus.matched.rawValue,
+            "statusUpdatedAt": nowMs,
+        ], forDocument: cardsCol.document(cardBId))
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await batch.commit()
+        }
+    }
+
+    func upsertRelayedCards(
+        boardId: String,
+        cards: [RelayCard],
+        localUid: String,
+        localDisplayName: String,
+        existingCardsById: [String: CardDoc],
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws -> RelayUpsertResult {
+        guard !cards.isEmpty else {
+            return RelayUpsertResult(insertedIds: [], updatedIds: [])
+        }
+
+        let cardsCol = db.collection("boards").document(boardId).collection("cards")
+        let batch = db.batch()
+        var insertedIds: [String] = []
+        var updatedIds: [String] = []
+        let boundedRelayerName = String(localDisplayName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        let relayerName = boundedRelayerName.isEmpty ? "Neighbor" : boundedRelayerName
+
+        for card in cards {
+            let cardRef = cardsCol.document(card.id)
+            if let existing = existingCardsById[card.id] {
+                let existingUpdatedAt = existing.statusUpdatedAt ?? existing.clientCreatedAt
+                let mergedStatus = RelayProtocol.mergeStatus(
+                    localStatus: existing.status,
+                    localUpdatedAt: existingUpdatedAt,
+                    remoteStatus: card.status,
+                    remoteUpdatedAt: card.statusUpdatedAt
+                )
+                let mergedDuplicate = RelayProtocol.mergeDuplicateOf(
+                    local: existing.duplicateOf,
+                    remote: card.duplicateOf
+                )
+
+                var updates: [String: Any] = [:]
+                if mergedStatus.status != existing.status || mergedStatus.updatedAt != existingUpdatedAt {
+                    updates["status"] = mergedStatus.status.rawValue
+                    updates["statusUpdatedAt"] = mergedStatus.updatedAt
+                }
+                if mergedDuplicate != existing.duplicateOf, let mergedDuplicate {
+                    updates["duplicateOf"] = mergedDuplicate
+                }
+                if !updates.isEmpty {
+                    batch.updateData(updates, forDocument: cardRef)
+                    updatedIds.append(card.id)
+                }
+            } else {
+                var cardData = Self.makeCardFirestoreFields(
+                    postId: card.postId,
+                    rawText: String(card.rawText.prefix(2000)),
+                    kind: card.kind,
+                    category: card.category,
+                    urgency: card.urgency,
+                    summary: Validator.clampSummary(card.summary),
+                    peopleCount: card.peopleCount.map { min(max($0, 1), Validator.maxPeopleCount) },
+                    locationHint: card.locationHint.flatMap { Validator.normalizeLocationHint($0) },
+                    street: card.street.flatMap { Validator.normalizeLocationHint($0) },
+                    duplicateOf: card.duplicateOf,
+                    geo: card.geo,
+                    status: card.status,
+                    statusUpdatedAt: card.statusUpdatedAt,
+                    aiSource: card.aiSource == .onDevice ? .onDevice : .cloud,
+                    routeCode: card.routeCode,
+                    routeReason: String(card.routeReason.prefix(160)),
+                    fallbackReason: card.fallbackReason.map { String($0.prefix(240)) },
+                    latencyMs: card.latencyMs.map { max(0, $0) },
+                    modelVersion: card.modelVersion.map { String($0.prefix(80)) },
+                    authorUid: card.authorUid,
+                    authorName: String(card.authorName.prefix(60)),
+                    clientCreatedAt: card.clientCreatedAt,
+                    authorKey: card.authorKey,
+                    sig: card.sig,
+                    sortedByName: card.sortedByName,
+                    sortedByKey: card.sortedByKey,
+                    sortedBySig: card.sortedBySig
+                )
+                if card.authorUid != localUid {
+                    cardData["relayedBy"] = localUid
+                    cardData["relayedByName"] = relayerName
+                    cardData["relayHops"] = min(max(card.relayHops + 1, 1), RelayProtocol.maxRelayHops)
+                }
+                // Omit createdAt and use merge: true so re-uploading an existing doc passes rules cleanly.
+                batch.setData(cardData, forDocument: cardRef, merge: true)
+                insertedIds.append(card.id)
+            }
+        }
+
+        if !insertedIds.isEmpty || !updatedIds.isEmpty {
+            try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+                try await batch.commit()
+            }
+        }
+
+        return RelayUpsertResult(insertedIds: insertedIds, updatedIds: updatedIds)
     }
 
     func setNetworkEnabled(_ enabled: Bool) async {
@@ -329,36 +502,59 @@ final class BoardRepository {
         let clampedItems = Array(items.prefix(Validator.maxCards))
 
         for (index, item) in clampedItems.enumerated() {
-            let cardRef = db.collection("boards").document(boardId).collection("cards").document("\(post.id)_\(index)")
+            let cardId = "\(post.id)_\(index)"
+            let cardRef = db.collection("boards").document(boardId).collection("cards").document(cardId)
             let cardSummary = Validator.clampSummary(item.summary)
             let finalSummary = cardSummary.isEmpty ? "Neighborhood update" : cardSummary
-            let peopleValue: Any = item.peopleCount.map { min(max($0, 1), Validator.maxPeopleCount) } ?? NSNull()
-            let locationValue: Any = item.locationHint.flatMap { Validator.normalizeLocationHint($0) } ?? NSNull()
-            let streetValue: Any = item.street.flatMap { Validator.normalizeLocationHint($0) } ?? NSNull()
+            let peopleInt = item.peopleCount.map { min(max($0, 1), Validator.maxPeopleCount) }
+            let locationStr = item.locationHint.flatMap { Validator.normalizeLocationHint($0) }
+            let streetStr = item.street.flatMap { Validator.normalizeLocationHint($0) }
+            let cardClientCreatedAt = post.clientCreatedAt + Int64(index)
 
-            batch.setData([
-                "postId": post.id,
-                "rawText": post.rawText,
-                "kind": item.kind.rawValue,
-                "category": item.category.rawValue,
-                "urgency": item.urgency.rawValue,
-                "summary": finalSummary,
-                "peopleCount": peopleValue,
-                "locationHint": locationValue,
-                "street": streetValue,
-                "geo": NSNull(),
-                "status": CardStatus.open.rawValue,
-                "aiSource": AiSource.cloud.rawValue,
-                "routeCode": routeCode.rawValue,
-                "routeReason": boundedRouteReason,
-                "fallbackReason": boundedFallback,
-                "latencyMs": max(0, latencyMs),
-                "modelVersion": boundedModel,
-                "authorUid": post.authorUid,
-                "authorName": post.authorName,
-                "clientCreatedAt": post.clientCreatedAt + Int64(index),
-                "createdAt": FieldValue.serverTimestamp(),
-            ], forDocument: cardRef)
+            let payload = SignedCardPayload(
+                id: cardId,
+                postId: post.id,
+                rawText: post.rawText,
+                kind: item.kind,
+                category: item.category,
+                urgency: item.urgency,
+                summary: finalSummary,
+                peopleCount: peopleInt,
+                street: streetStr,
+                authorUid: post.authorUid,
+                authorName: post.authorName,
+                clientCreatedAt: cardClientCreatedAt
+            )
+            let signature = try signer.sign(payload)
+
+            var cardData = Self.makeCardFirestoreFields(
+                postId: post.id,
+                rawText: post.rawText,
+                kind: item.kind,
+                category: item.category,
+                urgency: item.urgency,
+                summary: finalSummary,
+                peopleCount: peopleInt,
+                locationHint: locationStr,
+                street: streetStr,
+                duplicateOf: nil,
+                geo: nil,
+                status: .open,
+                statusUpdatedAt: cardClientCreatedAt,
+                aiSource: .cloud,
+                routeCode: routeCode,
+                routeReason: boundedRouteReason,
+                fallbackReason: fallbackReason.map { String($0.prefix(240)) },
+                latencyMs: max(0, latencyMs),
+                modelVersion: boundedModel.isEmpty ? nil : boundedModel,
+                authorUid: post.authorUid,
+                authorName: post.authorName,
+                clientCreatedAt: cardClientCreatedAt,
+                authorKey: signature.authorKey,
+                sig: signature.sig
+            )
+            cardData["createdAt"] = FieldValue.serverTimestamp()
+            batch.setData(cardData, forDocument: cardRef)
         }
 
         batch.updateData([
@@ -374,6 +570,98 @@ final class BoardRepository {
         ], forDocument: postRef)
 
         try await batch.commit()
+    }
+
+    func completePendingPostFromNeighbor(
+        boardId: String,
+        post: PostDoc,
+        verifiedItems: [VerifiedBorrowedCardDraft],
+        sorterName: String,
+        sorterKey: String,
+        modelVersion: String,
+        latencyMs: Int,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        guard !verifiedItems.isEmpty else { return }
+
+        let batch = db.batch()
+        let postRef = db.collection("boards").document(boardId).collection("posts").document(post.id)
+        let boundedSorterName = String(sorterName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+        let safeSorterName = boundedSorterName.isEmpty ? "Neighbor" : boundedSorterName
+        let boundedRouteReason = String("Borrowed \(safeSorterName)'s on-device model offline".prefix(160))
+        let boundedModel = String(modelVersion.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        let boundedAuthorName = String(post.authorName.prefix(60))
+
+        for verified in verifiedItems {
+            let item = verified.draft
+            let cardRef = db.collection("boards").document(boardId).collection("cards").document(verified.cardId)
+            let payload = SignedCardPayload(
+                id: verified.cardId,
+                postId: post.id,
+                rawText: post.rawText,
+                kind: item.kind,
+                category: item.category,
+                urgency: item.urgency,
+                summary: item.summary,
+                peopleCount: item.peopleCount,
+                street: item.street,
+                authorUid: post.authorUid,
+                authorName: boundedAuthorName,
+                clientCreatedAt: verified.cardClientCreatedAt
+            )
+            let signature = try signer.sign(payload)
+
+            var cardData = Self.makeCardFirestoreFields(
+                postId: post.id,
+                rawText: post.rawText,
+                kind: item.kind,
+                category: item.category,
+                urgency: item.urgency,
+                summary: item.summary,
+                peopleCount: item.peopleCount,
+                locationHint: item.locationHint,
+                street: item.street,
+                duplicateOf: nil,
+                geo: nil,
+                status: .open,
+                statusUpdatedAt: verified.cardClientCreatedAt,
+                aiSource: .onDevice,
+                routeCode: .neighborDevice,
+                routeReason: boundedRouteReason,
+                fallbackReason: nil,
+                latencyMs: max(0, latencyMs),
+                modelVersion: boundedModel.isEmpty ? nil : boundedModel,
+                authorUid: post.authorUid,
+                authorName: boundedAuthorName,
+                clientCreatedAt: verified.cardClientCreatedAt,
+                authorKey: signature.authorKey,
+                sig: signature.sig,
+                sortedByName: safeSorterName,
+                sortedByKey: sorterKey,
+                sortedBySig: verified.cardSortSig
+            )
+            cardData["createdAt"] = FieldValue.serverTimestamp()
+            batch.setData(cardData, forDocument: cardRef)
+        }
+
+        batch.updateData([
+            "aiSource": AiSource.onDevice.rawValue,
+            "routeCode": RouteCode.neighborDevice.rawValue,
+            "routeReason": boundedRouteReason,
+            "fallbackReason": NSNull(),
+            "latencyMs": max(0, latencyMs),
+            "modelVersion": boundedModel,
+            "cardCount": verifiedItems.count,
+            "sortedByName": safeSorterName,
+            "sortedByKey": sorterKey,
+            "claimedBy": NSNull(),
+            "claimedAt": NSNull(),
+        ], forDocument: postRef)
+
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await batch.commit()
+        }
     }
 
     func releasePendingPostClaim(boardId: String, postId: String, clientId: String) async {
@@ -457,7 +745,9 @@ final class BoardRepository {
             claimedAt: asInt64(data["claimedAt"]),
             clientCreatedAt: clientCreatedAt,
             createdAtMs: createdAtMs,
-            hasPendingWrites: hasPendingWrites
+            hasPendingWrites: hasPendingWrites,
+            sortedByName: asNonEmptyString(data["sortedByName"]),
+            sortedByKey: asNonEmptyString(data["sortedByKey"])
         )
     }
 
@@ -479,6 +769,7 @@ final class BoardRepository {
             locationHint: asNonEmptyString(data["locationHint"]),
             street: asNonEmptyString(data["street"]),
             duplicateOf: asNonEmptyString(data["duplicateOf"]),
+            geo: parseGeo(data["geo"]),
             status: CardStatus(rawValue: (data["status"] as? String) ?? "") ?? .open,
             aiSource: rawAi == .onDevice ? .onDevice : .cloud,
             routeCode: RouteCode(rawValue: (data["routeCode"] as? String) ?? "") ?? .onDeviceUnavailable,
@@ -490,8 +781,104 @@ final class BoardRepository {
             authorName: asNonEmptyString(data["authorName"]) ?? "Neighbor",
             clientCreatedAt: clientCreatedAt,
             createdAtMs: createdAtMs,
-            hasPendingWrites: hasPendingWrites
+            hasPendingWrites: hasPendingWrites,
+            authorKey: asNonEmptyString(data["authorKey"]),
+            sig: asNonEmptyString(data["sig"]),
+            relayedBy: asNonEmptyString(data["relayedBy"]),
+            relayedByName: asNonEmptyString(data["relayedByName"]),
+            relayHops: asInt(data["relayHops"]),
+            statusUpdatedAt: asInt64(data["statusUpdatedAt"]),
+            sortedByName: asNonEmptyString(data["sortedByName"]),
+            sortedByKey: asNonEmptyString(data["sortedByKey"]),
+            sortedBySig: asNonEmptyString(data["sortedBySig"])
         )
+    }
+
+    private static func makeCardFirestoreFields(
+        postId: String,
+        rawText: String,
+        kind: CardKind,
+        category: CardCategory,
+        urgency: CardUrgency,
+        summary: String,
+        peopleCount: Int?,
+        locationHint: String?,
+        street: String?,
+        duplicateOf: String?,
+        geo: CardGeoPoint?,
+        status: CardStatus,
+        statusUpdatedAt: Int64,
+        aiSource: AiSource,
+        routeCode: RouteCode,
+        routeReason: String,
+        fallbackReason: String?,
+        latencyMs: Int?,
+        modelVersion: String?,
+        authorUid: String,
+        authorName: String,
+        clientCreatedAt: Int64,
+        authorKey: String,
+        sig: String,
+        sortedByName: String? = nil,
+        sortedByKey: String? = nil,
+        sortedBySig: String? = nil
+    ) -> [String: Any] {
+        let geoValue: Any = geo.map { ["lat": $0.lat, "lng": $0.lng, "accuracyM": $0.accuracyM] } ?? NSNull()
+        var dict: [String: Any] = [
+            "postId": postId,
+            "rawText": rawText,
+            "kind": kind.rawValue,
+            "category": category.rawValue,
+            "urgency": urgency.rawValue,
+            "summary": summary.isEmpty ? "Neighborhood update" : summary,
+            "peopleCount": peopleCount ?? NSNull(),
+            "locationHint": locationHint ?? NSNull(),
+            "street": street ?? NSNull(),
+            "geo": geoValue,
+            "status": status.rawValue,
+            "statusUpdatedAt": statusUpdatedAt,
+            "aiSource": aiSource.rawValue,
+            "routeCode": routeCode.rawValue,
+            "routeReason": routeReason,
+            "fallbackReason": fallbackReason ?? NSNull(),
+            "latencyMs": latencyMs ?? NSNull(),
+            "modelVersion": modelVersion ?? NSNull(),
+            "authorUid": authorUid,
+            "authorName": authorName,
+            "clientCreatedAt": clientCreatedAt,
+            "authorKey": authorKey,
+            "sig": sig,
+        ]
+        if let duplicateOf, !duplicateOf.isEmpty {
+            dict["duplicateOf"] = duplicateOf
+        }
+        if let sortedByName, !sortedByName.isEmpty {
+            dict["sortedByName"] = String(sortedByName.prefix(60))
+        }
+        if let sortedByKey, !sortedByKey.isEmpty {
+            dict["sortedByKey"] = sortedByKey
+        }
+        if let sortedBySig, !sortedBySig.isEmpty {
+            dict["sortedBySig"] = sortedBySig
+        }
+        return dict
+    }
+
+    private static func parseGeo(_ value: Any?) -> CardGeoPoint? {
+        guard let map = value as? [String: Any],
+              let lat = asDouble(map["lat"]),
+              let lng = asDouble(map["lng"]),
+              let accuracyM = asDouble(map["accuracyM"]) else {
+            return nil
+        }
+        return CardGeoPoint(lat: lat, lng: lng, accuracyM: accuracyM)
+    }
+
+    private static func asDouble(_ value: Any?) -> Double? {
+        guard let num = value as? NSNumber else { return nil }
+        if CFGetTypeID(num) == CFBooleanGetTypeID() { return nil }
+        let dbl = num.doubleValue
+        return dbl.isFinite ? dbl : nil
     }
 
     private static func asNonEmptyString(_ value: Any?) -> String? {

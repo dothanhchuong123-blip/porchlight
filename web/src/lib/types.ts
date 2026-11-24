@@ -48,7 +48,9 @@ export type RouteCode =
   | "simulated_offline_device"
   | "simulated_offline_queued"
   | "cloud_retry_invalid_output"
-  | "cloud_error_queued";
+  | "cloud_error_queued"
+  | "neighbor_device"
+  | "remote_config_force_cloud";
 
 export interface RouteDecision {
   route: RouteTarget;
@@ -106,6 +108,8 @@ export interface PostDoc {
   clientCreatedAt: number;
   createdAtMs: number;
   hasPendingWrites: boolean;
+  sortedByName?: string | null;
+  sortedByKey?: string | null;
 }
 
 export interface CardDoc {
@@ -133,6 +137,15 @@ export interface CardDoc {
   clientCreatedAt: number;
   createdAtMs: number;
   hasPendingWrites: boolean;
+  authorKey?: string | null;
+  sig?: string | null;
+  relayedBy?: string | null;
+  relayedByName?: string | null;
+  relayHops?: number | null;
+  statusUpdatedAt?: number | null;
+  sortedByName?: string | null;
+  sortedByKey?: string | null;
+  sortedBySig?: string | null;
 }
 
 export interface OptimisticStructuringItem {
@@ -174,4 +187,32 @@ export interface ReviewDoc {
   changes: ReviewChange[];
   reviewedAt: number | null;
   outcome: ReviewOutcome | null;
+}
+
+export type MatchStatus = "suggested" | "accepted" | "dismissed";
+
+export interface BriefDoc {
+  id: string;
+  headline: string;
+  text: string;
+  postCount: number;
+  model: string;
+  latencyMs: number | null;
+  createdBy: string;
+  clientCreatedAt: number;
+}
+
+export interface MatchDoc {
+  id: string;
+  briefId: string;
+  needId: string;
+  offerId: string;
+  reason: string;
+  quoteNeed: string;
+  quoteOffer: string;
+  distanceM: number | null;
+  status: MatchStatus;
+  model: string;
+  createdBy: string;
+  clientCreatedAt: number;
 }

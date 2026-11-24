@@ -8,6 +8,7 @@ export interface RouteInput {
   onDeviceStatus: OnDeviceStatus;
   isOnline: boolean;
   simulatedOffline?: boolean;
+  forceCloud?: boolean;
 }
 
 const LETTER_RE = /\p{L}/gu;
@@ -75,6 +76,13 @@ export function routeNote(input: RouteInput): RouteDecision {
     }
     if (unsupportedLang) {
       return { route: "cloud", code: "language", reason: "Language" };
+    }
+    if (input.forceCloud) {
+      return {
+        route: "cloud",
+        code: "remote_config_force_cloud",
+        reason: "Routed to cloud by Remote Config",
+      };
     }
     if (input.onDeviceStatus === "available") {
       return { route: "on_device", code: "on_device_ready", reason: "On-device model ready" };

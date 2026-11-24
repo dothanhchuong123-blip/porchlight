@@ -13,10 +13,17 @@
 		0D7E19CCD3C9D83F4D064EEA /* BoardRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCFFC4C606A021AD503A4CEC /* BoardRepository.swift */; };
 		0D86D6063C553EF500F18FBE /* Router.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE12F5C833D50A3A67A83934 /* Router.swift */; };
 		12F686F7B09AF0F9D59BF930 /* BoardTallyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E13D6470B276ACDECB47CF38 /* BoardTallyTests.swift */; };
+		2A5071377BB58084B44165B6 /* ComputeLending.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ABBE48948256816FE8C8EDB /* ComputeLending.swift */; };
 		2BB9D7DE5482EA4B3685F926 /* CardDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F600B5BFBE7F822DBFAD77E /* CardDetailSheet.swift */; };
+		32A49CB93C0E75EE761CBF40 /* MergeAdvisorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CBB25C132F4FFB7DDFCF94 /* MergeAdvisorTests.swift */; };
+		351D7387D1FBD45F7E34806D /* RelayScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD02FB153CF69B3BAB4BEC61 /* RelayScreen.swift */; };
 		360B202A666E74AF192EA3A9 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = 5BC4EDB69F5914D8857B7380 /* GoogleService-Info.plist */; };
+		4BF73B191C886D636D6F83E9 /* RelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89ADCCB294B574B89A8986DF /* RelayProtocol.swift */; };
+		56DB3FE6D393B0C20AF95457 /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 955B4C1FA99C88AFFF2EC050 /* libz.tbd */; };
 		57D856D0CEFCAA12D3C079EE /* PorchlightApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6296D8F87C79AFA8C1F0FA1 /* PorchlightApp.swift */; };
+		5AEC7E0D38FC24F55107EE6A /* CardSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3020C93CD86E28F865DCA6DC /* CardSigner.swift */; };
 		60A7B26E371597AB10AA1278 /* ValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57375DB5EE4457CE665D0F54 /* ValidatorTests.swift */; };
+		62CA93F1830F954467CFCF68 /* RelayProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D6B175E34894DC45CC7527 /* RelayProtocolTests.swift */; };
 		68D907E531481D9CBF5C5108 /* CardRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5357B552EFF6427E205B212 /* CardRowView.swift */; };
 		6A6BBEB73753EA83BD4F95FE /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 8A3EF328479A8619D4975DAA /* FirebaseCore */; };
 		6C3B0AA8DFD8927EDE448856 /* AppStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 221D7CB3B1EA12A48EC0AC5A /* AppStore.swift */; };
@@ -33,15 +40,22 @@
 		A8A90ABDD312DF2FB2F57773 /* BoardScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23A0F5295B7E8B1882A2E160 /* BoardScreen.swift */; };
 		A9576C11ACA8CDA4318610ED /* AuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1738F3F91D7CC9823E7E2ED0 /* AuthService.swift */; };
 		AA429897E85AD37D98715993 /* AtkinsonHyperlegibleNext-Italic.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 9219E432B40D4C67B189AA69 /* AtkinsonHyperlegibleNext-Italic.ttf */; };
+		BB495ED8AB08C98C5C448F46 /* ComputeLendingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F4179BFE0194595B5F162B4 /* ComputeLendingTests.swift */; };
+		C044F7AAC4993E68A469A711 /* RelayService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 772150F7F630EA64E266D5C1 /* RelayService.swift */; };
 		C3018D12184B016D07CB4E9A /* RouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D439BF998502E23879D2C5C /* RouterTests.swift */; };
 		C8F071B5863A7007A66BEAB3 /* AtkinsonHyperlegibleNext-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6E2FF739587D571E89A211E2 /* AtkinsonHyperlegibleNext-Medium.ttf */; };
 		CB4985C3E8C59FCF9D1FA525 /* ATKINSON-HYPERLEGIBLE-NEXT-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = A78FB7256A5821236B415A93 /* ATKINSON-HYPERLEGIBLE-NEXT-OFL.txt */; };
 		D9C389FAC37C6014F9BCDBEF /* AtkinsonHyperlegibleNext-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 39B52F70F9AF3A62C5EEC8AF /* AtkinsonHyperlegibleNext-SemiBold.ttf */; };
+		DBFCBD726F43755E20B01233 /* RemoteConfigService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13B3854947D74EA9139C771F /* RemoteConfigService.swift */; };
+		EEA537D766C2BC664284E85F /* MergePromptAndSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = A84BFF0CCDE7EB374275541E /* MergePromptAndSchema.swift */; };
+		F149EAEEA8EA9B1855CC46D4 /* CardSignerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 830BCD33E17C5B80AF079564 /* CardSignerTests.swift */; };
 		F46F89281062F913D4CB26C9 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = CABA86EA177E5E0019BE5CAE /* FirebaseAppCheck */; };
 		F790F407164B5F2E84CFEFA9 /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879B4A14F9B4B3B90B41630B /* NetworkMonitor.swift */; };
 		F80D377CD9E01CEFEFFBC492 /* PendingQueueService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20ED59DA0B4EE475E2865179 /* PendingQueueService.swift */; };
+		F85DE769F3F03412C1D737C6 /* MergeAdvisor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EB102A634F12C490D4A22B9 /* MergeAdvisor.swift */; };
 		F8E355FF66FEF7F7D51FFDFD /* StructurerPromptAndSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5503DF72A5A4EC4DFFD1E1FF /* StructurerPromptAndSchema.swift */; };
 		FA5ACC9183708445536AD88C /* AtkinsonHyperlegibleNext-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 63B26D277CEBC36E4ABD68A1 /* AtkinsonHyperlegibleNext-Regular.ttf */; };
+		FAE6859CAFE9BCD85531010C /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = E092B344984A7A5C9ED1BFD6 /* FirebaseRemoteConfig */; };
 		FD80A991F03FBB7099B3796A /* PorchlightE2ETests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35E564351280685A8144AB1A /* PorchlightE2ETests.swift */; };
 /* End PBXBuildFile section */
 
@@ -64,14 +78,18 @@
 
 /* Begin PBXFileReference section */
 		0D439BF998502E23879D2C5C /* RouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterTests.swift; sourceTree = "<group>"; };
+		13B3854947D74EA9139C771F /* RemoteConfigService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConfigService.swift; sourceTree = "<group>"; };
 		1738F3F91D7CC9823E7E2ED0 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
+		1ABBE48948256816FE8C8EDB /* ComputeLending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputeLending.swift; sourceTree = "<group>"; };
 		1F600B5BFBE7F822DBFAD77E /* CardDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardDetailSheet.swift; sourceTree = "<group>"; };
 		20ED59DA0B4EE475E2865179 /* PendingQueueService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingQueueService.swift; sourceTree = "<group>"; };
 		221D7CB3B1EA12A48EC0AC5A /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		23A0F5295B7E8B1882A2E160 /* BoardScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardScreen.swift; sourceTree = "<group>"; };
 		28A46293DF30B854E5CF0673 /* PorchlightModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PorchlightModels.swift; sourceTree = "<group>"; };
+		3020C93CD86E28F865DCA6DC /* CardSigner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardSigner.swift; sourceTree = "<group>"; };
 		35E564351280685A8144AB1A /* PorchlightE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PorchlightE2ETests.swift; sourceTree = "<group>"; };
 		36815C9DF50A14D6ED8BB38F /* Porchlight.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Porchlight.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		37CBB25C132F4FFB7DDFCF94 /* MergeAdvisorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MergeAdvisorTests.swift; sourceTree = "<group>"; };
 		39B52F70F9AF3A62C5EEC8AF /* AtkinsonHyperlegibleNext-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-SemiBold.ttf"; sourceTree = "<group>"; };
 		4DB7956F8C5CE4BE5F987459 /* DisplayHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayHelpers.swift; sourceTree = "<group>"; };
 		5503DF72A5A4EC4DFFD1E1FF /* StructurerPromptAndSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructurerPromptAndSchema.swift; sourceTree = "<group>"; };
@@ -80,18 +98,27 @@
 		5BC4EDB69F5914D8857B7380 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		601F6B3B7705CFB52B858102 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		63B26D277CEBC36E4ABD68A1 /* AtkinsonHyperlegibleNext-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Regular.ttf"; sourceTree = "<group>"; };
+		65D6B175E34894DC45CC7527 /* RelayProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayProtocolTests.swift; sourceTree = "<group>"; };
 		6E2FF739587D571E89A211E2 /* AtkinsonHyperlegibleNext-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Medium.ttf"; sourceTree = "<group>"; };
+		772150F7F630EA64E266D5C1 /* RelayService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayService.swift; sourceTree = "<group>"; };
+		830BCD33E17C5B80AF079564 /* CardSignerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardSignerTests.swift; sourceTree = "<group>"; };
 		879B4A14F9B4B3B90B41630B /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
+		89ADCCB294B574B89A8986DF /* RelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayProtocol.swift; sourceTree = "<group>"; };
 		8A45C627A4C0E12F465628A5 /* StructurerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructurerTests.swift; sourceTree = "<group>"; };
 		90D53EB997F8BD1A4A99B72F /* DemoSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSheet.swift; sourceTree = "<group>"; };
 		9219E432B40D4C67B189AA69 /* AtkinsonHyperlegibleNext-Italic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Italic.ttf"; sourceTree = "<group>"; };
+		955B4C1FA99C88AFFF2EC050 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
+		9EB102A634F12C490D4A22B9 /* MergeAdvisor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MergeAdvisor.swift; sourceTree = "<group>"; };
+		9F4179BFE0194595B5F162B4 /* ComputeLendingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputeLendingTests.swift; sourceTree = "<group>"; };
 		A38A2557B565854A2752002B /* PorchlightTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PorchlightTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A78FB7256A5821236B415A93 /* ATKINSON-HYPERLEGIBLE-NEXT-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ATKINSON-HYPERLEGIBLE-NEXT-OFL.txt"; sourceTree = "<group>"; };
+		A84BFF0CCDE7EB374275541E /* MergePromptAndSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MergePromptAndSchema.swift; sourceTree = "<group>"; };
 		AA88DD1E0BBAFF55DABB5082 /* PorchlightTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PorchlightTheme.swift; sourceTree = "<group>"; };
 		AE12F5C833D50A3A67A83934 /* Router.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Router.swift; sourceTree = "<group>"; };
 		B642E2FA1133B129C526DAB6 /* AtkinsonHyperlegibleNext-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Bold.ttf"; sourceTree = "<group>"; };
 		B973C6CC5413AD53F49501F2 /* ComposeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeSheet.swift; sourceTree = "<group>"; };
 		BCFFC4C606A021AD503A4CEC /* BoardRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoardRepository.swift; sourceTree = "<group>"; };
+		BD02FB153CF69B3BAB4BEC61 /* RelayScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayScreen.swift; sourceTree = "<group>"; };
 		BE9EDDF59551427E795B8F39 /* PorchlightUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PorchlightUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5357B552EFF6427E205B212 /* CardRowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardRowView.swift; sourceTree = "<group>"; };
 		D6296D8F87C79AFA8C1F0FA1 /* PorchlightApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PorchlightApp.swift; sourceTree = "<group>"; };
@@ -105,11 +132,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				56DB3FE6D393B0C20AF95457 /* libz.tbd in Frameworks */,
 				6A6BBEB73753EA83BD4F95FE /* FirebaseCore in Frameworks */,
 				86758DE1C37A262937EFB1BC /* FirebaseAuth in Frameworks */,
 				97FE71246559F75066D0B3DD /* FirebaseFirestore in Frameworks */,
 				F46F89281062F913D4CB26C9 /* FirebaseAppCheck in Frameworks */,
 				089F80CCC4A9636300817333 /* FirebaseAILogic in Frameworks */,
+				FAE6859CAFE9BCD85531010C /* FirebaseRemoteConfig in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -131,6 +160,7 @@
 				F532BF0B2AFF6B8915EE09EA /* Porchlight */,
 				92FFE33DC2E34457136C6891 /* PorchlightTests */,
 				D20E3ECA7F7F8D0F143B4DF3 /* PorchlightUITests */,
+				4F7BAA7DD40BBE897B8C0991 /* Frameworks */,
 				DEE6890F79E6EEA29225D456 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -151,6 +181,14 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		4F7BAA7DD40BBE897B8C0991 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				955B4C1FA99C88AFFF2EC050 /* libz.tbd */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		6090C56BA4658862C183ADF0 /* Models */ = {
 			isa = PBXGroup;
 			children = (
@@ -162,7 +200,10 @@
 		895923AB583E57880F150CB6 /* Domain */ = {
 			isa = PBXGroup;
 			children = (
+				3020C93CD86E28F865DCA6DC /* CardSigner.swift */,
+				1ABBE48948256816FE8C8EDB /* ComputeLending.swift */,
 				4DB7956F8C5CE4BE5F987459 /* DisplayHelpers.swift */,
+				89ADCCB294B574B89A8986DF /* RelayProtocol.swift */,
 				AE12F5C833D50A3A67A83934 /* Router.swift */,
 				F761B1A6642C35A4C5E45A20 /* Validator.swift */,
 			);
@@ -173,6 +214,10 @@
 			isa = PBXGroup;
 			children = (
 				E13D6470B276ACDECB47CF38 /* BoardTallyTests.swift */,
+				830BCD33E17C5B80AF079564 /* CardSignerTests.swift */,
+				9F4179BFE0194595B5F162B4 /* ComputeLendingTests.swift */,
+				37CBB25C132F4FFB7DDFCF94 /* MergeAdvisorTests.swift */,
+				65D6B175E34894DC45CC7527 /* RelayProtocolTests.swift */,
 				0D439BF998502E23879D2C5C /* RouterTests.swift */,
 				8A45C627A4C0E12F465628A5 /* StructurerTests.swift */,
 				57375DB5EE4457CE665D0F54 /* ValidatorTests.swift */,
@@ -202,6 +247,7 @@
 				B973C6CC5413AD53F49501F2 /* ComposeSheet.swift */,
 				90D53EB997F8BD1A4A99B72F /* DemoSheet.swift */,
 				5A7B460DA3E56DA49FC8DBBA /* FirstRunView.swift */,
+				BD02FB153CF69B3BAB4BEC61 /* RelayScreen.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -213,6 +259,8 @@
 				BCFFC4C606A021AD503A4CEC /* BoardRepository.swift */,
 				879B4A14F9B4B3B90B41630B /* NetworkMonitor.swift */,
 				20ED59DA0B4EE475E2865179 /* PendingQueueService.swift */,
+				772150F7F630EA64E266D5C1 /* RelayService.swift */,
+				13B3854947D74EA9139C771F /* RemoteConfigService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -246,6 +294,8 @@
 		EC68ECDD0DE37BADCB82BD33 /* AI */ = {
 			isa = PBXGroup;
 			children = (
+				9EB102A634F12C490D4A22B9 /* MergeAdvisor.swift */,
+				A84BFF0CCDE7EB374275541E /* MergePromptAndSchema.swift */,
 				F7CE7BB8E2D30790E5560587 /* NoteStructurer.swift */,
 				5503DF72A5A4EC4DFFD1E1FF /* StructurerPromptAndSchema.swift */,
 			);
@@ -327,6 +377,7 @@
 				FA5C926BD11A0AB48A03B0E9 /* FirebaseFirestore */,
 				CABA86EA177E5E0019BE5CAE /* FirebaseAppCheck */,
 				E3F452C276F85B8149317E4C /* FirebaseAILogic */,
+				E092B344984A7A5C9ED1BFD6 /* FirebaseRemoteConfig */,
 			);
 			productName = Porchlight;
 			productReference = 36815C9DF50A14D6ED8BB38F /* Porchlight.app */;
@@ -393,6 +444,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				12F686F7B09AF0F9D59BF930 /* BoardTallyTests.swift in Sources */,
+				F149EAEEA8EA9B1855CC46D4 /* CardSignerTests.swift in Sources */,
+				BB495ED8AB08C98C5C448F46 /* ComputeLendingTests.swift in Sources */,
+				32A49CB93C0E75EE761CBF40 /* MergeAdvisorTests.swift in Sources */,
+				62CA93F1830F954467CFCF68 /* RelayProtocolTests.swift in Sources */,
 				C3018D12184B016D07CB4E9A /* RouterTests.swift in Sources */,
 				91E306FAE282A09A59AB133D /* StructurerTests.swift in Sources */,
 				60A7B26E371597AB10AA1278 /* ValidatorTests.swift in Sources */,
@@ -409,16 +464,24 @@
 				A8A90ABDD312DF2FB2F57773 /* BoardScreen.swift in Sources */,
 				2BB9D7DE5482EA4B3685F926 /* CardDetailSheet.swift in Sources */,
 				68D907E531481D9CBF5C5108 /* CardRowView.swift in Sources */,
+				5AEC7E0D38FC24F55107EE6A /* CardSigner.swift in Sources */,
 				7134A0DC84A2CB991149A31A /* ComposeSheet.swift in Sources */,
+				2A5071377BB58084B44165B6 /* ComputeLending.swift in Sources */,
 				7D31DAAFD15AE89BE5497A9C /* DemoSheet.swift in Sources */,
 				8A288CECD8B45B4DAD64E6C1 /* DisplayHelpers.swift in Sources */,
 				77018395FE579A416533B1A5 /* FirstRunView.swift in Sources */,
+				F85DE769F3F03412C1D737C6 /* MergeAdvisor.swift in Sources */,
+				EEA537D766C2BC664284E85F /* MergePromptAndSchema.swift in Sources */,
 				F790F407164B5F2E84CFEFA9 /* NetworkMonitor.swift in Sources */,
 				80A5493C2F86EDDF5CD4E60C /* NoteStructurer.swift in Sources */,
 				F80D377CD9E01CEFEFFBC492 /* PendingQueueService.swift in Sources */,
 				57D856D0CEFCAA12D3C079EE /* PorchlightApp.swift in Sources */,
 				07365D59462CD3FB55A975C7 /* PorchlightModels.swift in Sources */,
 				09F48D0246B2CB9119D53393 /* PorchlightTheme.swift in Sources */,
+				4BF73B191C886D636D6F83E9 /* RelayProtocol.swift in Sources */,
+				351D7387D1FBD45F7E34806D /* RelayScreen.swift in Sources */,
+				C044F7AAC4993E68A469A711 /* RelayService.swift in Sources */,
+				DBFCBD726F43755E20B01233 /* RemoteConfigService.swift in Sources */,
 				0D86D6063C553EF500F18FBE /* Router.swift in Sources */,
 				F8E355FF66FEF7F7D51FFDFD /* StructurerPromptAndSchema.swift in Sources */,
 				94D36E6638402A9DADB3FF49 /* Validator.swift in Sources */,
@@ -554,7 +617,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.porchlight.app;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -653,7 +716,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.porchlight.app;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -741,6 +804,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A1AA4444757A94EC2EEFA463 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAppCheck;
+		};
+		E092B344984A7A5C9ED1BFD6 /* FirebaseRemoteConfig */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A1AA4444757A94EC2EEFA463 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseRemoteConfig;
 		};
 		E3F452C276F85B8149317E4C /* FirebaseAILogic */ = {
 			isa = XCSwiftPackageProductDependency;

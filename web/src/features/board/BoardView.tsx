@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   foldDuplicates,
   formatGroupCounts,
@@ -38,6 +39,7 @@ export interface BoardViewProps {
   errorMessage: string | null;
   onRetry: () => void;
   currentUid: string | null;
+  situationBrief?: ReactNode;
 }
 
 const FILTER_TABS: Array<{ id: BoardFilter; label: string; emptyLabel: string }> = [
@@ -69,6 +71,7 @@ export function BoardView({
   errorMessage,
   onRetry,
   currentUid,
+  situationBrief,
 }: BoardViewProps) {
   const folded = foldDuplicates(cards);
   const visibleCards = folded.visible;
@@ -113,6 +116,8 @@ export function BoardView({
       {filteredCards.some((card) => card.aiSource === "on_device") && (
         <p className="board-legend">Amber edge: sorted on a phone, no signal needed</p>
       )}
+
+      {situationBrief}
 
       {loading && cards.length === 0 && pendingPosts.length === 0 && (
         <p className="board-status-line" aria-busy="true">

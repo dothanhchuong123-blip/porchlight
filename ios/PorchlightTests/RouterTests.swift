@@ -128,4 +128,40 @@ final class RouterTests: XCTestCase {
             )
         )
     }
+
+    func testRemoteConfigForceCloudOverridesOnlineOnly() {
+        XCTAssertEqual(
+            Router.routeNote(
+                RouteInput(
+                    text: "Need drinking water",
+                    onDeviceStatus: .available,
+                    isOnline: true,
+                    simulatedOffline: false,
+                    forceCloud: true
+                )
+            ),
+            RouteDecision(
+                route: .cloud,
+                code: .remoteConfigForceCloud,
+                reason: "Cloud routing enabled by board config"
+            )
+        )
+
+        XCTAssertEqual(
+            Router.routeNote(
+                RouteInput(
+                    text: "Need drinking water",
+                    onDeviceStatus: .available,
+                    isOnline: false,
+                    simulatedOffline: false,
+                    forceCloud: true
+                )
+            ),
+            RouteDecision(
+                route: .onDevice,
+                code: .onDeviceReady,
+                reason: "Offline — running on device"
+            )
+        )
+    }
 }

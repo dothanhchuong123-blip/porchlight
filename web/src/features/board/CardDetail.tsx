@@ -1,6 +1,8 @@
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
+import { verifyCardSignatures, type CardSignatureStatus } from "../../lib/cardCrypto";
 import {
   findPossibleMatch,
+  formatCarriedBy,
   formatPlaceLabel,
   getKindVerb,
   getMarginBadge,
@@ -66,6 +68,30 @@ export function CardDetail({
 }: CardDetailProps) {
   const generatedHeadingId = useId();
   const titleId = headingId ?? generatedHeadingId;
+  const activeCard = selected.type === "card" ? selected.card : null;
+  const activeSigKey = activeCard
+    ? `${activeCard.id}|${activeCard.sig ?? ""}|${activeCard.sortedBySig ?? ""}|${activeCard.status}`
+    : null;
+  const [sigResult, setSigResult] = useState<{
+    key: string;
+    status: CardSignatureStatus;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!activeCard || !activeSigKey || (!activeCard.sig && !activeCard.sortedBySig)) {
+      return;
+    }
+    let cancelled = false;
+    void verifyCardSignatures(activeCard).then((status) => {
+      if (!cancelled) setSigResult({ key: activeSigKey, status });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCard, activeSigKey]);
+
+  const sigStatus =
+    activeSigKey && sigResult?.key === activeSigKey ? sigResult.status : null;
 
   if (selected.type === "pending") {
     const pendingPost: PostDoc = selected.post;
@@ -127,6 +153,7 @@ export function CardDetail({
 
   const card: CardDoc = selected.card;
   const isAuthor = currentUid !== null && card.authorUid === currentUid;
+  const carriedBy = formatCarriedBy(card);
   const badge = getMarginBadge(card);
   const verb = getKindVerb(card.kind);
   const categoryWord = CATEGORY_LABELS[card.category].toLowerCase();
@@ -142,7 +169,9 @@ export function CardDetail({
   const formattedLatency = formatLatency(card.latencyMs);
   const sortedBy =
     card.aiSource === "on_device"
-      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
+      ? card.sortedByName?.trim()
+        ? `${card.sortedByName.trim()} (nearby device)`
+        : `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
       : card.modelVersion ? `The cloud (${card.modelVersion})` : "The cloud";
 
   const isPhoto = post?.inputKind === "photo";
@@ -197,6 +226,7 @@ export function CardDetail({
 
       <p className="detail-author">
         Posted by {card.authorName} · {formatRelativeTime(card.clientCreatedAt)}
+        {carriedBy ? ` · ${carriedBy}` : ""}
       </p>
 
       <div className="quoted-note quoted-note--strong">
@@ -301,6 +331,12 @@ export function CardDetail({
           </dd>
           <dt>Sync</dt>
           <dd>{card.hasPendingWrites ? "Not sent yet, no signal" : "Sent to the board"}</dd>
+          {carriedBy && (
+            <>
+              <dt>Carried by</dt>
+              <dd>{carriedBy}</dd>
+            </>
+          )}
           {card.street && (
             <>
               <dt>Street</dt>
@@ -320,6 +356,14 @@ export function CardDetail({
             <>
               <dt>Review</dt>
               <dd>{review.model}</dd>
+            </>
+          )}
+          {sigStatus && sigStatus.summary !== "Unsigned" && (
+            <>
+              <dt>Signatures</dt>
+              <dd className={sigStatus.hasFailure ? "detail-sig--invalid" : undefined}>
+                {sigStatus.summary}
+              </dd>
             </>
           )}
         </dl>
