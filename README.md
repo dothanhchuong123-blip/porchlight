@@ -2,6 +2,20 @@
 
 Offline-first neighborhood disaster needs board built for the **#BuildHybridAI** hackathon using **Firebase AI Logic Hybrid Inference**, **Apple Foundation Models** (iOS/iPadOS), **Gemini Nano / Prompt API** (Chrome), **Cloud Gemini**, **Firestore offline persistence**, **MultipeerConnectivity peer relay & compute lending**, **App Check**, and **Remote Config**.
 
+## Try it (judges, about 2 minutes)
+
+**Live web app:** https://porchlight-hybrid.web.app
+
+1. **See a lived-in board:** open https://porchlight-hybrid.web.app. It is a demo neighborhood (Swannanoa, NC) with a night map and posted needs and offers. Each card says how it was sorted (on a phone without signal, or in the cloud).
+2. **Post on your own fresh board:** open https://porchlight-hybrid.web.app/?board=judge-yourname&demo=1, type a messy note such as `Need 2 cases of water at 22 Pine St, family of 4. I can lend a chainsaw too`, and press **Sort it**. The note comes back as separate need and offer cards, each keeping the exact words it came from, plus a label naming the model that ran it.
+   - With Gemini Nano enabled in desktop Chrome, it sorts on the device (`PREFER_ON_DEVICE`).
+   - On most laptops, Firebase AI Logic falls back to cloud Gemini and says "Sorted in the cloud".
+3. **Go offline:** with `demo=1`, press **Demo: simulate no signal** at the bottom of the page (or turn on airplane mode / DevTools → Network → Offline). Post another note. It is saved on this device and marked as waiting for a signal.
+4. **Come back online:** turn the simulation off. Queued notes sync through Firestore and get sorted, and the cloud blind second opinion runs on cards that were sorted on a phone.
+5. **Coordinator view:** on the demo board, open **Ledger** (top right) and press **Summarize board**. It produces the `ONLY_IN_CLOUD` coordinator brief with walking-distance need/offer matches, each backed by a verified quote.
+
+The iOS app (Apple Foundation Models + Porch Relay compute lending between nearby phones) is built from source; see [Setup](#setup-build--test) below.
+
 ## Why Porchlight
 
 When disasters take out cell towers (such as the roughly two-week outages in parts of western North Carolina after Hurricane Helene in September 2024), neighborhoods cannot rely on cloud-only spreadsheets or chat apps, while solo offline chatbots do not coordinate neighbors with one another.
