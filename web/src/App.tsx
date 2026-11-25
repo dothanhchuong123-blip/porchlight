@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { AppHeader } from "./components/AppHeader";
 import { BoardMenuDialog } from "./components/BoardMenuDialog";
@@ -9,12 +9,20 @@ import { StatusBanners } from "./components/StatusBanners";
 import { BoardView, type SelectedItem } from "./features/board/BoardView";
 import { BriefBar } from "./features/board/BriefBar";
 import { CardDetail } from "./features/board/CardDetail";
-import {
-  CalibrationPanel,
-  type CalibrationPatchOrigin,
-  type LatestNoteSignalPreview,
+import type {
+  CalibrationPatchOrigin,
+  LatestNoteSignalPreview,
 } from "./features/calibration/CalibrationPanel";
-import { CarryPanel, type CarryInitialView } from "./features/carry/CarryPanel";
+import type { CarryInitialView } from "./features/carry/CarryPanel";
+
+const CarryPanel = lazy(() =>
+  import("./features/carry/CarryPanel").then((m) => ({ default: m.CarryPanel })),
+);
+const CalibrationPanel = lazy(() =>
+  import("./features/calibration/CalibrationPanel").then((m) => ({
+    default: m.CalibrationPanel,
+  })),
+);
 import { CreateBoard } from "./features/create/CreateBoard";
 import {
   analyzeTopology,
@@ -1566,70 +1574,74 @@ export default function App() {
               )}
 
               {!desktopComposing && carryOpen && (
-                <CarryPanel
-                  isOpen={carryOpen}
-                  inline
-                  initialView={carryInitialView}
-                  boardName={boardName}
-                  boardId={boardId}
-                  streetNames={boardMeta?.streetNames ?? []}
-                  cards={visibleCards}
-                  placedCards={placedCards}
-                  map={effectiveMap}
-                  graph={attributedGraph}
-                  topology={topology}
-                  startNodeIdx={walkingStartNodeIdx}
-                  streetLastHeardMs={resolvedStreetLastHeardMs}
-                  pinnedCardIds={pinnedRoundCardIds}
-                  onTogglePinCard={togglePinToRound}
-                  onTourComputed={setActiveWalkingTour}
-                  calibrationProfile={
-                    calibrationByFamily.merged["gemini-nano"] ?? profilesList[0] ?? null
-                  }
-                  signingIdentity={deviceIdentity}
-                  hasMap={Boolean(effectiveMap && attributedGraph)}
-                  onSelectCardId={(cardId) => {
-                    const card = visibleCards.find((c) => c.id === cardId);
-                    if (card) selectCard(card);
-                  }}
-                  onImportedCards={(imported) => void handleZeroRadioImportCards(imported)}
-                  onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
-                  onSortRequestReceived={handleZeroRadioSortRequest}
-                  onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
-                  onClose={() => setCarryOpen(false)}
-                />
+                <Suspense fallback={null}>
+                  <CarryPanel
+                    isOpen={carryOpen}
+                    inline
+                    initialView={carryInitialView}
+                    boardName={boardName}
+                    boardId={boardId}
+                    streetNames={boardMeta?.streetNames ?? []}
+                    cards={visibleCards}
+                    placedCards={placedCards}
+                    map={effectiveMap}
+                    graph={attributedGraph}
+                    topology={topology}
+                    startNodeIdx={walkingStartNodeIdx}
+                    streetLastHeardMs={resolvedStreetLastHeardMs}
+                    pinnedCardIds={pinnedRoundCardIds}
+                    onTogglePinCard={togglePinToRound}
+                    onTourComputed={setActiveWalkingTour}
+                    calibrationProfile={
+                      calibrationByFamily.merged["gemini-nano"] ?? profilesList[0] ?? null
+                    }
+                    signingIdentity={deviceIdentity}
+                    hasMap={Boolean(effectiveMap && attributedGraph)}
+                    onSelectCardId={(cardId) => {
+                      const card = visibleCards.find((c) => c.id === cardId);
+                      if (card) selectCard(card);
+                    }}
+                    onImportedCards={(imported) => void handleZeroRadioImportCards(imported)}
+                    onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
+                    onSortRequestReceived={handleZeroRadioSortRequest}
+                    onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
+                    onClose={() => setCarryOpen(false)}
+                  />
+                </Suspense>
               )}
 
               {!desktopComposing && !carryOpen && ledgerOpen && (
-                <CalibrationPanel
-                  isOpen={ledgerOpen}
-                  inline
-                  onClose={() => setLedgerOpen(false)}
-                  profiles={profilesList}
-                  activeModelFamily="gemini-nano"
-                  patchOriginByFamily={calibrationByFamily.origins}
-                  latestNotePreview={latestNotePreview}
-                  brief={latestBrief}
-                  matches={boardMatches}
-                  cards={visibleCards}
-                  placedCards={placedCards}
-                  map={effectiveMap}
-                  graph={attributedGraph}
-                  reviewsByCardId={reviewsByCardId}
-                  isOffline={isOffline}
-                  isGeneratingBrief={isGeneratingBrief}
-                  briefError={briefError}
-                  onGenerateBrief={handleGenerateBrief}
-                  onSelectCard={(card) => {
-                    setLedgerOpen(false);
-                    selectCard(card);
-                  }}
-                  onAcceptMatch={handleAcceptMatch}
-                  onDismissMatch={handleDismissMatch}
-                  onMarkMatchedPair={handleMarkMatchedPair}
-                  topology={topology}
-                  deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
-                />
+                <Suspense fallback={null}>
+                  <CalibrationPanel
+                    isOpen={ledgerOpen}
+                    inline
+                    onClose={() => setLedgerOpen(false)}
+                    profiles={profilesList}
+                    activeModelFamily="gemini-nano"
+                    patchOriginByFamily={calibrationByFamily.origins}
+                    latestNotePreview={latestNotePreview}
+                    brief={latestBrief}
+                    matches={boardMatches}
+                    cards={visibleCards}
+                    placedCards={placedCards}
+                    map={effectiveMap}
+                    graph={attributedGraph}
+                    reviewsByCardId={reviewsByCardId}
+                    isOffline={isOffline}
+                    isGeneratingBrief={isGeneratingBrief}
+                    briefError={briefError}
+                    onGenerateBrief={handleGenerateBrief}
+                    onSelectCard={(card) => {
+                      setLedgerOpen(false);
+                      selectCard(card);
+                    }}
+                    onAcceptMatch={handleAcceptMatch}
+                    onDismissMatch={handleDismissMatch}
+                    onMarkMatchedPair={handleMarkMatchedPair}
+                    topology={topology}
+                    deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
+                  />
+                </Suspense>
               )}
 
               {!desktopComposing && !carryOpen && !ledgerOpen && (
@@ -2147,69 +2159,77 @@ export default function App() {
 
       {!isMapDesktopShell && (
         <>
-          <CarryPanel
-            isOpen={carryOpen}
-            initialView={carryInitialView}
-            boardName={boardName}
-            boardId={boardId}
-            streetNames={boardMeta?.streetNames ?? []}
-            cards={visibleCards}
-            placedCards={placedCards}
-            map={effectiveMap}
-            graph={attributedGraph}
-            topology={topology}
-            startNodeIdx={walkingStartNodeIdx}
-            streetLastHeardMs={resolvedStreetLastHeardMs}
-            pinnedCardIds={pinnedRoundCardIds}
-            onTogglePinCard={togglePinToRound}
-            onTourComputed={setActiveWalkingTour}
-            calibrationProfile={
-              calibrationByFamily.merged["gemini-nano"] ?? profilesList[0] ?? null
-            }
-            signingIdentity={deviceIdentity}
-            hasMap={Boolean(effectiveMap && attributedGraph)}
-            onSelectCardId={(cardId) => {
-              const card = visibleCards.find((c) => c.id === cardId);
-              if (card) {
-                setCarryOpen(false);
-                selectCard(card);
-              }
-            }}
-            onImportedCards={(imported) => void handleZeroRadioImportCards(imported)}
-            onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
-            onSortRequestReceived={handleZeroRadioSortRequest}
-            onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
-            onClose={() => setCarryOpen(false)}
-          />
+          {carryOpen && (
+            <Suspense fallback={null}>
+              <CarryPanel
+                isOpen={carryOpen}
+                initialView={carryInitialView}
+                boardName={boardName}
+                boardId={boardId}
+                streetNames={boardMeta?.streetNames ?? []}
+                cards={visibleCards}
+                placedCards={placedCards}
+                map={effectiveMap}
+                graph={attributedGraph}
+                topology={topology}
+                startNodeIdx={walkingStartNodeIdx}
+                streetLastHeardMs={resolvedStreetLastHeardMs}
+                pinnedCardIds={pinnedRoundCardIds}
+                onTogglePinCard={togglePinToRound}
+                onTourComputed={setActiveWalkingTour}
+                calibrationProfile={
+                  calibrationByFamily.merged["gemini-nano"] ?? profilesList[0] ?? null
+                }
+                signingIdentity={deviceIdentity}
+                hasMap={Boolean(effectiveMap && attributedGraph)}
+                onSelectCardId={(cardId) => {
+                  const card = visibleCards.find((c) => c.id === cardId);
+                  if (card) {
+                    setCarryOpen(false);
+                    selectCard(card);
+                  }
+                }}
+                onImportedCards={(imported) => void handleZeroRadioImportCards(imported)}
+                onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
+                onSortRequestReceived={handleZeroRadioSortRequest}
+                onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
+                onClose={() => setCarryOpen(false)}
+              />
+            </Suspense>
+          )}
 
-          <CalibrationPanel
-            isOpen={ledgerOpen}
-            onClose={() => setLedgerOpen(false)}
-            profiles={profilesList}
-            activeModelFamily="gemini-nano"
-            patchOriginByFamily={calibrationByFamily.origins}
-            latestNotePreview={latestNotePreview}
-            brief={latestBrief}
-            matches={boardMatches}
-            cards={visibleCards}
-            placedCards={placedCards}
-            map={effectiveMap}
-            graph={attributedGraph}
-            reviewsByCardId={reviewsByCardId}
-            isOffline={isOffline}
-            isGeneratingBrief={isGeneratingBrief}
-            briefError={briefError}
-            onGenerateBrief={handleGenerateBrief}
-            onSelectCard={(card) => {
-              setLedgerOpen(false);
-              selectCard(card);
-            }}
-            onAcceptMatch={handleAcceptMatch}
-            onDismissMatch={handleDismissMatch}
-            onMarkMatchedPair={handleMarkMatchedPair}
-            topology={topology}
-            deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
-          />
+          {ledgerOpen && (
+            <Suspense fallback={null}>
+              <CalibrationPanel
+                isOpen={ledgerOpen}
+                onClose={() => setLedgerOpen(false)}
+                profiles={profilesList}
+                activeModelFamily="gemini-nano"
+                patchOriginByFamily={calibrationByFamily.origins}
+                latestNotePreview={latestNotePreview}
+                brief={latestBrief}
+                matches={boardMatches}
+                cards={visibleCards}
+                placedCards={placedCards}
+                map={effectiveMap}
+                graph={attributedGraph}
+                reviewsByCardId={reviewsByCardId}
+                isOffline={isOffline}
+                isGeneratingBrief={isGeneratingBrief}
+                briefError={briefError}
+                onGenerateBrief={handleGenerateBrief}
+                onSelectCard={(card) => {
+                  setLedgerOpen(false);
+                  selectCard(card);
+                }}
+                onAcceptMatch={handleAcceptMatch}
+                onDismissMatch={handleDismissMatch}
+                onMarkMatchedPair={handleMarkMatchedPair}
+                topology={topology}
+                deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
+              />
+            </Suspense>
+          )}
         </>
       )}
     </>
