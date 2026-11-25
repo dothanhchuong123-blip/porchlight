@@ -228,7 +228,7 @@ async function runAcousticSweep() {
   const rsTotalBytes =
     16 + rsEncodedLength(packetBytes.length, RS_DEFAULT_PARITY_LEN);
 
-  const snrs = [0, 3, 6, 9, 12, 15, 20];
+  const snrs = [-12, -9, -8, -7, -6, -3, 0, 3, 6, 12, 20];
   const drifts = [-0.005, -0.003, 0, 0.003, 0.005];
   const trialsPerSnr = 20;
 
@@ -238,8 +238,8 @@ async function runAcousticSweep() {
   const summaryRows: Array<{
     snrDb: number;
     pdrPct: number;
-    meanRsFixed: number;
-    estRawByteErrPct: number;
+    meanRsFixed: number | null;
+    estRawByteErrPct: number | null;
     durationSec: number;
   }> = [];
 
@@ -256,7 +256,7 @@ async function runAcousticSweep() {
         clockDriftFraction: drift,
         leadingSilenceMs: 90 + (t % 5) * 30,
         trailingSilenceMs: 80,
-        seed: 1000 + snrDb * 100 + t,
+        seed: 10_000 + (snrDb + 40) * 100 + t,
       });
 
       const rx = decodeAudioToPacket(degraded);
@@ -274,12 +274,12 @@ async function runAcousticSweep() {
     }
 
     const pdrPct = (delivered / trialsPerSnr) * 100;
-    const meanFixed = fixedCounts.length > 0 ? mean(fixedCounts) : rsTotalBytes;
+    const meanFixed = fixedCounts.length > 0 ? mean(fixedCounts) : null;
     const estRawByteErrPct =
-      fixedCounts.length > 0 ? (mean(fixedCounts) / rsTotalBytes) * 100 : 100;
+      meanFixed !== null ? (meanFixed / rsTotalBytes) * 100 : null;
 
     csvRows.push(
-      `${snrDb},${trialsPerSnr},${pdrPct.toFixed(1)},${meanFixed.toFixed(2)},${estRawByteErrPct.toFixed(2)},${durationSec.toFixed(2)}`,
+      `${snrDb},${trialsPerSnr},${pdrPct.toFixed(1)},${meanFixed !== null ? meanFixed.toFixed(2) : ""},${estRawByteErrPct !== null ? estRawByteErrPct.toFixed(2) : ""},${durationSec.toFixed(2)}`,
     );
     summaryRows.push({
       snrDb,
@@ -405,7 +405,7 @@ async function main() {
     "|---|---|---|---|---|",
     ...acoustic.rows.map(
       (r) =>
-        `| ${r.snrDb} dB | ${r.pdrPct.toFixed(1)}% | ${r.meanRsFixed.toFixed(2)} | ${r.estRawByteErrPct.toFixed(2)}% | ${r.durationSec.toFixed(2)} s |`,
+        `| ${r.snrDb} dB | ${r.pdrPct.toFixed(1)}% | ${r.meanRsFixed !== null ? r.meanRsFixed.toFixed(2) : "—"} | ${r.estRawByteErrPct !== null ? `${r.estRawByteErrPct.toFixed(2)}%` : "—"} | ${r.durationSec.toFixed(2)} s |`,
     ),
     "",
     "## 3. LT-Fountain Optical QR Drop Sweep (Hybrid BP Peeling + GF(2) Gauss-Jordan, 20 trials/cell)",

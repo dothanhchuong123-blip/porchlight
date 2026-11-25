@@ -1,38 +1,52 @@
 # Porchlight
 
-Offline-first neighborhood disaster needs board built for the **#BuildHybridAI** hackathon using **Firebase AI Logic Hybrid Inference**, **Apple Foundation Models** (iOS/iPadOS), **Gemini Nano / Prompt API** (Chrome), **Cloud Gemini**, **Firestore offline persistence**, **MultipeerConnectivity peer relay & compute lending**, **App Check**, and **Remote Config**.
+**Provably Risk-Bounded, Zero-Infrastructure Hybrid AI for Neighborhood Disaster Coordination**
 
-## Try it (judges, about 2 minutes)
+Built for **#BuildHybridAI** across **Web (Chrome PWA)** and **iOS/iPadOS (SwiftUI)** using **Firebase AI Logic Hybrid Inference**, **Apple Foundation Models**, **Chrome Gemini Nano**, **Cloud Gemini**, **Firestore Offline Persistence**, **App Check**, **Remote Config**, **Anonymous Auth**, **MultipeerConnectivity**, and **Zero-Radio Acoustic / Optical LT-Fountain Sync**.
 
-**Live web app:** https://porchlight-hybrid.web.app
-
-1. **See a lived-in board:** open https://porchlight-hybrid.web.app. It is a demo neighborhood (Swannanoa, NC) with a night map and posted needs and offers. Each card says how it was sorted (on a phone without signal, or in the cloud).
-2. **Post on your own fresh board:** open https://porchlight-hybrid.web.app/?board=judge-yourname&demo=1, type a messy note such as `Need 2 cases of water at 22 Pine St, family of 4. I can lend a chainsaw too`, and press **Sort it**. The note comes back as separate need and offer cards, each keeping the exact words it came from, plus a label naming the model that ran it.
-   - With Gemini Nano enabled in desktop Chrome, it sorts on the device (`PREFER_ON_DEVICE`).
-   - On most laptops, Firebase AI Logic falls back to cloud Gemini and says "Sorted in the cloud".
-3. **Go offline:** with `demo=1`, press **Demo: simulate no signal** at the bottom of the page (or turn on airplane mode / DevTools → Network → Offline). Post another note. It is saved on this device and marked as waiting for a signal.
-4. **Come back online:** turn the simulation off. Queued notes sync through Firestore and get sorted, and the cloud blind second opinion runs on cards that were sorted on a phone.
-5. **Coordinator view:** on the demo board, open **Ledger** (top right) and press **Summarize board**. It produces the `ONLY_IN_CLOUD` coordinator brief with walking-distance need/offer matches, each backed by a verified quote.
-
-The iOS app (Apple Foundation Models + Porch Relay compute lending between nearby phones) is built from source; see [Setup](#setup-build--test) below.
-
-## Why Porchlight
-
-When disasters take out cell towers (such as the roughly two-week outages in parts of western North Carolina after Hurricane Helene in September 2024), neighborhoods cannot rely on cloud-only spreadsheets or chat apps, while solo offline chatbots do not coordinate neighbors with one another.
-
-Porchlight lets residents post needs, offers, and updates in plain language—or snap a photo of a handwritten paper bulletin board—and turns each note into verified, structured cards:
-
-1. **This Device (Tier 1 — On-Device First):** Notes are structured and checked for duplicates locally using Apple Foundation Models (iOS) or Gemini Nano (Chrome), with zero network signal required.
-2. **Neighbor's Device (Tier 2 — 3-Tier Neighbor Compute Lending):** An older offline phone without on-device AI queues its raw note and, when brought near a capable device (such as a neighbor's iPad or newer iPhone) over **Porch Relay** (`MultipeerConnectivity` over Wi-Fi Direct / Bluetooth), borrows the neighbor's strictly on-device model. The borrower deterministically verifies **dual Ed25519 signatures** (author raw note + neighbor per-card attestation & receipt) and verbatim source quotes (`Validator.verifyQuote`) before accepting the cards.
-3. **Cloud (Tier 3 — Coordinator Intelligence & Blind Second Opinion):** Whenever any phone briefly reconnects, queued notes flush through Firestore offline persistence, the cloud runs blind second-opinion checks on phone-sorted cards, and volunteer coordinators can generate an `ONLY_IN_CLOUD` situation brief with walking-distance need/offer match suggestions backed by verbatim quotes.
-
-> **Honesty & Safety Principle:** Porchlight never invents facts, never gives medical or safety advice, never fakes provenance (always reads `inferenceSource` on Web or `rawResponse.modelVersion` on iOS), and drops any AI-suggested quote or match that fails deterministic substring verification (`verifyQuote`).
+**Live Web App (Offline-Reloadable PWA):** https://porchlight-hybrid.web.app
 
 ---
 
-## 3-Tier Hybrid AI Architecture
+## Why Porchlight
 
-```
+When hurricanes, earthquakes, or grid failures knock out cell towers (such as the ~2-week outages across western North Carolina after Hurricane Helene in September 2024), cloud-only spreadsheets and group chats go dark, while solo offline chatbots do not coordinate neighbors with one another.
+
+Porchlight turns raw, stressed neighbor notes—or photos of handwritten bulletin boards—into **verified, structured cards**, coordinates walking volunteers around live road washouts and downed wires, and bridges isolated pockets even when **both internet and Bluetooth/Wi-Fi are unavailable**:
+
+1. **Tier 1 — This Device (`PREFER_ON_DEVICE`):** Notes, duplicate checks, and photo transcripts run locally on Apple Foundation Models (iOS) or Gemini Nano (Chrome) with zero network required.
+2. **Tier 2 — Neighbor's Device (Offline Compute Lending & Zero-Radio Sync):** An older phone without local AI signs its raw note with Ed25519 and borrows a nearby neighbor's strictly on-device model (`ONLY_ON_DEVICE`) over Apple **MultipeerConnectivity** (*Phones nearby*) or cross-platform **Zero-Radio Sync** (*By picture* LT-Fountain QR or *By sound* 16-FSK walkie-talkie audio), verifying dual Ed25519 signatures and verbatim quotes before accepting any card.
+3. **Tier 3 — Cloud (`ONLY_IN_CLOUD`):** Whenever any device briefly reconnects, queued notes flush via Firestore offline persistence; cloud Gemini runs blind second-opinion audits (`reviews`), distills blind-spot prompt patches (`calibration`), and generates coordinator **Situation Briefs** with walking-distance match proposals.
+
+---
+
+## Try It (Judges, ~2 Minutes)
+
+**Live URL:** https://porchlight-hybrid.web.app (pre-seeded **Swannanoa, NC** board with 21 reviewed calibration samples, live survival clocks, road hazards, a Tarjan cut-off island, and a dual-signed relayed card).
+
+1. **Look — Living Disaster Map & Survival Clocks:**
+   - Open https://porchlight-hybrid.web.app. Above the board sits the **56px Marey Clock Strip** (`past`, `~1.5h`, `~5h`, `>12h+` verbatim-quoted deadlines) and **Ordnance Survey road hazards** (bridge washout severing a real **Tarjan cut-off island** on Asheville Road, sparking live wire on Park Street, foot-only lane on Bee Tree Road).
+   - Tap any card to inspect the **Ruled Field Form** (`Their words` with verbatim quote highlights, `Clock`, `Road`, and Ed25519-verified **Chain of hands**).
+2. **Tell — Hybrid Sorting (`PREFER_ON_DEVICE`) + Verbatim Grounding:**
+   - Open https://porchlight-hybrid.web.app/?board=judge-yourname&demo=1, tap **Post a note**, and paste:
+     `Need 2 cases of water at 22 Pine St, family of 4. My dad has 2 hours of oxygen battery left. I can lend a chainsaw too.`
+   - Tap **Sort it**. The note splits into separate cards, each preserving verbatim quotes (`verifyQuote`). With Gemini Nano enabled in desktop Chrome, it sorts locally (amber accent); otherwise Firebase AI Logic seamlessly falls back to Cloud Gemini (slate accent).
+3. **True Offline PWA Reload:**
+   - Open **Swannanoa · Menu → Simulate no signal** (or Chrome DevTools → **Network → Offline** and **reload the page**). Porchlight boots offline from its precaching Service Worker (`sw.js`) + self-hosted `Atkinson Hyperlegible Next` fonts + Firestore IndexedDB cache, queues new notes locally (`Not sent yet`), and syncs on reconnect.
+4. **Carry — Offline Walking Round & Zero-Radio Transfer:**
+   - Tap **Carry** to compute an offline `< 3 ms` hazard-detour **Walking Round** (`15 / 20 / 30 / 45 min` budgets with numbered Vignelli stops that avoid downed wires and alert on cut-off islands), or open **Hand it over → By picture / By sound** to exchange signed compressed cards across Chrome, iOS, and Android via animated **LT-QR** or **16-FSK walkie-talkie audio**.
+5. **Ledger — Cloud Coordinator Brief, Supply Chains & Conformal Second Look:**
+   - Click **Ledger** (top right on desktop, or `{Board} · Menu → Ledger` on mobile) to generate the `ONLY_IN_CLOUD` **Situation Brief**, review keyword-grounded **Nearby supply pairings**, inspect the **Tufte risk–coverage sparkline** and distilled blind-spot rules across `21` reviewed samples, and expand **Show technical details** for `modelVersion`, conformal threshold $\hat{\lambda}_t$, $\alpha$, and Ed25519 key status.
+
+| Web (`Porch` Board) | iOS Board (Light) | iOS Ruled Detail |
+|---|---|---|
+| ![Web Board](design/porch/applied-web-board.png) | ![iOS Board](ios/screenshots/iphone17-board-light.png) | ![iOS Detail](ios/screenshots/iphone17-detail-light.png) |
+
+---
+
+## 3-Tier Hybrid AI & Three Frontier Engines
+
+```text
                          ┌─────────────────────────────────────────┐
                          │           Neighbor Note / Photo         │
                          └────────────────────┬────────────────────┘
@@ -42,60 +56,81 @@ Porchlight lets residents post needs, offers, and updates in plain language—or
            ┌──────────────────────────────────┼──────────────────────────────────┐
            ▼                                  ▼                                  ▼
  [Tier 1: This Device]             [Tier 2: Neighbor's Device]         [Tier 3: Cloud]
- Apple Foundation Models /         Porch Relay (MultipeerConnectivity)  Firebase AI Logic
- Gemini Nano (PREFER_ON_DEVICE)    Offline borrow from capable peer     ONLY_IN_CLOUD
+ Apple Foundation Models /         MultipeerConnectivity +             Firebase AI Logic
+ Chrome Gemini Nano                Zero-Radio LT-QR / 16-FSK Audio     ONLY_IN_CLOUD
+ (PREFER_ON_DEVICE)                (ONLY_ON_DEVICE borrow)             Reviews, Distillation & Brief
            │                                  │                                  │
-           │                        Dual Ed25519 (CryptoKit)                     │
-           │                        + verifyQuote() gate                         │
+           │             Zero-Logit Conformal Risk Control (CRC / ACI)           │
+           │             Dual Ed25519 Signatures + verifyQuote() Gate            │
            └──────────────────┬───────────────┴──────────────────────────────────┘
                               ▼
              Firestore Offline Cache (IndexedDB / PersistentCacheSettings)
                               │
                 ┌─────────────┴─────────────┐
                 ▼                           ▼
-   iOS SwiftUI Board & Relay     Web Night Map, Cross-Platform WebCrypto Ed25519
-   + MergeAdvisor (on-device)    Verifier, Blind Second Opinion & Coordinator Brief
+   iOS SwiftUI Board & Relay     Web PWA Night Map, Clock Strip,
+   + MergeAdvisor (on-device)    Carry (Orienteering / QR / Audio) & Ledger
 ```
+
+1. **Zero-Logit Conformal Risk Control (CRC / ACI) + Cloud-to-Edge Blind-Spot Distillation**
+   - *Files:* [`web/src/lib/conformal.ts`](web/src/lib/conformal.ts), [`web/src/lib/distiller.ts`](web/src/lib/distiller.ts), [`web/src/features/calibration/CalibrationPanel.tsx`](web/src/features/calibration/CalibrationPanel.tsx), [`ios/Porchlight/Domain/ConformalCalibrator.swift`](ios/Porchlight/Domain/ConformalCalibrator.swift), [`ios/Porchlight/Views/CalibrationSheet.swift`](ios/Porchlight/Views/CalibrationSheet.swift).
+   - Computes distribution-free triage non-conformity scores $s(x, \hat{y})$ without token `logprobs` from quote grounding, life-safety cue deficits, multi-clause complexity, self-consistency probes, and offline peer quorum. Online notes exceeding $\hat{\lambda}_t$ trigger `conformal_deferral` to Cloud Gemini; offline notes land immediately with `needsSecondCheck` prioritized for review. Recurring misses distill into PII-scrubbed, Ed25519-signed `CalibrationProfileDoc` prompt patches (`"porchlight:cal:v1:"`).
+2. **Zero-Radio Semantic Sync & Cross-Platform Compute Lending**
+   - *Files:* [`web/src/lib/porchCodec.ts`](web/src/lib/porchCodec.ts), [`web/src/lib/reedSolomon.ts`](web/src/lib/reedSolomon.ts), [`web/src/lib/acousticModem.ts`](web/src/lib/acousticModem.ts), [`web/src/lib/fountain.ts`](web/src/lib/fountain.ts), [`web/src/lib/zeroRadioLending.ts`](web/src/lib/zeroRadioLending.ts), [`ios/Porchlight/Domain/PorchCodec.swift`](ios/Porchlight/Domain/PorchCodec.swift), [`ios/Porchlight/Domain/ReedSolomon.swift`](ios/Porchlight/Domain/ReedSolomon.swift), [`ios/Porchlight/Domain/FountainCodec.swift`](ios/Porchlight/Domain/FountainCodec.swift), [`ios/Porchlight/Services/AcousticModemService.swift`](ios/Porchlight/Services/AcousticModemService.swift), [`shared-vectors/zero-radio-vectors.json`](shared-vectors/zero-radio-vectors.json).
+   - Combines structured extraction + OSM street dictionary + `PORCH_DICT_V1` into a `59.0 B/card` binary wire format (`PorchWirePacket`), protected by CRC-16, Ed25519 (`"porchlight:wire:v1:"`), Reed-Solomon `GF(2^8)` FEC, a pure-DSP voice-band `16-FSK` walkie-talkie modem (`300–2700 Hz`), and a rateless Luby Transform animated QR fountain (`BP peeling + GF(2) Gauss-Jordan`). Enables **iOS ↔ Chrome ↔ Android** offline board sync and cross-platform borrow-to-sort requests (`SORT_REQUEST` / `SORT_RESPONSE`).
+3. **Living Disaster Physics & Joint Supply + DTN Orienteering**
+   - *Files:* [`web/src/features/map/hazardGraph.ts`](web/src/features/map/hazardGraph.ts), [`web/src/lib/survivalClock.ts`](web/src/lib/survivalClock.ts), [`web/src/lib/supplyChain.ts`](web/src/lib/supplyChain.ts), [`web/src/lib/orienteering.ts`](web/src/lib/orienteering.ts), [`web/src/features/map/ClockStrip.tsx`](web/src/features/map/ClockStrip.tsx), [`ios/Porchlight/Domain/HazardGraph.swift`](ios/Porchlight/Domain/HazardGraph.swift), [`ios/Porchlight/Domain/SurvivalClock.swift`](ios/Porchlight/Domain/SurvivalClock.swift), [`ios/Porchlight/Domain/SupplyChainSolver.swift`](ios/Porchlight/Domain/SupplyChainSolver.swift), [`ios/Porchlight/Domain/VolunteerRoutePlanner.swift`](ios/Porchlight/Domain/VolunteerRoutePlanner.swift).
+   - Extracts strictly verbatim-quoted hazards (`impassable_all`, `live_wire_avoid`, `vehicle_only`), explicit survival deadlines (`EXPLICIT_DURATION_RE`), and supply capacities; severs/heals OSM `StreetGraph` edges dynamically; runs Tarjan's $O(V+E)$ bridge & cut-island detection; synthesizes capacitated supply matches; and solves a hazard-free walking loop balancing urgency decay with DTN street-staleness sweep gain in `< 3 ms`.
+
+---
+
+## Reproducible Empirical Benchmarks
+
+All benchmark suites live in [`benchmarks/`](benchmarks/) and run directly against the production TypeScript modules with zero external packages (`node >= 22.6`):
+
+| Suite | Benchmark / Protocol | Key Measured Result | Notes / Methodology |
+|---|---|---|---|
+| **Conformal Triage** | [`benchmarks/conformal-triage`](benchmarks/conformal-triage/results/summary.md) (`100` crisis notes × `10` 50/50 splits, `--mode=replay`) | Static length heuristic: **43.79%** held-out risk (**0.0%** critical recall)<br>CRC Pre-Distill (`α=0.05`): **4.44%** risk, **41.6%** on-device coverage, **92.0%** critical recall<br>CRC Post-Distill (`α=0.05`): **4.60%** risk, **99.6%** on-device coverage, **86.9%** critical recall | Deterministic replay over pre-recorded outputs; `--mode=live` supports live `GEMINI_API_KEY` evaluation. |
+| **Zero-Radio Compression** | [`benchmarks/zero-radio`](benchmarks/zero-radio/results/summary.md) (`100` notes vs. Firestore JSON) | `PorchCompactCard`: **59.0 B** (**14.44×** vs. `852.1 B` raw JSON; `1.82×` gzip)<br>10-card signed `PorchWirePacket`: **67.8 B/card** (**12.64×**) | Exact cross-language byte parity verified against `shared-vectors/zero-radio-vectors.json`. |
+| **Acoustic Modem Sweep** | `radio_safe` (`250 B` signed 3-card packet, `20` trials/SNR, `-12` to `+20 dB`) | **100.0%** verified PDR from **-7 dB to +20 dB** (`0.05` mean RS bytes fixed at `-3 dB`); **30.0%** PDR at **-8 dB** (`0.33` RS bytes fixed); **0.0%** at `≤ -9 dB` (`13.46 s` burst) | Simulated `300–2700 Hz` 4th-order Butterworth bandpass + 2-tap multipath + `±0.5%` clock drift + AWGN. |
+| **LT-Fountain Optical QR** | Hybrid BP + `GF(2)` Gauss-Jordan (`K ∈ {5..150}`, `0%–50%` drop, `20` trials/cell) | **100.0%** lossless decode across all `K` up to **50% frame drop** (`1.053×–1.233×` mean Rx droplets / `K`) | Pure TypeScript & Swift codec parity. |
+| **Disaster Physics & Orienteering** | [`benchmarks/disaster-physics`](benchmarks/disaster-physics/results/summary.md) (`30` Swannanoa OSM trials, `43` streets, `521` buildings) | vs. Naive Euclidean: **0 vs. 395** hazard collisions, critical windows saved **66.1% → 72.5%**, needs served **69.9% → 74.8%**, mean DTN delay **90.9 → 33.5 min** | Runtime **1.76 ms** mean / **2.93 ms** P95 across `3–8` dynamic hazards and `30-min` walking budgets. |
 
 ---
 
 ## Where Firebase AI Logic & Firebase Products Are Called
 
 ### Firebase AI Logic Hybrid SDK
-- **Web (`web/src/lib/structurer.ts`):**
-  - `getAI(app, { backend: new GoogleAIBackend() })` in `web/src/lib/firebase.ts`
-  - `InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` / `ONLY_IN_CLOUD` for note structuring (`structureNote`, `structureNoteInCloud`)
-  - `InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` for pre-post duplicate checks (`runDuplicateInference`, `web/src/lib/duplicates.ts`)
-  - `InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` / `ONLY_IN_CLOUD` streaming multimodal photo reading (`readPhotoNotes`)
-  - `InferenceMode.ONLY_IN_CLOUD` blind second-opinion batch reviews (`runCloudReviewBatch`, `web/src/lib/review.ts`)
-  - `InferenceMode.ONLY_IN_CLOUD` coordinator situation brief & verified matching (`runCloudSituationBrief`, `web/src/lib/brief.ts`)
-- **iOS (`ios/Porchlight/AI/`):**
-  - `FirebaseAI.firebaseAI(backend: .googleAI())` with `HybridModel(primary: FirebaseAI.SystemLanguageModel.default, secondary: ai.geminiModel(...))` and `@Generable` schemas in `NoteStructurer.swift` and `StructurerPromptAndSchema.swift`
+- **Web ([`web/src/lib/firebase.ts`](web/src/lib/firebase.ts), [`web/src/lib/structurer.ts`](web/src/lib/structurer.ts)):**
+  - `getAI(app, { backend: new GoogleAIBackend() })`
+  - `InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` / `ONLY_IN_CLOUD` for note structuring (`structureNote`, `structureNoteOnDeviceOnly`, `structureNoteInCloud`)
+  - `InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` for pre-post duplicate checks ([`web/src/lib/duplicates.ts`](web/src/lib/duplicates.ts))
+  - `InferenceMode.PREFER_ON_DEVICE` / `ONLY_ON_DEVICE` / `ONLY_IN_CLOUD` streaming multimodal photo reading (`readPhotoNotes` via [`web/src/lib/photo.ts`](web/src/lib/photo.ts) and [`web/src/lib/structurer.ts`](web/src/lib/structurer.ts))
+  - `InferenceMode.ONLY_IN_CLOUD` blind second-opinion audits (`processSecondOpinions` in [`web/src/lib/review.ts`](web/src/lib/review.ts)) and blind-spot distillation (`runCloudDistillation` / `runCloudDistillationBatch`)
+  - `InferenceMode.ONLY_IN_CLOUD` coordinator situation brief & verified matching (`runCloudSituationBrief` in [`web/src/lib/brief.ts`](web/src/lib/brief.ts))
+- **iOS ([`ios/Porchlight/AI/NoteStructurer.swift`](ios/Porchlight/AI/NoteStructurer.swift), [`ios/Porchlight/AI/MergeAdvisor.swift`](ios/Porchlight/AI/MergeAdvisor.swift)):**
+  - `FirebaseAI.firebaseAI(backend: .googleAI())` with `HybridModel(primary: FirebaseAI.SystemLanguageModel.default, secondary: ai.geminiModel(...))` and `@Generable` schemas (`StructurerPromptAndSchema.swift`)
   - Strictly on-device compute lending via `NoteStructurer.structureNoteOnDeviceOnly(...)` (`FirebaseAI.SystemLanguageModel.default`, zero cloud fallback)
-  - Offline duplicate & need/offer candidate verification in `MergeAdvisor.swift` and `MergePromptAndSchema.swift`
+  - Offline duplicate & match verification (`MergeAdvisor.swift`, `MergePromptAndSchema.swift`)
 
 ### Firebase Platform Services
-- **App Check:** `initializeAppCheck` with `ReCaptchaEnterpriseProvider` + debug token support in `web/src/lib/firebase.ts`; `PorchlightAppAttestProviderFactory` / `AppCheckDebugProviderFactory` in `ios/Porchlight/App/PorchlightApp.swift`.
-- **Cloud Firestore:** Offline-first persistence (`persistentLocalCache` on Web, `PersistentCacheSettings` on iOS), transactional pending-queue & review claims (`boards/{boardId}/posts`, `cards`, `reviews`, `briefs`, `matches`, `map/v1`), and hardened security rules in `firebase/firestore.rules`.
-- **Anonymous Authentication:** Automatic per-device identity (`web/src/lib/identity.ts`, `ios/Porchlight/Services/AuthService.swift`).
-- **Remote Config:** `firebase/remoteconfig.template.json`, `web/src/lib/remoteConfig.ts`, and `ios/Porchlight/Services/RemoteConfigService.swift` controlling `cloud_model_name`, `force_cloud`, `relay_enabled`, `relay_compute_lending_enabled`, and `brief_prompt_override`.
-- **Firebase Hosting:** Configured in `firebase.json` serving `web/dist`.
+- **App Check:** `initializeAppCheck` with `ReCaptchaEnterpriseProvider` + debug token support ([`web/src/lib/firebase.ts`](web/src/lib/firebase.ts)); `PorchlightAppAttestProviderFactory` / `AppCheckDebugProviderFactory` ([`ios/Porchlight/App/PorchlightApp.swift`](ios/Porchlight/App/PorchlightApp.swift)).
+- **Cloud Firestore:** Offline-first persistence (`persistentLocalCache` + `persistentMultipleTabManager` on Web, `PersistentCacheSettings` on iOS), transactional pending-queue & review/distillation leases, and hardened rules ([`firebase/firestore.rules`](firebase/firestore.rules)).
+- **Anonymous Authentication:** Automatic per-device identity ([`web/src/lib/identity.ts`](web/src/lib/identity.ts), [`ios/Porchlight/Services/AuthService.swift`](ios/Porchlight/Services/AuthService.swift)).
+- **Remote Config:** [`firebase/remoteconfig.template.json`](firebase/remoteconfig.template.json), [`web/src/lib/remoteConfig.ts`](web/src/lib/remoteConfig.ts), and [`ios/Porchlight/Services/RemoteConfigService.swift`](ios/Porchlight/Services/RemoteConfigService.swift) controlling `cloud_model_name`, `force_cloud`, `relay_enabled`, `relay_compute_lending_enabled`, `conformal_enabled`, `conformal_target_alpha`, `conformal_distillation_enabled`, `zero_radio_sync_enabled`, `hazard_routing_enabled`, and `brief_prompt_override`.
+- **Firebase Hosting + Precaching PWA:** [`firebase.json`](firebase.json) serving `web/dist` with immutable font/asset caching and an offline-reloadable Service Worker ([`web/src/lib/pwaSw.ts`](web/src/lib/pwaSw.ts), [`web/vite.config.ts`](web/vite.config.ts)).
 
 ---
 
-## Dual-Signature Cryptography & Honest Verification Limits
+## Honesty, Safety & Cryptographic Limits
 
-When Device A (no local model) borrows Device B's on-device model offline (`ios/Porchlight/Domain/ComputeLending.swift`):
-1. Device A signs a canonical `SignedRawNotePayload` with its Keychain-stored Ed25519 key (`CardSigner.swift`).
-2. Device B validates Device A's signature, runs strictly on-device (`modelVersion` verified to start with `apple-foundation-models`), verifies every draft's verbatim `quote` via `Validator.verifyQuote`, signs per-card `SignedCardSortAttestation` payloads (`sortedBySig`), and signs a `SignedSortReceiptPayload` (`receiptSig`).
-3. Device A deterministically checks `rawTextHash`, `modelVersion`, `receiptSig`, `cardSortSig`, `knownStreets`, and `Validator.verifyQuote` before writing cards to Firestore offline cache via `commitOfflineSafe`.
-4. The Web client (`web/src/lib/cardCrypto.ts`) uses browser **WebCrypto Ed25519** (`crypto.subtle.verify`) with byte-identical canonical JSON to independently verify both author (`sig`) and neighbor-sorter (`sortedBySig`) signatures.
-
-**Honest limit:** Firestore Security Rules validate structural bounds, ownership, and relay hop counts (`relayHops <= 8`), but Firestore rules do not natively verify Ed25519 signatures; signature verification happens on receiving iOS devices and in the Web browser (`verifyCardSignatures`). Adding a Cloud Function to verify Ed25519 signatures server-side is a straightforward production hardening step.
+- **No invented facts or advice:** Porchlight never gives medical or rescue advice. Every quote, road hazard, survival deadline, supply capacity, and coordinator match is deterministically gated by `verifyQuote` (verbatim substring of `rawText`, 3–120 chars) and explicit duration parsing (`EXPLICIT_DURATION_RE`).
+- **True model provenance:** Badges always read `response.inferenceSource` (Web) or `rawResponse.modelVersion` (iOS). Amber strictly denotes *"ran on this device"*.
+- **Dual-Signature Verification & Honest Limit:** Author raw notes, neighbor per-card sort attestations, wire packets, and calibration profiles are Ed25519-signed (iOS CryptoKit + WebCrypto `cardCrypto.ts`). Firestore Security Rules enforce schema bounds, relay hop caps (`relayHops <= 8`), and monotonic calibration versions; Ed25519 signature verification runs on receiving iOS devices and in the Web browser (`verifyCardSignatures`).
 
 ---
 
-## Setup, Build & Test
+## Setup, Build, Test & Seed
 
 ### 1. Web App (`web/`)
 
@@ -110,15 +145,13 @@ npx oxlint
 npx vite build
 ```
 
-For local dev with **App Check debug tokens**:
-- Run `npm run dev` and open the browser console; copy the printed App Check debug token (or set `VITE_APPCHECK_DEBUG_TOKEN` in `web/.env.local`) and register it in **Firebase Console -> App Check -> Apps -> Manage debug tokens**.
-- For on-device Chrome Prompt API testing, use desktop Chrome with Gemini Nano enabled (`chrome://flags/#prompt-api-for-gemini-nano`). Otherwise, Hybrid Inference seamlessly falls back to the cloud when online, or queues offline.
+- **App Check in local dev:** Copy the debug token printed in the browser console (or set `VITE_APPCHECK_DEBUG_TOKEN` in `web/.env`) and register it in **Firebase Console → App Check → Apps → Manage debug tokens**.
+- **Seed demo board (`swannanoa-demo`):** `npm run seed:demo` (requires `VITE_APPCHECK_DEBUG_TOKEN` in `web/.env` when App Check is enforced on Firestore).
+- **On-device Chrome Prompt API:** Enable `chrome://flags/#prompt-api-for-gemini-nano` on desktop Chrome; otherwise Hybrid Inference falls back to Cloud Gemini online or queues offline.
 
 ### 2. iOS / iPadOS App (`ios/`)
 
-Requires Xcode 26+, iOS 26 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
-- Place your `GoogleService-Info.plist` at `ios/GoogleService-Info.plist`.
-- In Debug/Simulator builds, `PorchlightApp.swift` configures `AppCheckDebugProviderFactory`; register the printed Xcode console debug token in Firebase Console -> App Check.
+Requires Xcode 26+, iOS 26 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Place `GoogleService-Info.plist` at `ios/GoogleService-Info.plist` (and register Debug/Simulator App Check tokens in Firebase Console):
 
 ```bash
 cd ios
@@ -130,11 +163,16 @@ xcodebuild test \
   -only-testing:PorchlightTests
 ```
 
-### 3. Firebase Rules & Remote Config (`firebase/`)
+### 3. Firebase Rules & Reproducible Benchmarks
 
 ```bash
-# Requires JDK 21+ for Firebase Local Emulator Suite
+# Firestore rules emulator suite (requires JDK 21+ & Firebase CLI)
 firebase emulators:exec --only auth,firestore --project demo-porchlight "node firebase/test-rules.mjs"
+
+# Run benchmark suites (Node 22.6+)
+node benchmarks/conformal-triage/run-benchmark.ts --mode=replay
+node benchmarks/zero-radio/run-benchmark.ts
+node benchmarks/disaster-physics/run-simulation.ts
 ```
 
 ---

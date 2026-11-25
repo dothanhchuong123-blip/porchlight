@@ -1,6 +1,6 @@
 # Zero-Radio Semantic Sync — Empirical Benchmark Results
 
-Executed: `node benchmarks/zero-radio/run-benchmark.ts` (10.95 s total runtime)
+Executed: `node benchmarks/zero-radio/run-benchmark.ts` (24.76 s total runtime)
 
 ## 1. Semantic Source Compression (`PorchCodec` across 100 disaster notes)
 
@@ -18,12 +18,16 @@ Channel: 4th-order Butterworth `300–2700 Hz` bandpass + 2-tap multipath (`+0.3
 
 | SNR (dB) | Verified PDR (%) | Mean RS Bytes Fixed | Est. Pre-RS Byte Error (%) | Audio Duration (s) |
 |---|---|---|---|---|
+| -12 dB | 0.0% | — | — | 13.46 s |
+| -9 dB | 0.0% | — | — | 13.46 s |
+| -8 dB | 30.0% | 0.33 | 0.10% | 13.46 s |
+| -7 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
+| -6 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
+| -3 dB | 100.0% | 0.05 | 0.02% | 13.46 s |
 | 0 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
 | 3 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
 | 6 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
-| 9 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
 | 12 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
-| 15 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
 | 20 dB | 100.0% | 0.00 | 0.00% | 13.46 s |
 
 ## 3. LT-Fountain Optical QR Drop Sweep (Hybrid BP Peeling + GF(2) Gauss-Jordan, 20 trials/cell)
