@@ -5,16 +5,34 @@ import {
   type GenerativeModel,
   type Part,
 } from "firebase/ai";
+import {
+  computeNonConformityScore,
+  DEFAULT_PRIOR_THRESHOLD,
+  shouldRunSelfProbe,
+  type NonConformityResult,
+} from "./conformal";
+import {
+  DISTILLATION_SYSTEM_PROMPT,
+  formatDistilledPromptBlock,
+} from "./distiller";
 import { ai } from "./firebase";
 import { PHOTO_READ_TIMEOUT_MS } from "./photo";
+import { PHYSICS_PROMPT_FRAGMENT } from "./physicsExtractor";
 import { getRuntimeConfig } from "./remoteConfig";
 import type {
+  CalibrationProfileDoc,
   OnDeviceStatus,
   RouteCode,
   RouteDecision,
   StructuredCardDraft,
 } from "./types";
-import { CATEGORIES, KINDS, REVIEW_FIELDS, URGENCIES } from "./types";
+import {
+  CARD_HAZARD_BLOCKAGES,
+  CATEGORIES,
+  KINDS,
+  REVIEW_FIELDS,
+  URGENCIES,
+} from "./types";
 import { validateStructuredOutput } from "./validator";
 
 export const CLOUD_MODEL_NAME = "gemini-3.5-flash-lite";
@@ -30,7 +48,34 @@ const cardItemSchema = Schema.object({
     locationHint: Schema.string({ nullable: true, description: "Place mentioned in the note verbatim for this item, else null" }),
     street: Schema.string({ nullable: true, description: "The official street name from the Known streets list that this item is on, else null" }),
     quote: Schema.string({ nullable: true, description: "Shortest exact phrase copied from the message that states this item, max 60 characters" }),
+    hazard: Schema.object({
+      nullable: true,
+      description: "Optional physical road/bridge/wire blockage if explicitly stated, else null",
+      properties: {
+        blockage: Schema.enumString({ enum: [...CARD_HAZARD_BLOCKAGES] }),
+        quote: Schema.string({ description: "Exact verbatim phrase describing the blockage" }),
+      },
+    }),
+    deadline: Schema.object({
+      nullable: true,
+      description: "Optional explicit remaining duration stated in the message, else null",
+      properties: {
+        hoursRemaining: Schema.number({ description: "Numeric hours remaining stated in the message" }),
+        resourceLabel: Schema.string({ description: "Short resource label, max 40 chars" }),
+        quote: Schema.string({ description: "Exact verbatim phrase stating the duration" }),
+      },
+    }),
+    supplyCapability: Schema.object({
+      nullable: true,
+      description: "Optional offer capacity or bridge equipment if explicitly stated, else null",
+      properties: {
+        item: Schema.string({ description: "Short supply item label, max 40 chars" }),
+        capacityCount: Schema.integer({ description: "Integer capacity count >= 1" }),
+        quote: Schema.string({ description: "Exact verbatim phrase stating the capacity" }),
+      },
+    }),
   },
+  optionalProperties: ["hazard", "deadline", "supplyCapability"],
 });
 
 const multiCardSchema = Schema.object({
@@ -62,7 +107,9 @@ Output: {"items":[{"kind":"need","category":"medical","urgency":"critical","summ
 
 Input: "Bridge on the road by the creek is washed out, passable only on foot."
 Known streets: Bee Tree Road, Park Street, Whitson Avenue
-Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Bridge on the road by the creek washed out, foot traffic only","peopleCount":null,"locationHint":"the road by the creek","street":"Bee Tree Road","quote":"Bridge on the road by the creek is washed out"}]}`;
+Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Bridge on the road by the creek washed out, foot traffic only","peopleCount":null,"locationHint":"the road by the creek","street":"Bee Tree Road","quote":"Bridge on the road by the creek is washed out","hazard":{"blockage":"vehicle_only","quote":"washed out, passable only on foot"},"deadline":null,"supplyCapability":null}]}
+
+${PHYSICS_PROMPT_FRAGMENT}`;
 
 const sharedOnDeviceParams = {
   createOptions: {
@@ -119,20 +166,60 @@ function getCachedModel(
   return cached;
 }
 
-function getMainModel(mode: "prefer_on_device" | "only_on_device" | "only_in_cloud"): GenerativeModel {
-  const modelName = resolveCloudModelName();
-  if (mode === "only_on_device") return onlyOnDeviceModel;
-  if (modelName === CLOUD_MODEL_NAME) {
-    return mode === "prefer_on_device" ? preferOnDeviceModel : onlyInCloudModel;
+function buildEffectiveSystemPrompt(calibrationProfile?: CalibrationProfileDoc | null): {
+  prompt: string;
+  patchKey: string;
+} {
+  if (!calibrationProfile || calibrationProfile.patches.length === 0) {
+    return { prompt: SYSTEM_PROMPT, patchKey: "" };
   }
-  return getCachedModel(`main:${mode}:${modelName}`, () =>
+  const block = formatDistilledPromptBlock(calibrationProfile.patches);
+  if (!block) {
+    return { prompt: SYSTEM_PROMPT, patchKey: "" };
+  }
+  const patchKey = `${calibrationProfile.version}:${calibrationProfile.patches.map((p) => p.patternLabel).join("|")}`;
+  return {
+    prompt: `${SYSTEM_PROMPT}\n\n${block}`,
+    patchKey,
+  };
+}
+
+function getMainModel(
+  mode: "prefer_on_device" | "only_on_device" | "only_in_cloud",
+  calibrationProfile?: CalibrationProfileDoc | null,
+): GenerativeModel {
+  const modelName = resolveCloudModelName();
+  const { prompt: effectivePrompt, patchKey } = buildEffectiveSystemPrompt(calibrationProfile);
+
+  if (!patchKey) {
+    if (mode === "only_on_device") return onlyOnDeviceModel;
+    if (modelName === CLOUD_MODEL_NAME) {
+      return mode === "prefer_on_device" ? preferOnDeviceModel : onlyInCloudModel;
+    }
+  }
+
+  return getCachedModel(`main:${mode}:${modelName}:${patchKey}`, () =>
     getGenerativeModel(ai, {
       mode:
-        mode === "prefer_on_device"
-          ? InferenceMode.PREFER_ON_DEVICE
-          : InferenceMode.ONLY_IN_CLOUD,
-      inCloudParams: { ...sharedInCloudParams, model: modelName },
-      onDeviceParams: sharedOnDeviceParams,
+        mode === "only_on_device"
+          ? InferenceMode.ONLY_ON_DEVICE
+          : mode === "prefer_on_device"
+            ? InferenceMode.PREFER_ON_DEVICE
+            : InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        ...sharedInCloudParams,
+        model: modelName,
+        systemInstruction: effectivePrompt,
+      },
+      onDeviceParams: {
+        ...sharedOnDeviceParams,
+        createOptions: {
+          ...sharedOnDeviceParams.createOptions,
+          initialPrompts: [
+            { role: "system" as const, content: [{ type: "text" as const, value: effectivePrompt }] },
+          ],
+        },
+      },
     }),
   );
 }
@@ -390,6 +477,57 @@ export async function runCloudSituationBrief(
   };
 }
 
+const distilledPatchSchema = Schema.object({
+  properties: {
+    patternLabel: Schema.string({ description: "Concise rule title, 4 to 48 characters" }),
+    syntheticExampleInput: Schema.string({
+      description: "Brand-new synthetic note (10 to 140 chars) without real names, phones, or board numbers",
+    }),
+    expectedKind: Schema.enumString({ enum: [...KINDS] }),
+    expectedCategory: Schema.enumString({ enum: [...CATEGORIES] }),
+    expectedUrgency: Schema.enumString({ enum: [...URGENCIES] }),
+    rationale: Schema.string({ description: "Concise factual triage rationale, 10 to 90 characters" }),
+  },
+});
+
+const distillationBatchSchema = Schema.object({
+  properties: {
+    patches: Schema.array({
+      items: distilledPatchSchema,
+      minItems: 0,
+      maxItems: 3,
+    }),
+  },
+});
+
+export async function runCloudDistillationBatch(
+  prompt: string,
+): Promise<{ text: string; model: string; latencyMs: number }> {
+  const modelName = resolveCloudModelName();
+  const model = getCachedModel(`distill:${modelName}`, () =>
+    getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_IN_CLOUD,
+      inCloudParams: {
+        model: modelName,
+        systemInstruction: DISTILLATION_SYSTEM_PROMPT,
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: distillationBatchSchema,
+        },
+      },
+      onDeviceParams: sharedOnDeviceParams,
+    }),
+  );
+  const startedAtMs = performance.now();
+  const result = await model.generateContent(prompt);
+  const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
+  return {
+    text: result.response.text(),
+    model: readModelVersion(result.response, "cloud"),
+    latencyMs,
+  };
+}
+
 export const PHOTO_OFFLINE_NO_MODEL_MESSAGE =
   "Reading a photo needs this device's model or a signal. You can type the note instead.";
 
@@ -508,6 +646,7 @@ export type StructureResult =
       latencyMs: number;
       modelVersion: string;
       warnings: string[];
+      nonConformity?: NonConformityResult | null;
     }
   | {
       status: "queued";
@@ -525,6 +664,10 @@ export interface StructureNoteOptions {
   decision: RouteDecision;
   allowCloudFallback: boolean;
   knownStreets?: readonly string[];
+  calibrationProfile?: CalibrationProfileDoc | null;
+  conformalEnabled?: boolean;
+  enableSelfProbe?: boolean;
+  onConformalDeferral?: (nc: NonConformityResult) => void;
 }
 
 async function runCloudStructuring(
@@ -535,9 +678,10 @@ async function runCloudStructuring(
   routeReason: string,
   fallbackReason: string | null,
   startedAtMs: number,
+  calibrationProfile?: CalibrationProfileDoc | null,
 ): Promise<StructureResult> {
   try {
-    const result = await getMainModel("only_in_cloud").generateContent(prompt);
+    const result = await getMainModel("only_in_cloud", calibrationProfile).generateContent(prompt);
     const validated = validateStructuredOutput(result.response.text(), rawText, knownStreets);
     const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
 
@@ -584,13 +728,14 @@ async function runCloudStructuring(
 
 /**
  * Structures a raw neighbor note into 1..4 validated cards using the router's decision.
- * If on-device output fails schema validation while online, retries once in the cloud.
+ * Applies zero-logit conformal risk control on on-device outputs (deferring online when above threshold
+ * or flagging `needsSecondCheck` offline) and retries once in the cloud if schema validation fails.
  */
 export async function structureNote(
   rawText: string,
   options: StructureNoteOptions,
 ): Promise<StructureResult> {
-  const { decision, allowCloudFallback } = options;
+  const { decision, allowCloudFallback, calibrationProfile = null } = options;
 
   if (decision.route === "queue") {
     return {
@@ -623,11 +768,15 @@ export async function structureNote(
       decision.reason,
       null,
       startedAtMs,
+      calibrationProfile,
     );
   }
 
   // On-device route: enforce local-only execution when offline/simulated offline so cloud isn't attempted.
-  const deviceModel = getMainModel(allowCloudFallback ? "prefer_on_device" : "only_on_device");
+  const deviceModel = getMainModel(
+    allowCloudFallback ? "prefer_on_device" : "only_on_device",
+    calibrationProfile,
+  );
 
   try {
     const result = await deviceModel.generateContent(prompt);
@@ -637,6 +786,94 @@ export async function structureNote(
 
     if (validated.ok) {
       const sdkFellBackToCloud = aiSource === "cloud";
+      const modelVersion = readModelVersion(result.response, aiSource);
+      const conformalOn = options.conformalEnabled ?? getRuntimeConfig().conformalEnabled;
+
+      if (!sdkFellBackToCloud && conformalOn) {
+        const threshold = calibrationProfile?.threshold ?? DEFAULT_PRIOR_THRESHOLD;
+        const profileVersion =
+          calibrationProfile && calibrationProfile.version > 0 ? calibrationProfile.version : null;
+
+        let nc = computeNonConformityScore(rawText, validated.items, {
+          knownStreets: cappedStreets,
+          threshold,
+        });
+
+        if (options.enableSelfProbe && shouldRunSelfProbe(nc.score, cappedStreets.length)) {
+          try {
+            const reversedStreets = [...cappedStreets].reverse();
+            const probePrompt = `Message: """${rawText.slice(0, 2000)}"""\nKnown streets: ${reversedStreets.join(", ")}`;
+            const probeResult = await getMainModel("only_on_device", calibrationProfile).generateContent(
+              probePrompt,
+            );
+            const probeValidated = validateStructuredOutput(
+              probeResult.response.text(),
+              rawText,
+              cappedStreets,
+            );
+            if (probeValidated.ok) {
+              nc = computeNonConformityScore(rawText, validated.items, {
+                knownStreets: cappedStreets,
+                threshold,
+                selfProbeDrafts: probeValidated.items,
+              });
+            }
+          } catch {
+            // Optional self-probe failure safely leaves fast non-conformity score intact.
+          }
+        }
+
+        if (nc.exceeded && allowCloudFallback) {
+          options.onConformalDeferral?.(nc);
+          const deferredResult = await runCloudStructuring(
+            prompt,
+            rawText,
+            cappedStreets,
+            "conformal_deferral",
+            "On-device confidence below safety bar — checked in cloud",
+            `Conformal score ${nc.score.toFixed(2)} exceeded threshold ${nc.threshold.toFixed(2)}`,
+            startedAtMs,
+            calibrationProfile,
+          );
+          if (deferredResult.status === "structured") {
+            return {
+              ...deferredResult,
+              items: deferredResult.items.map((item) => ({
+                ...item,
+                conformalScore: nc.score,
+                conformalThreshold: nc.threshold,
+                needsSecondCheck: false,
+                deferredFromOnDevice: true,
+                calibrationProfileVersion: profileVersion,
+              })),
+              nonConformity: nc,
+            };
+          }
+        }
+
+        const stampedItems = validated.items.map((item) => ({
+          ...item,
+          conformalScore: nc.score,
+          conformalThreshold: nc.threshold,
+          needsSecondCheck: nc.exceeded,
+          deferredFromOnDevice: false,
+          calibrationProfileVersion: profileVersion,
+        }));
+
+        return {
+          status: "structured",
+          items: stampedItems,
+          aiSource,
+          routeCode: decision.code,
+          routeReason: decision.reason,
+          fallbackReason: null,
+          latencyMs: Math.max(1, Math.round(performance.now() - startedAtMs)),
+          modelVersion,
+          warnings: validated.warnings,
+          nonConformity: nc,
+        };
+      }
+
       return {
         status: "structured",
         items: validated.items,
@@ -645,8 +882,9 @@ export async function structureNote(
         routeReason: sdkFellBackToCloud ? "Fell back to cloud during inference" : decision.reason,
         fallbackReason: sdkFellBackToCloud ? "SDK fell back from on-device to cloud" : null,
         latencyMs: Math.max(1, Math.round(performance.now() - startedAtMs)),
-        modelVersion: readModelVersion(result.response, aiSource),
+        modelVersion,
         warnings: validated.warnings,
+        nonConformity: null,
       };
     }
 
@@ -661,6 +899,7 @@ export async function structureNote(
         "On-device output invalid — retried in cloud",
         reason,
         startedAtMs,
+        calibrationProfile,
       );
     }
 
@@ -686,6 +925,7 @@ export async function structureNote(
         "On-device error — retried in cloud",
         `On-device inference error: ${message}`,
         startedAtMs,
+        calibrationProfile,
       );
     }
 
@@ -699,6 +939,96 @@ export async function structureNote(
       latencyMs: Math.max(1, Math.round(performance.now() - startedAtMs)),
       modelVersion: null,
       error: message,
+    };
+  }
+}
+
+/**
+ * Strictly on-device structuring for cross-platform Zero-Radio compute lending (never attempts cloud).
+ */
+export async function structureNoteOnDeviceOnly(
+  rawText: string,
+  knownStreets?: readonly string[],
+  calibrationProfile?: CalibrationProfileDoc | null,
+): Promise<StructureResult> {
+  const status = await getOnDeviceStatus();
+  if (status !== "available") {
+    return {
+      status: "queued",
+      items: [],
+      aiSource: "pending",
+      routeCode: "on_device_unavailable",
+      routeReason: "On-device model is not available for lending",
+      fallbackReason: null,
+      latencyMs: null,
+      modelVersion: null,
+      error: "On-device model is unavailable",
+    };
+  }
+
+  const cappedStreets = (knownStreets ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 80);
+  const streetBlock =
+    cappedStreets.length > 0 ? `\nKnown streets: ${cappedStreets.join(", ")}` : "";
+  const prompt = `Message: """${rawText.slice(0, 2000)}"""${streetBlock}`;
+  const startedAtMs = performance.now();
+
+  try {
+    const result = await getMainModel("only_on_device", calibrationProfile).generateContent(prompt);
+    if (result.response.inferenceSource !== "on_device") {
+      return {
+        status: "queued",
+        items: [],
+        aiSource: "pending",
+        routeCode: "on_device_unavailable",
+        routeReason: "Lender model response did not come from on-device engine",
+        fallbackReason: null,
+        latencyMs: Math.max(1, Math.round(performance.now() - startedAtMs)),
+        modelVersion: null,
+        error: "Non-on-device inferenceSource",
+      };
+    }
+
+    const validated = validateStructuredOutput(result.response.text(), rawText, cappedStreets);
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAtMs));
+    if (!validated.ok) {
+      return {
+        status: "queued",
+        items: [],
+        aiSource: "pending",
+        routeCode: "cloud_error_queued",
+        routeReason: "On-device output failed validation",
+        fallbackReason: validated.reason,
+        latencyMs,
+        modelVersion: null,
+        error: validated.reason,
+      };
+    }
+
+    return {
+      status: "structured",
+      items: validated.items,
+      aiSource: "on_device",
+      routeCode: "neighbor_device",
+      routeReason: "Sorted on nearby device",
+      fallbackReason: null,
+      latencyMs,
+      modelVersion: readModelVersion(result.response, "on_device"),
+      warnings: validated.warnings,
+    };
+  } catch (err) {
+    return {
+      status: "queued",
+      items: [],
+      aiSource: "pending",
+      routeCode: "cloud_error_queued",
+      routeReason: "On-device lending error",
+      fallbackReason: err instanceof Error ? err.message : String(err),
+      latencyMs: Math.max(1, Math.round(performance.now() - startedAtMs)),
+      modelVersion: null,
+      error: err instanceof Error ? err.message : String(err),
     };
   }
 }

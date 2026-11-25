@@ -129,7 +129,7 @@ export function SecondOpinionBlock({
     <div className="second-opinion">
       <div className="second-opinion__head">
         <span id={captionId} className="second-opinion__title">
-          Second opinion
+          Second look
         </span>
       </div>
 

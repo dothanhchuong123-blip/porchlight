@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { AppHeader } from "./components/AppHeader";
+import { BoardMenuDialog } from "./components/BoardMenuDialog";
 import { BoardSwitcherDialog } from "./components/BoardSwitcherDialog";
 import { FirstRunDialog } from "./components/FirstRunDialog";
 import { OfflineAiStatus } from "./components/OfflineAiStatus";
@@ -8,8 +9,22 @@ import { StatusBanners } from "./components/StatusBanners";
 import { BoardView, type SelectedItem } from "./features/board/BoardView";
 import { BriefBar } from "./features/board/BriefBar";
 import { CardDetail } from "./features/board/CardDetail";
-import { SituationBriefPanel } from "./features/board/SituationBriefPanel";
+import {
+  CalibrationPanel,
+  type CalibrationPatchOrigin,
+  type LatestNoteSignalPreview,
+} from "./features/calibration/CalibrationPanel";
+import { CarryPanel, type CarryInitialView } from "./features/carry/CarryPanel";
 import { CreateBoard } from "./features/create/CreateBoard";
+import {
+  analyzeTopology,
+  applyHazardsToGraph,
+  buildAttributedStreetGraph,
+  computeHazardAwareRoute,
+  findNearestGraphNode,
+  type IsolatedIsland,
+} from "./features/map/hazardGraph";
+import { ClockStrip } from "./features/map/ClockStrip";
 import { NightMap, type PlacedCardItem } from "./features/map/NightMap";
 import { NoticeSheet } from "./features/map/NoticeSheet";
 import { buildStreetGraph, computeMatchRoute, type MatchRoute } from "./features/map/routing";
@@ -21,6 +36,7 @@ import {
 } from "./features/compose/ComposeFlow";
 import {
   acceptReviewSuggestion,
+  createFirestoreCalibrationStore,
   createFirestorePendingQueueStore,
   createFirestoreReviewStore,
   createPendingPost,
@@ -31,6 +47,7 @@ import {
   saveBriefWithMatches,
   setFirestoreNetworkEnabled,
   subscribeBoardMeta,
+  subscribeCalibrationProfiles,
   subscribeCards,
   subscribeLatestBrief,
   subscribeMatches,
@@ -38,6 +55,7 @@ import {
   subscribeReviews,
   updateCardStatus,
   updateMatchStatus,
+  upsertZeroRadioCards,
 } from "./lib/boardRepo";
 import {
   buildPairDistancesMap,
@@ -45,6 +63,8 @@ import {
   validateSituationBrief,
 } from "./lib/brief";
 import { recordRecentBoard } from "./lib/boards";
+import { getOrCreateDeviceEd25519Identity } from "./lib/cardCrypto";
+import { verifyCalibrationProfileSignature } from "./lib/conformal";
 import {
   computeBrief,
   computeReviewTally,
@@ -58,33 +78,48 @@ import {
   ensureSignedIn,
   getStoredDisplayName,
   getTabClientId,
-  isStoredOnboarded,
   saveUserDisplayName,
 } from "./lib/identity";
 import type { DecodedMap } from "./lib/mapdata";
+import type { OrienteeringResult } from "./lib/orienteering";
 import { processPendingPosts } from "./lib/pendingQueue";
 import { placeCard, type MapWithOptionalCenter, type Placement } from "./lib/placement";
-import { canClaimReview, processSecondOpinions } from "./lib/review";
+import { canClaimReview, detectModelFamily, processSecondOpinions, runCloudDistillation } from "./lib/review";
 import {
   getRuntimeConfig,
   initRemoteConfig,
   subscribeRuntimeConfig,
   type RuntimeConfig,
 } from "./lib/remoteConfig";
-import { runCloudSituationBrief, structureNoteInCloud } from "./lib/structurer";
+import {
+  runCloudDistillationBatch,
+  runCloudSituationBrief,
+  structureNoteInCloud,
+  structureNoteOnDeviceOnly,
+} from "./lib/structurer";
 import type {
   BoardFilter,
   BoardMeta,
   BriefDoc,
+  CalibrationProfileDoc,
   CardDoc,
   CardStatus,
   MatchDoc,
+  ModelFamily,
   OptimisticStructuringItem,
   PostDoc,
   ReviewDoc,
 } from "./lib/types";
 import { useModalDialog } from "./lib/useModalDialog";
 import { useOnDeviceAi } from "./lib/useOnDeviceAi";
+import {
+  buildSignedSortResponse,
+  validateIncomingSortRequest,
+  verifySignedSortResponse,
+  type Ed25519KeyIdentity,
+  type RelaySortRequest,
+  type RelaySortResponse,
+} from "./lib/zeroRadioLending";
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() =>
@@ -119,10 +154,11 @@ export default function App() {
     const t = searchParams.get("theme");
     return t === "light" || t === "dark" ? t : null;
   }, [searchParams]);
-  const { resolvedScheme, lockedByUrl, toggleTheme } = useThemePreference(themeOverride);
+  const { resolvedScheme, themeOverride: activeThemeOverride, lockedByUrl, setThemeOverride, toggleTheme } = useThemePreference(themeOverride);
   const tabClientId = useMemo(() => getTabClientId(), []);
   const pendingStore = useMemo(() => createFirestorePendingQueueStore(), []);
   const reviewStore = useMemo(() => createFirestoreReviewStore(), []);
+  const calibrationStore = useMemo(() => createFirestoreCalibrationStore(), []);
   const inFlightPostIdsRef = useRef<Set<string>>(new Set());
   const inFlightReviewCardIdsRef = useRef<Set<string>>(new Set());
   const failedInSessionReviewCardIdsRef = useRef<Set<string>>(new Set());
@@ -131,16 +167,32 @@ export default function App() {
   const ai = useOnDeviceAi();
 
   const [user, setUser] = useState<User | null>(null);
+  const [deviceIdentity, setDeviceIdentity] = useState<Ed25519KeyIdentity | null>(null);
   const [displayName, setDisplayName] = useState(() => getStoredDisplayName());
-  const [isOnboarded, setIsOnboarded] = useState(() => isStoredOnboarded());
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
-  const [pendingComposeAfterName, setPendingComposeAfterName] = useState(false);
   const [nameDialogSession, setNameDialogSession] = useState(0);
   const [boardsDialogOpen, setBoardsDialogOpen] = useState(false);
+  const [boardMenuOpen, setBoardMenuOpen] = useState(false);
 
   const [boardMeta, setBoardMeta] = useState<BoardMeta | null>(null);
   const boardName = boardMeta?.name ?? formatBoardName(boardId);
   const [boardMap, setBoardMap] = useState<DecodedMap | null>(null);
+  const [firestoreProfiles, setFirestoreProfiles] = useState<CalibrationProfileDoc[]>([]);
+  const [relayProfilesByFamily, setRelayProfilesByFamily] = useState<
+    Partial<Record<ModelFamily, CalibrationProfileDoc>>
+  >({});
+  const [latestNotePreview, setLatestNotePreview] = useState<LatestNoteSignalPreview | null>(null);
+  const [streetLastHeardMs, setStreetLastHeardMs] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+  const [activeWalkingTour, setActiveWalkingTour] = useState<OrienteeringResult | null>(null);
+  const [pinnedRoundCardIds, setPinnedRoundCardIds] = useState<Set<string>>(() => new Set());
+  const [focusedIsland, setFocusedIsland] = useState<IsolatedIsland | null>(null);
+  const [focusedDeadlineIds, setFocusedDeadlineIds] = useState<Set<string> | null>(null);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [composeResetSignal, setComposeResetSignal] = useState(0);
+  const [carryOpen, setCarryOpen] = useState(false);
+  const [carryInitialView, setCarryInitialView] = useState<CarryInitialView>("hub");
   const [viewMode, setViewMode] = useState<"map" | "list">("list");
   const [viewModeTouched, setViewModeTouched] = useState(false);
   const [cards, setCards] = useState<CardDoc[]>([]);
@@ -184,6 +236,10 @@ export default function App() {
   const [clockTick, setClockTick] = useState(0);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [undoStatusAction, setUndoStatusAction] = useState<{
+    card: CardDoc;
+    prevStatus: CardStatus;
+  } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const mobileComposeTitleId = useId();
@@ -200,9 +256,13 @@ export default function App() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 3000);
+    const ms = undoStatusAction ? 5000 : 3000;
+    const timer = window.setTimeout(() => {
+      setToastMessage(null);
+      setUndoStatusAction(null);
+    }, ms);
     return () => window.clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toastMessage, undoStatusAction]);
 
   useEffect(() => {
     void initRemoteConfig().then(setRuntimeConfig);
@@ -247,6 +307,20 @@ export default function App() {
   }, [demoMode, simulatedOffline]);
 
   useEffect(() => {
+    let cancelled = false;
+    void getOrCreateDeviceEd25519Identity()
+      .then((identity) => {
+        if (!cancelled) setDeviceIdentity(identity);
+      })
+      .catch(() => {
+        // Subtle fallback: posting works unsigned only where crypto unavailable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     return ensureSignedIn(
       (signedInUser) => setUser(signedInUser),
       () => setErrorMessage("Couldn't sign in right now. Check your connection, then try again."),
@@ -257,6 +331,17 @@ export default function App() {
     if (!user || isCreateMode) return;
     void ensureBoardDoc(boardId, isOffline);
   }, [user, boardId, isOffline, isCreateMode]);
+
+  useEffect(() => {
+    setRelayProfilesByFamily({});
+    setActiveWalkingTour(null);
+    setPinnedRoundCardIds(new Set());
+    setFocusedIsland(null);
+    setFocusedDeadlineIds(null);
+    setCarryOpen(false);
+    setLedgerOpen(false);
+    setStreetLastHeardMs(new Map());
+  }, [boardId]);
 
   useEffect(() => {
     if (!user || isCreateMode) return;
@@ -281,7 +366,20 @@ export default function App() {
         setCardsFromCache(fromCache);
         if (!fromCache) {
           setHasConnectedOnce(true);
-          setLastSyncedAtMs(Date.now());
+          const heardNow = Date.now();
+          setLastSyncedAtMs(heardNow);
+          if (nextCards.length > 0) {
+            setStreetLastHeardMs((prev) => {
+              const next = new Map(prev);
+              for (const card of nextCards) {
+                const stKey = (card.street ?? "").trim().toLowerCase();
+                if (stKey) {
+                  next.set(stKey, Math.max(next.get(stKey) ?? 0, card.statusUpdatedAt ?? card.clientCreatedAt, heardNow));
+                }
+              }
+              return next;
+            });
+          }
         }
         setBoardLoading(false);
         setBoardError(null);
@@ -314,6 +412,10 @@ export default function App() {
       setBoardMatches(nextMatches);
     });
 
+    const unsubCalibration = subscribeCalibrationProfiles(boardId, (profiles) => {
+      setFirestoreProfiles(profiles);
+    });
+
     return () => {
       mapCancelled = true;
       unsubMeta();
@@ -322,6 +424,7 @@ export default function App() {
       unsubReviews();
       unsubBrief();
       unsubMatches();
+      unsubCalibration();
     };
   }, [user, boardId, subscriptionEpoch, isCreateMode]);
 
@@ -412,6 +515,35 @@ export default function App() {
         document.documentElement.dataset.reviewBatchLatenciesMs =
           summary.batchLatenciesMs.join(",");
       }
+      if (runtimeConfig.conformalDistillationEnabled && user && deviceIdentity) {
+        const seenFamilies = new Set<ModelFamily>();
+        for (const card of visibleCards) {
+          if (card.aiSource === "on_device") {
+            seenFamilies.add(detectModelFamily(card.modelVersion));
+          }
+        }
+        for (const family of seenFamilies) {
+          const curProfile =
+            firestoreProfiles.find((p) => p.modelFamily === family) ??
+            relayProfilesByFamily[family] ??
+            null;
+          void runCloudDistillation({
+            boardId,
+            modelFamily: family,
+            cards: visibleCards,
+            reviewsByCardId,
+            currentProfile: curProfile,
+            signerUid: user.uid,
+            identity: deviceIdentity,
+            targetAlpha: runtimeConfig.conformalTargetAlpha,
+            distillationEnabled: runtimeConfig.conformalDistillationEnabled,
+            store: calibrationStore,
+            runDistillBatch: runCloudDistillationBatch,
+          }).catch(() => {
+            // Opportunistic background calibration never interrupts UX.
+          });
+        }
+      }
     });
   }, [
     user,
@@ -423,6 +555,12 @@ export default function App() {
     reviewsByCardId,
     tabClientId,
     reviewStore,
+    runtimeConfig.conformalDistillationEnabled,
+    runtimeConfig.conformalTargetAlpha,
+    deviceIdentity,
+    firestoreProfiles,
+    relayProfilesByFamily,
+    calibrationStore,
   ]);
 
   const selectedItem = useMemo<SelectedItem | null>(() => {
@@ -449,7 +587,10 @@ export default function App() {
 
   const mobileComposeDialogRef = useModalDialog({
     isOpen: !isDesktop && mobileComposeOpen,
-    onClose: () => setMobileComposeOpen(false),
+    onClose: () => {
+      setMobileComposeOpen(false);
+      setComposeResetSignal((n) => n + 1);
+    },
     lightDismiss: true,
   });
 
@@ -459,25 +600,8 @@ export default function App() {
   }, []);
 
   async function handleSaveName(nextName: string) {
-    const shouldOpenCompose = pendingComposeAfterName;
-    setPendingComposeAfterName(false);
     setDisplayName(nextName);
-    setIsOnboarded(true);
     setNameDialogOpen(false);
-    if (shouldOpenCompose) {
-      if (!isDesktop) {
-        setMobileComposeOpen(true);
-      } else {
-        setSelectedRef(null);
-        setDesktopComposing(true);
-        window.requestAnimationFrame(() => {
-          const textarea =
-            document.querySelector<HTMLTextAreaElement>(".map-desktop-right textarea") ??
-            document.querySelector<HTMLTextAreaElement>(".desktop-side-panel textarea");
-          textarea?.focus();
-        });
-      }
-    }
     if (user) {
       await saveUserDisplayName(user.uid, nextName, isOffline);
     }
@@ -543,6 +667,7 @@ export default function App() {
           inputKind: payload.inputKind,
           readBy: payload.readBy,
           geo: payload.geo,
+          signingIdentity: deviceIdentity,
           isOffline,
           onDeferredError: () => {
             setErrorMessage("Couldn't send your note when signal came back. Try again.");
@@ -557,7 +682,7 @@ export default function App() {
             : `Posted ${payloads.length} notes to ${boardName}.`,
       );
     },
-    [user, displayName, boardId, boardName, isOffline],
+    [user, displayName, boardId, boardName, isOffline, deviceIdentity],
   );
 
   const handleQueueOfflinePost = useCallback(
@@ -588,16 +713,51 @@ export default function App() {
   const handleUpdateStatus = useCallback(
     async (card: CardDoc, nextStatus: CardStatus) => {
       if (card.status === nextStatus) return;
+      const prevStatus = card.status;
       try {
         await updateCardStatus(boardId, card.id, nextStatus, isOffline, () => {
           setErrorMessage("Couldn't send that status change yet.");
         });
+        setUndoStatusAction({ card, prevStatus });
+        setToastMessage(
+          nextStatus === "resolved"
+            ? "Marked done."
+            : nextStatus === "matched"
+              ? "Marked matched."
+              : "Reopened.",
+        );
       } catch {
         setErrorMessage("Couldn't update that notice right now. Try again.");
       }
     },
     [boardId, isOffline],
   );
+
+  const handleUndoStatus = useCallback(async () => {
+    const pending = undoStatusAction;
+    if (!pending) return;
+    setUndoStatusAction(null);
+    setToastMessage(null);
+    try {
+      await updateCardStatus(boardId, pending.card.id, pending.prevStatus, isOffline, () => {
+        setErrorMessage("Couldn't undo that status change yet.");
+      });
+    } catch {
+      setErrorMessage("Couldn't undo that change right now.");
+    }
+  }, [undoStatusAction, boardId, isOffline]);
+
+  const togglePinToRound = useCallback((cardId: string) => {
+    setPinnedRoundCardIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardId)) {
+        next.delete(cardId);
+      } else {
+        next.add(cardId);
+      }
+      return next;
+    });
+  }, []);
 
   const handleAcceptReview = useCallback(
     async (card: CardDoc, review: ReviewDoc) => {
@@ -655,6 +815,71 @@ export default function App() {
     [effectiveMap],
   );
 
+  const baseAttributedGraph = useMemo(
+    () => (effectiveMap ? buildAttributedStreetGraph(effectiveMap) : null),
+    [effectiveMap],
+  );
+
+  const attributedGraph = useMemo(() => {
+    if (!effectiveMap || !baseAttributedGraph) return null;
+    return applyHazardsToGraph(baseAttributedGraph, effectiveMap, placedCards).graph;
+  }, [effectiveMap, baseAttributedGraph, placedCards]);
+
+  const topology = useMemo(() => {
+    if (!effectiveMap || !attributedGraph) return null;
+    return analyzeTopology(attributedGraph, effectiveMap, placedCards);
+  }, [effectiveMap, attributedGraph, placedCards]);
+
+  const walkingStartNodeIdx = useMemo(() => {
+    if (!attributedGraph || attributedGraph.nodes.length === 0) return 0;
+    if (topology && topology.hubNodeIdx >= 0) return topology.hubNodeIdx;
+    return findNearestGraphNode([0, 0], attributedGraph.nodes) ?? 0;
+  }, [attributedGraph, topology]);
+
+  const resolvedStreetLastHeardMs = useMemo(() => {
+    const out = new Map<string, number>();
+    if (!effectiveMap) return out;
+    for (const street of effectiveMap.streets) {
+      const byId = streetLastHeardMs.get(street.id) ?? 0;
+      const byName = streetLastHeardMs.get(street.name.toLowerCase()) ?? 0;
+      const latest = Math.max(byId, byName);
+      if (latest > 0) {
+        out.set(street.id, latest);
+      }
+    }
+    return out;
+  }, [effectiveMap, streetLastHeardMs]);
+
+  const calibrationByFamily = useMemo(() => {
+    const merged: Partial<Record<ModelFamily, CalibrationProfileDoc>> = {};
+    const origins: Partial<Record<ModelFamily, CalibrationPatchOrigin>> = {};
+    for (const profile of firestoreProfiles) {
+      const cur = merged[profile.modelFamily];
+      if (!cur || profile.version >= cur.version) {
+        merged[profile.modelFamily] = profile;
+        origins[profile.modelFamily] = "coordinator";
+      }
+    }
+    for (const family of Object.keys(relayProfilesByFamily) as ModelFamily[]) {
+      const relayProfile = relayProfilesByFamily[family];
+      if (!relayProfile) continue;
+      const cur = merged[relayProfile.modelFamily];
+      if (!cur || relayProfile.version > cur.version) {
+        merged[relayProfile.modelFamily] = relayProfile;
+        origins[relayProfile.modelFamily] = "relay";
+      }
+    }
+    return { merged, origins };
+  }, [firestoreProfiles, relayProfilesByFamily]);
+
+  const profilesList = useMemo(
+    () =>
+      Object.values(calibrationByFamily.merged).filter(
+        (profile): profile is CalibrationProfileDoc => Boolean(profile),
+      ),
+    [calibrationByFamily],
+  );
+
   const selectedMatch = useMemo(
     () => selectedItem?.type === "card" ? findPossibleMatch(selectedItem.card, visibleCards) : null,
     [selectedItem, visibleCards],
@@ -667,8 +892,151 @@ export default function App() {
     const fromPlacement = placementByCardId.get(card.id);
     const toPlacement = placementByCardId.get(selectedMatch.id);
     if (!fromPlacement || !toPlacement) return null;
+    if (runtimeConfig.hazardRoutingEnabled && attributedGraph) {
+      const hazRoute = computeHazardAwareRoute(
+        fromPlacement,
+        toPlacement,
+        effectiveMap,
+        attributedGraph,
+        "foot",
+      );
+      if (hazRoute) {
+        return {
+          points: hazRoute.points,
+          rawDistanceM: hazRoute.rawDistanceM,
+          distanceM: hazRoute.distanceM,
+          label:
+            hazRoute.detourDeltaM >= 10
+              ? `${hazRoute.label} (+${Math.round(hazRoute.detourDeltaM)} m detour)`
+              : hazRoute.label,
+          labelPos: hazRoute.labelPos,
+          usedStreetGraph: hazRoute.reachable,
+        };
+      }
+    }
     return computeMatchRoute(fromPlacement, toPlacement, effectiveMap, streetGraph);
-  }, [effectiveMap, streetGraph, selectedItem, selectedMatch, placementByCardId]);
+  }, [
+    effectiveMap,
+    streetGraph,
+    attributedGraph,
+    runtimeConfig.hazardRoutingEnabled,
+    selectedItem,
+    selectedMatch,
+    placementByCardId,
+  ]);
+
+  const handleZeroRadioImportCards = useCallback(
+    async (importedCards: CardDoc[]) => {
+      if (importedCards.length === 0) return;
+      const heardNow = Date.now();
+      setStreetLastHeardMs((prev) => {
+        const next = new Map(prev);
+        for (const c of importedCards) {
+          const stKey = (c.street ?? "").trim().toLowerCase();
+          if (stKey) {
+            next.set(stKey, Math.max(next.get(stKey) ?? 0, c.statusUpdatedAt ?? c.clientCreatedAt, heardNow));
+          }
+        }
+        return next;
+      });
+      if (!user) return;
+      try {
+        const res = await upsertZeroRadioCards({
+          boardId,
+          cards: importedCards,
+          localUid: user.uid,
+          localDisplayName: displayName || "Neighbor",
+          existingCardsById: new Map(cards.map((c) => [c.id, c])),
+          isOffline,
+          onDeferredError: () => {
+            setErrorMessage("Couldn't send imported notices when signal returned.");
+          },
+        });
+        const total = res.insertedIds.length + res.updatedIds.length;
+        if (total > 0) {
+          setToastMessage(`Imported ${total} ${total === 1 ? "notice" : "notices"} without signal.`);
+        }
+      } catch {
+        setErrorMessage("Couldn't save imported notices to this phone.");
+      }
+    },
+    [user, boardId, displayName, cards, isOffline],
+  );
+
+  const handleZeroRadioImportCalibration = useCallback(
+    async (profile: CalibrationProfileDoc) => {
+      const sigState = await verifyCalibrationProfileSignature(profile);
+      if (sigState !== "verified") return;
+      setRelayProfilesByFamily((prev) => {
+        const cur = prev[profile.modelFamily];
+        if (cur && cur.version >= profile.version) return prev;
+        return { ...prev, [profile.modelFamily]: profile };
+      });
+      if (!isOffline && user && profile.signerUid === user.uid) {
+        await calibrationStore.saveProfile(boardId, profile).catch(() => {});
+      }
+      setToastMessage(`Imported safety rules v${profile.version} without signal.`);
+    },
+    [boardId, calibrationStore, isOffline, user],
+  );
+
+  const handleZeroRadioSortRequest = useCallback(
+    async (request: RelaySortRequest): Promise<RelaySortResponse | null> => {
+      if (!user || !deviceIdentity) return null;
+      const validation = await validateIncomingSortRequest(
+        request,
+        boardId,
+        ai.status === "available",
+        runtimeConfig.zeroRadioSyncEnabled,
+      );
+      if (!validation.valid) return null;
+      const result = await structureNoteOnDeviceOnly(
+        request.rawText,
+        request.knownStreets,
+        calibrationByFamily.merged["gemini-nano"] ?? null,
+      );
+      if (result.status !== "structured") return null;
+      return buildSignedSortResponse({
+        request,
+        drafts: result.items,
+        modelVersion: result.modelVersion,
+        latencyMs: result.latencyMs,
+        sorterUid: user.uid,
+        sorterName: displayName || "Neighbor",
+        identity: deviceIdentity,
+      });
+    },
+    [
+      user,
+      deviceIdentity,
+      boardId,
+      ai.status,
+      runtimeConfig.zeroRadioSyncEnabled,
+      calibrationByFamily.merged,
+      displayName,
+    ],
+  );
+
+  const handleZeroRadioSortResponse = useCallback(
+    async (response: RelaySortResponse) => {
+      const matchingPost = pendingPosts.find((p) => p.id === response.postId);
+      if (matchingPost && deviceIdentity) {
+        const check = await verifySignedSortResponse({
+          response,
+          post: matchingPost,
+          boardId,
+          authorKey: deviceIdentity.publicKeyBase64,
+          knownStreets: boardMeta?.streetNames ?? [],
+        });
+        if (!check.accepted) {
+          setErrorMessage(check.reason);
+          return;
+        }
+      }
+      setToastMessage(`Verified nearby sort reply from ${response.sorterName}.`);
+    },
+    [pendingPosts, deviceIdentity, boardId, boardMeta?.streetNames],
+  );
 
   const lastSyncedLabel = useMemo(() => {
     void clockTick;
@@ -701,14 +1069,6 @@ export default function App() {
     }
     return dimmed;
   }, [visibleCards, filter]);
-
-  const hasEstimatedPlacement = useMemo(
-    () =>
-      placedCards.some(
-        (p) => p.placement.kind === "house" && p.placement.precision === "estimated",
-      ),
-    [placedCards],
-  );
 
   const selectedSheetContext = useMemo(() => {
     if (!effectiveMap || selectedItem?.type !== "card") return null;
@@ -743,6 +1103,19 @@ export default function App() {
     lightDismiss: true,
   });
 
+  const openCarryHub = useCallback(() => {
+    setDesktopComposing(false);
+    setLedgerOpen(false);
+    setCarryInitialView("hub");
+    setCarryOpen(true);
+  }, []);
+
+  const openLedger = useCallback(() => {
+    setDesktopComposing(false);
+    setCarryOpen(false);
+    setLedgerOpen(true);
+  }, []);
+
   const composeProps = {
     boardName,
     knownStreets: boardMeta?.streetNames,
@@ -750,6 +1123,8 @@ export default function App() {
     map: effectiveMap,
     displayName,
     onEditName: openNameDialog,
+    onSaveName: handleSaveName,
+    resetSignal: composeResetSignal,
     draftText,
     onDraftTextChange: setDraftText,
     onDeviceStatus: ai.status,
@@ -757,6 +1132,16 @@ export default function App() {
     isOnline: navigatorOnline,
     simulatedOffline,
     forceCloud: runtimeConfig.forceCloud,
+    calibrationProfile: calibrationByFamily.merged["gemini-nano"] ?? null,
+    conformalEnabled: runtimeConfig.conformalEnabled,
+    onLatestConformalResult: (result: LatestNoteSignalPreview["result"] | null, rawText: string) => {
+      if (!result) return;
+      setLatestNotePreview({
+        rawText,
+        modelFamily: "gemini-nano",
+        result,
+      });
+    },
     authorReady: Boolean(user),
     onStartOptimistic: handleStartOptimistic,
     onUpdateOptimistic: handleUpdateOptimistic,
@@ -772,11 +1157,8 @@ export default function App() {
   };
 
   const handleStartCompose = useCallback(() => {
-    if (!isOnboarded) {
-      setPendingComposeAfterName(true);
-      openNameDialog();
-      return;
-    }
+    setCarryOpen(false);
+    setLedgerOpen(false);
     if (!isDesktop) {
       setMobileComposeOpen(true);
       return;
@@ -789,7 +1171,7 @@ export default function App() {
         document.querySelector<HTMLTextAreaElement>(".desktop-side-panel textarea");
       textarea?.focus();
     });
-  }, [isOnboarded, isDesktop, openNameDialog]);
+  }, [isDesktop]);
 
   const selectCard = useCallback((card: CardDoc) => {
     setDesktopComposing(false);
@@ -926,56 +1308,146 @@ export default function App() {
     [boardId, isOffline],
   );
 
-  const situationBriefNode = (
-    <SituationBriefPanel
-      brief={latestBrief}
-      matches={boardMatches}
-      cards={visibleCards}
-      isOffline={isOffline}
-      isGenerating={isGeneratingBrief}
-      briefError={briefError}
-      onGenerate={handleGenerateBrief}
-      onSelectCard={isMapMobileShell ? selectFromList : selectCard}
-      onAcceptMatch={handleAcceptMatch}
-      onDismissMatch={handleDismissMatch}
-    />
+  const handleMarkMatchedPair = useCallback(
+    async (needId: string, offerId: string) => {
+      try {
+        await Promise.all([
+          updateCardStatus(boardId, needId, "matched", isOffline, () => {
+            setErrorMessage("Couldn't save that match yet.");
+          }),
+          updateCardStatus(boardId, offerId, "matched", isOffline, () => {
+            setErrorMessage("Couldn't save that match yet.");
+          }),
+        ]);
+        setUndoStatusAction(null);
+        setToastMessage("Marked pair as matched.");
+      } catch {
+        setErrorMessage("Couldn't mark those notices as matched right now.");
+      }
+    },
+    [boardId, isOffline],
+  );
+
+  const clockNowMs = useMemo(() => {
+    void clockTick;
+    void visibleCards;
+    return Date.now();
+  }, [clockTick, visibleCards]);
+
+  const carryCount = useMemo(
+    () => visibleCards.filter((card) => card.status !== "resolved").length,
+    [visibleCards],
+  );
+
+  const isolatedIslands = topology?.isolatedIslands ?? [];
+  const headerIslands = isolatedIslands.slice(0, 2);
+  const extraIslandCount = Math.max(0, isolatedIslands.length - 2);
+
+  const handleFocusIsland = useCallback((island: IsolatedIsland) => {
+    setFocusedDeadlineIds(null);
+    setFocusedIsland((prev) =>
+      prev?.componentId === island.componentId ? null : island,
+    );
+    setDesktopComposing(false);
+    setCarryOpen(false);
+    setLedgerOpen(false);
+    setSelectedRef(null);
+  }, []);
+
+  const handleClockSelectCard = useCallback((card: CardDoc) => {
+    setFocusedDeadlineIds(null);
+    setDesktopComposing(false);
+    setCarryOpen(false);
+    setLedgerOpen(false);
+    setSelectedRef({ type: "card", id: card.id });
+    setViewMode("map");
+    setViewModeTouched(true);
+  }, []);
+
+  const handleClockSelectCluster = useCallback(
+    (clusterCards: readonly CardDoc[]) => {
+      if (clusterCards.length === 0) return;
+      if (clusterCards.length === 1) {
+        handleClockSelectCard(clusterCards[0]);
+        return;
+      }
+      setFocusedIsland(null);
+      setFocusedDeadlineIds(new Set(clusterCards.map((c) => c.id)));
+      setFilter("all");
+      setDesktopComposing(false);
+      setCarryOpen(false);
+      setLedgerOpen(false);
+      setSelectedRef(null);
+      if (!isDesktop) {
+        setViewMode("list");
+        setViewModeTouched(true);
+      }
+    },
+    [handleClockSelectCard, isDesktop],
   );
 
   const nightHeaderEl = (
     <header className="night-header">
       <div className="night-header__top">
-        <button type="button" className="night-header__link night-header__place"
-          aria-label={`${boardName} boards`} onClick={() => setBoardsDialogOpen(true)}>
-          {boardName}
+        <button
+          type="button"
+          className="night-header__link night-header__place"
+          aria-label={`${boardName} menu`}
+          onClick={() => setBoardMenuOpen(true)}
+        >
+          {boardName} · Menu
         </button>
         <span className="night-header__eyebrow" aria-live="polite">
           {isOffline ? (
             ai.status === "available" ? (
               <>No signal · sorting <b>on this phone</b></>
             ) : "No signal · saving notes"
-          ) : lastSyncedLabel ? `Synced ${lastSyncedLabel}` : "Connected"}
+          ) : lastSyncedLabel ? `Updated ${lastSyncedLabel}` : "Up to date"}
         </span>
       </div>
       <h1 className="night-header__title">{porchHeadline}</h1>
       <div className="night-header__status">
         <b>{criticalCount} {criticalCount === 1 ? "needs" : "need"} help now.</b>
         {" "}{sharingCount} {sharingCount === 1 ? "neighbor" : "neighbors"} can share.
+        {headerIslands.map((island) => {
+          const street = island.streetNames[0] ?? "An area";
+          return (
+            <span key={island.componentId}>
+              {" "}
+              <button
+                type="button"
+                className="island-link"
+                aria-pressed={focusedIsland?.componentId === island.componentId}
+                onClick={() => handleFocusIsland(island)}
+              >
+                {street} is cut off
+              </button>
+              .
+            </span>
+          );
+        })}
+        {extraIslandCount > 0 && (
+          <>
+            {", and "}
+            {extraIslandCount} {extraIslandCount === 1 ? "more place" : "more places"} cut off
+          </>
+        )}
         {unplacedCount > 0 && (
-          <button type="button" className="night-header__inline-link" onClick={handleJumpToUnplaced}>
-            {unplacedCount} {unplacedCount === 1 ? "post" : "posts"} without a street
-          </button>
+          <>
+            {" "}
+            <button type="button" className="night-header__inline-link" onClick={handleJumpToUnplaced}>
+              {unplacedCount} {unplacedCount === 1 ? "post" : "posts"} without a street
+            </button>
+          </>
         )}
       </div>
+      <ClockStrip
+        cards={visibleCards}
+        nowMs={clockNowMs}
+        onSelectCard={handleClockSelectCard}
+        onSelectCluster={handleClockSelectCluster}
+      />
     </header>
-  );
-
-  const mapKey = (
-    <div className="night-header__key">
-      <span><i className="k-device" />Sorted on a phone</span>
-      <span><i className="k-crit" />Needs help now</span>
-      <span><i className="k-offer" />Can share</span>
-      {hasEstimatedPlacement && <span><i className="k-est" />Approximate</span>}
-    </div>
   );
 
   if (isCreateMode) {
@@ -1019,6 +1491,13 @@ export default function App() {
                 hoveredCardId={hoveredCardId}
                 onHoverCard={setHoveredCardId}
                 activeRoute={activeRoute}
+                hazardGraph={attributedGraph}
+                topology={topology}
+                focusedIsland={focusedIsland}
+                streetLastHeardMs={resolvedStreetLastHeardMs}
+                nowMs={clockNowMs}
+                hideKey={showingList}
+                walkingTour={activeWalkingTour}
                 matchedCardId={activeRoute ? selectedMatch?.id : undefined}
                 onSelectCard={selectCard}
                 onClearSelection={() => setSelectedRef(null)}
@@ -1032,32 +1511,51 @@ export default function App() {
                   );
                 }}
               />
-              {mapKey}
             </main>
           </div>
 
           <aside id="board-list-view" tabIndex={-1} className="map-desktop-right" aria-label="Notices and compose">
             <div className="map-desktop-right__top">
-              {desktopComposing ? (
+              {desktopComposing || carryOpen || ledgerOpen ? (
                 <button
                   type="button"
                   className="btn-text"
-                  onClick={() => setDesktopComposing(false)}
+                  onClick={() => {
+                    if (desktopComposing) {
+                      setComposeResetSignal((n) => n + 1);
+                    }
+                    setDesktopComposing(false);
+                    setCarryOpen(false);
+                    setLedgerOpen(false);
+                  }}
                 >
                   Back to notices
                 </button>
               ) : (
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={handleStartCompose}
-                >
-                  {desktopComposeBtnLabel}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={handleStartCompose}
+                  >
+                    {desktopComposeBtnLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={openCarryHub}
+                  >
+                    Carry · {carryCount}
+                  </button>
+                </>
               )}
-              <a href={`?create=1&from=${encodeURIComponent(boardId)}`} className="btn-text">
-                New board
-              </a>
+              <button
+                type="button"
+                className="btn-text desktop-ledger-btn"
+                onClick={openLedger}
+              >
+                Ledger
+              </button>
             </div>
 
             <div className="map-desktop-right__body">
@@ -1067,7 +1565,74 @@ export default function App() {
                 </div>
               )}
 
-              {!desktopComposing && (
+              {!desktopComposing && carryOpen && (
+                <CarryPanel
+                  isOpen={carryOpen}
+                  inline
+                  initialView={carryInitialView}
+                  boardName={boardName}
+                  boardId={boardId}
+                  streetNames={boardMeta?.streetNames ?? []}
+                  cards={visibleCards}
+                  placedCards={placedCards}
+                  map={effectiveMap}
+                  graph={attributedGraph}
+                  topology={topology}
+                  startNodeIdx={walkingStartNodeIdx}
+                  streetLastHeardMs={resolvedStreetLastHeardMs}
+                  pinnedCardIds={pinnedRoundCardIds}
+                  onTogglePinCard={togglePinToRound}
+                  onTourComputed={setActiveWalkingTour}
+                  calibrationProfile={
+                    calibrationByFamily.merged["gemini-nano"] ?? profilesList[0] ?? null
+                  }
+                  signingIdentity={deviceIdentity}
+                  hasMap={Boolean(effectiveMap && attributedGraph)}
+                  onSelectCardId={(cardId) => {
+                    const card = visibleCards.find((c) => c.id === cardId);
+                    if (card) selectCard(card);
+                  }}
+                  onImportedCards={(imported) => void handleZeroRadioImportCards(imported)}
+                  onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
+                  onSortRequestReceived={handleZeroRadioSortRequest}
+                  onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
+                  onClose={() => setCarryOpen(false)}
+                />
+              )}
+
+              {!desktopComposing && !carryOpen && ledgerOpen && (
+                <CalibrationPanel
+                  isOpen={ledgerOpen}
+                  inline
+                  onClose={() => setLedgerOpen(false)}
+                  profiles={profilesList}
+                  activeModelFamily="gemini-nano"
+                  patchOriginByFamily={calibrationByFamily.origins}
+                  latestNotePreview={latestNotePreview}
+                  brief={latestBrief}
+                  matches={boardMatches}
+                  cards={visibleCards}
+                  placedCards={placedCards}
+                  map={effectiveMap}
+                  graph={attributedGraph}
+                  reviewsByCardId={reviewsByCardId}
+                  isOffline={isOffline}
+                  isGeneratingBrief={isGeneratingBrief}
+                  briefError={briefError}
+                  onGenerateBrief={handleGenerateBrief}
+                  onSelectCard={(card) => {
+                    setLedgerOpen(false);
+                    selectCard(card);
+                  }}
+                  onAcceptMatch={handleAcceptMatch}
+                  onDismissMatch={handleDismissMatch}
+                  onMarkMatchedPair={handleMarkMatchedPair}
+                  topology={topology}
+                  deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
+                />
+              )}
+
+              {!desktopComposing && !carryOpen && !ledgerOpen && (
                 selectedItem ? (
                   <CardDetail
                     selected={selectedItem}
@@ -1092,6 +1657,12 @@ export default function App() {
                         : undefined
                     }
                     currentUid={user?.uid ?? null}
+                    isPinnedToRound={
+                      selectedItem.type === "card"
+                        ? pinnedRoundCardIds.has(selectedItem.card.id)
+                        : false
+                    }
+                    onTogglePinToRound={togglePinToRound}
                     onSelectCard={selectCard}
                     onUpdateStatus={handleUpdateStatus}
                     onAcceptReview={handleAcceptReview}
@@ -1116,7 +1687,10 @@ export default function App() {
                     onSelectCard={selectCard}
                     onSelectPending={selectPending}
                     currentUid={user?.uid ?? null}
-                    situationBrief={situationBriefNode}
+                    focusedIsland={focusedIsland}
+                    onClearFocusedIsland={() => setFocusedIsland(null)}
+                    focusedDeadlineIds={focusedDeadlineIds}
+                    onClearFocusedDeadlines={() => setFocusedDeadlineIds(null)}
                     onStartCompose={handleStartCompose}
                     loading={boardLoading}
                     errorMessage={boardError}
@@ -1172,6 +1746,13 @@ export default function App() {
                 }
                 dimmedCardIds={dimmedCardIds}
                 activeRoute={showingList ? null : activeRoute}
+                hazardGraph={attributedGraph}
+                topology={topology}
+                focusedIsland={focusedIsland}
+                streetLastHeardMs={resolvedStreetLastHeardMs}
+                nowMs={clockNowMs}
+                hideKey={showingList}
+                walkingTour={activeWalkingTour}
                 matchedCardId={activeRoute && !showingList ? selectedMatch?.id : undefined}
                 onSelectCard={selectCard}
                 onClearSelection={() => setSelectedRef(null)}
@@ -1185,7 +1766,6 @@ export default function App() {
                   );
                 }}
               />
-              {mapKey}
             </div>
 
             <section
@@ -1212,6 +1792,8 @@ export default function App() {
                   streetName={selectedSheetContext.streetName}
                   matchDistanceM={activeRoute?.distanceM ?? null}
                   currentUid={user?.uid ?? null}
+                  isPinnedToRound={pinnedRoundCardIds.has(selectedSheetContext.card.id)}
+                  onTogglePinToRound={togglePinToRound}
                   onSelectCard={selectCard}
                   onUpdateStatus={handleUpdateStatus}
                   onAcceptReview={handleAcceptReview}
@@ -1247,7 +1829,10 @@ export default function App() {
                   onSelectCard={selectFromList}
                   onSelectPending={selectPending}
                   currentUid={user?.uid ?? null}
-                  situationBrief={situationBriefNode}
+                  focusedIsland={focusedIsland}
+                  onClearFocusedIsland={() => setFocusedIsland(null)}
+                  focusedDeadlineIds={focusedDeadlineIds}
+                  onClearFocusedDeadlines={() => setFocusedDeadlineIds(null)}
                   onStartCompose={handleStartCompose}
                   loading={boardLoading}
                   errorMessage={boardError}
@@ -1266,13 +1851,24 @@ export default function App() {
           </main>
 
           <div className="mobile-compose-dock mobile-compose-dock--map">
-            <button
-              type="button"
-              className="btn-night-post"
-              onClick={handleStartCompose}
-            >
-              Post a note <small>works without signal</small>
-            </button>
+            <div className="dock--split">
+              <button
+                type="button"
+                className="btn-night-post"
+                onClick={handleStartCompose}
+              >
+                <span>Post a note</span>
+                <small>works without signal</small>
+              </button>
+              <button
+                type="button"
+                className="carry-btn"
+                onClick={openCarryHub}
+              >
+                <span>Carry · {carryCount}</span>
+                <small>walk or share</small>
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -1286,7 +1882,7 @@ export default function App() {
             postCount={visibleCards.length}
             isOffline={isOffline}
             simulatedOffline={simulatedOffline}
-            onOpenBoards={() => setBoardsDialogOpen(true)}
+            onOpenMenu={() => setBoardMenuOpen(true)}
           />
 
           <StatusBanners
@@ -1315,7 +1911,10 @@ export default function App() {
                 onSelectCard={selectCard}
                 onSelectPending={selectPending}
                 currentUid={user?.uid ?? null}
-                situationBrief={situationBriefNode}
+                focusedIsland={focusedIsland}
+                onClearFocusedIsland={() => setFocusedIsland(null)}
+                focusedDeadlineIds={focusedDeadlineIds}
+                onClearFocusedDeadlines={() => setFocusedDeadlineIds(null)}
                 onStartCompose={handleStartCompose}
                 loading={boardLoading}
                 errorMessage={boardError}
@@ -1348,6 +1947,12 @@ export default function App() {
                           : undefined
                       }
                       currentUid={user?.uid ?? null}
+                      isPinnedToRound={
+                        selectedItem.type === "card"
+                          ? pinnedRoundCardIds.has(selectedItem.card.id)
+                          : false
+                      }
+                      onTogglePinToRound={togglePinToRound}
                       onSelectCard={selectCard}
                       onUpdateStatus={handleUpdateStatus}
                       onAcceptReview={handleAcceptReview}
@@ -1381,13 +1986,24 @@ export default function App() {
 
           {!isDesktop && (
             <div className="mobile-compose-dock">
-              <button
-                type="button"
-                className="btn-primary mobile-compose-dock__btn"
-                onClick={handleStartCompose}
-              >
-                Post a need or offer
-              </button>
+              <div className="dock--split">
+                <button
+                  type="button"
+                  className="btn-night-post"
+                  onClick={handleStartCompose}
+                >
+                  <span>Post a note</span>
+                  <small>works without signal</small>
+                </button>
+                <button
+                  type="button"
+                  className="carry-btn"
+                  onClick={openCarryHub}
+                >
+                  <span>Carry · {carryCount}</span>
+                  <small>walk or share</small>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1408,7 +2024,10 @@ export default function App() {
               <button
                 type="button"
                 className="btn-text"
-                onClick={() => setMobileComposeOpen(false)}
+                onClick={() => {
+                  setMobileComposeOpen(false);
+                  setComposeResetSignal((n) => n + 1);
+                }}
               >
                 Cancel
               </button>
@@ -1416,7 +2035,10 @@ export default function App() {
             <div className="dialog-body">
               <ComposeFlow
                 {...composeProps}
-                onCancelMobile={() => setMobileComposeOpen(false)}
+                onCancelMobile={() => {
+                  setMobileComposeOpen(false);
+                  setComposeResetSignal((n) => n + 1);
+                }}
               />
             </div>
           </dialog>
@@ -1451,6 +2073,12 @@ export default function App() {
                       : undefined
                   }
                   currentUid={user?.uid ?? null}
+                  isPinnedToRound={
+                    selectedItem.type === "card"
+                      ? pinnedRoundCardIds.has(selectedItem.card.id)
+                      : false
+                  }
+                  onTogglePinToRound={togglePinToRound}
                   onSelectCard={selectCard}
                   onUpdateStatus={handleUpdateStatus}
                   onAcceptReview={handleAcceptReview}
@@ -1465,23 +2093,49 @@ export default function App() {
       )}
 
       {toastMessage && (
-        <div className="toast-bar" role="status" aria-live="polite">
-          {toastMessage}
+        <div
+          className={undoStatusAction ? "toast-bar toast-bar--undo" : "toast-bar"}
+          role="status"
+          aria-live="polite"
+        >
+          <span>{toastMessage}</span>
+          {undoStatusAction && (
+            <button
+              type="button"
+              className="toast-bar__undo"
+              onClick={() => void handleUndoStatus()}
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
+
+      <BoardMenuDialog
+        isOpen={boardMenuOpen}
+        boardName={boardName}
+        displayName={displayName}
+        themeOverride={activeThemeOverride}
+        lockedByUrl={lockedByUrl}
+        demoMode={demoMode}
+        simulatedOffline={simulatedOffline}
+        onClose={() => setBoardMenuOpen(false)}
+        onOpenBoards={() => setBoardsDialogOpen(true)}
+        onOpenLedger={openLedger}
+        onOpenYourName={openNameDialog}
+        onChangeTheme={setThemeOverride}
+        onToggleSimulatedOffline={() => void handleToggleSimulatedOffline()}
+      />
 
       <FirstRunDialog
         key={nameDialogSession}
         isOpen={nameDialogOpen}
-        isFirstRun={!isOnboarded}
-        continueToCompose={pendingComposeAfterName}
+        isFirstRun={false}
+        continueToCompose={false}
         initialName={displayName}
         ai={ai}
         onSave={(nextName) => void handleSaveName(nextName)}
-        onClose={() => {
-          setPendingComposeAfterName(false);
-          setNameDialogOpen(false);
-        }}
+        onClose={() => setNameDialogOpen(false)}
       />
 
       <BoardSwitcherDialog
@@ -1490,6 +2144,74 @@ export default function App() {
         boardName={boardName}
         onClose={() => setBoardsDialogOpen(false)}
       />
+
+      {!isMapDesktopShell && (
+        <>
+          <CarryPanel
+            isOpen={carryOpen}
+            initialView={carryInitialView}
+            boardName={boardName}
+            boardId={boardId}
+            streetNames={boardMeta?.streetNames ?? []}
+            cards={visibleCards}
+            placedCards={placedCards}
+            map={effectiveMap}
+            graph={attributedGraph}
+            topology={topology}
+            startNodeIdx={walkingStartNodeIdx}
+            streetLastHeardMs={resolvedStreetLastHeardMs}
+            pinnedCardIds={pinnedRoundCardIds}
+            onTogglePinCard={togglePinToRound}
+            onTourComputed={setActiveWalkingTour}
+            calibrationProfile={
+              calibrationByFamily.merged["gemini-nano"] ?? profilesList[0] ?? null
+            }
+            signingIdentity={deviceIdentity}
+            hasMap={Boolean(effectiveMap && attributedGraph)}
+            onSelectCardId={(cardId) => {
+              const card = visibleCards.find((c) => c.id === cardId);
+              if (card) {
+                setCarryOpen(false);
+                selectCard(card);
+              }
+            }}
+            onImportedCards={(imported) => void handleZeroRadioImportCards(imported)}
+            onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
+            onSortRequestReceived={handleZeroRadioSortRequest}
+            onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
+            onClose={() => setCarryOpen(false)}
+          />
+
+          <CalibrationPanel
+            isOpen={ledgerOpen}
+            onClose={() => setLedgerOpen(false)}
+            profiles={profilesList}
+            activeModelFamily="gemini-nano"
+            patchOriginByFamily={calibrationByFamily.origins}
+            latestNotePreview={latestNotePreview}
+            brief={latestBrief}
+            matches={boardMatches}
+            cards={visibleCards}
+            placedCards={placedCards}
+            map={effectiveMap}
+            graph={attributedGraph}
+            reviewsByCardId={reviewsByCardId}
+            isOffline={isOffline}
+            isGeneratingBrief={isGeneratingBrief}
+            briefError={briefError}
+            onGenerateBrief={handleGenerateBrief}
+            onSelectCard={(card) => {
+              setLedgerOpen(false);
+              selectCard(card);
+            }}
+            onAcceptMatch={handleAcceptMatch}
+            onDismissMatch={handleDismissMatch}
+            onMarkMatchedPair={handleMarkMatchedPair}
+            topology={topology}
+            deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
+          />
+        </>
+      )}
     </>
   );
 }

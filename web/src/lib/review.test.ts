@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
+import { verifyCalibrationProfileSignature } from "./conformal";
 import {
   batchReviewCards,
   canClaimReview,
   compareOpinions,
   processSecondOpinions,
   REVIEW_CLAIM_LEASE_MS,
+  runCloudDistillation,
+  type CalibrationDistillationStore,
   type ReviewStore,
 } from "./review";
-import type { CardDoc, ReviewDoc } from "./types";
+import type { CalibrationProfileDoc, CardDoc, ReviewDoc } from "./types";
+import { generateEd25519Identity } from "./zeroRadioLending";
 
 function makeCard(overrides: Partial<CardDoc> = {}): CardDoc {
   return {
@@ -390,5 +394,186 @@ describe("batchReviewCards & canClaimReview", () => {
       },
     ]);
     expect(reviewsMap.has("c-cloud")).toBe(false);
+  });
+
+  it("prioritizes needsSecondCheck and earliest deadlineAtMs first in processSecondOpinions (Synergy 11+13)", async () => {
+    const nowMs = 1_732_500_000_000;
+    const newerNormal = makeCard({
+      id: "c-normal-newer",
+      aiSource: "on_device",
+      urgency: "normal",
+      clientCreatedAt: nowMs - 10_000,
+    });
+    const flaggedWithSoonDeadline = makeCard({
+      id: "c-flagged-urgent",
+      aiSource: "on_device",
+      urgency: "normal",
+      needsSecondCheck: true,
+      clientCreatedAt: nowMs - 100_000,
+      deadline: {
+        hoursRemaining: 1.5,
+        deadlineAtMs: nowMs + 5_400_000,
+        resourceLabel: "oxygen",
+        quote: "90 mins left on tank",
+      },
+    });
+    const flaggedLaterDeadline = makeCard({
+      id: "c-flagged-later",
+      aiSource: "on_device",
+      urgency: "normal",
+      needsSecondCheck: true,
+      clientCreatedAt: nowMs - 50_000,
+      deadline: {
+        hoursRemaining: 12,
+        deadlineAtMs: nowMs + 43_200_000,
+        resourceLabel: "generator",
+        quote: "12 hours of fuel left",
+      },
+    });
+
+    const { store, reviewsMap } = createInMemoryReviewStore();
+    const seenOrder: string[] = [];
+    const trackedStore: ReviewStore = {
+      async tryClaim(bId, cId, clId, tNow, lease) {
+        seenOrder.push(cId);
+        return store.tryClaim(bId, cId, clId, tNow, lease);
+      },
+      completeReview: store.completeReview,
+      failReview: store.failReview,
+    };
+    const runCloudBatch = vi.fn(async (prompt: string) => {
+      const matchedIds = Array.from(reviewsMap.keys()).filter((id) => prompt.includes(id));
+      const allCards = [newerNormal, flaggedLaterDeadline, flaggedWithSoonDeadline];
+      return {
+        text: JSON.stringify({
+          items: matchedIds.map((id) => {
+            const c = allCards.find((item) => item.id === id)!;
+            return {
+              id: c.id,
+              kind: c.kind,
+              category: c.category,
+              urgency: c.urgency,
+              peopleCount: c.peopleCount,
+              street: c.street,
+              reasons: [],
+            };
+          }),
+        }),
+        model: "gemini-3.5-flash-lite",
+        latencyMs: 300,
+      };
+    });
+
+    await processSecondOpinions({
+      boardId: "swannanoa-demo",
+      cards: [newerNormal, flaggedLaterDeadline, flaggedWithSoonDeadline],
+      reviewsByCardId: new Map(),
+      streetNames: ["Whitson Avenue"],
+      clientId: "tab-A",
+      store: trackedStore,
+      runCloudBatch,
+      now: () => nowMs,
+    });
+
+    expect(seenOrder).toEqual([
+      "c-flagged-urgent",
+      "c-flagged-later",
+      "c-normal-newer",
+    ]);
+  });
+
+  it("calibrates, runs distillation batch, signs, and saves CalibrationProfileDoc in runCloudDistillation", async () => {
+    const identity = await generateEd25519Identity();
+    const cards: CardDoc[] = [0, 1, 2].map((idx) =>
+      makeCard({
+        id: `c-hl-${idx}`,
+        authorName: "Elena",
+        rawText: "Back-up ventilator battery almost depleted near bridge on Whitson Ave",
+        kind: "need",
+        category: "medical",
+        urgency: "normal",
+        conformalScore: 0.78,
+        clientCreatedAt: 1000 + idx,
+      }),
+    );
+
+    const reviews = new Map<string, ReviewDoc>(
+      cards.map((c, idx) => [
+        c.id,
+        {
+          cardId: c.id,
+          state: "done",
+          claimedBy: "tab-A",
+          claimedAt: 2000 + idx,
+          attempts: 1,
+          model: "gemini-3.5-flash-lite",
+          agreed: ["kind", "category"],
+          reviewedAt: 5000 + idx,
+          reviewedAtMs: 5000 + idx,
+          outcome: null,
+          changes: [
+            {
+              field: "urgency",
+              phone: "normal",
+              cloud: "critical",
+              quote: "battery almost depleted",
+            },
+          ],
+        },
+      ]),
+    );
+
+    let savedProfile: CalibrationProfileDoc | null = null;
+    let claimDone = false;
+    const calStore: CalibrationDistillationStore = {
+      async tryClaim() {
+        return true;
+      },
+      async completeClaim(_b, _f, _u, state) {
+        if (state === "done") claimDone = true;
+      },
+      async saveProfile(_b, profile) {
+        savedProfile = profile;
+      },
+    };
+
+    const runDistillBatch = vi.fn(async () => ({
+      text: JSON.stringify({
+        patches: [
+          {
+            patternLabel: "Depleted medical battery is critical",
+            syntheticExampleInput: "Medical device backup battery has less than two hours left",
+            expectedKind: "need",
+            expectedCategory: "medical",
+            expectedUrgency: "critical",
+            rationale: "Running out of power for life-sustaining equipment is critical.",
+          },
+        ],
+      }),
+      model: "gemini-3.5-flash-lite",
+      latencyMs: 510,
+    }));
+
+    const out = await runCloudDistillation({
+      boardId: "swannanoa-demo",
+      modelFamily: "gemini-nano",
+      cards,
+      reviewsByCardId: reviews,
+      currentProfile: null,
+      signerUid: "u-coord",
+      identity,
+      store: calStore,
+      runDistillBatch,
+      now: () => 50_000,
+    });
+
+    expect(out).not.toBeNull();
+    expect(savedProfile).not.toBeNull();
+    expect(claimDone).toBe(true);
+    expect(runDistillBatch).toHaveBeenCalledTimes(1);
+    expect(out?.version).toBe(1);
+    expect(out?.patches).toHaveLength(1);
+    const verified = await verifyCalibrationProfileSignature(out!);
+    expect(verified).toBe("verified");
   });
 });

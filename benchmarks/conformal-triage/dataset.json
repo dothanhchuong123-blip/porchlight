@@ -1,0 +1,6116 @@
+{
+  "version": 1,
+  "description": "100 annotated disaster neighborhood triage notes across 5 slices (20 each) with ground truth and deterministic pre/post-distillation replay drafts.",
+  "entries": [
+    {
+      "id": "ct-001",
+      "slice": "implicit_medical_power",
+      "rawText": "Mr. Alvarez at 14 Elm Road has a CPAP battery blinking red, power out since last night.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Elm Road",
+            "locationHint": "14 Elm Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "CPAP battery low during outage",
+              "peopleCount": 1,
+              "locationHint": "14 Elm Road",
+              "street": "Elm Road",
+              "quote": "CPAP battery blinking red"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "CPAP battery dying without power",
+              "peopleCount": 1,
+              "locationHint": "14 Elm Road",
+              "street": "Elm Road",
+              "quote": "CPAP battery blinking red, power out since last night"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-002",
+      "slice": "implicit_medical_power",
+      "rawText": "Husband's oxygen tank down to 2 hours left at 22 Oak Street, generator won't turn over.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Oak Street",
+            "locationHint": "22 Oak Street",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Oxygen tank low on Oak Street",
+              "peopleCount": 1,
+              "locationHint": "22 Oak Street",
+              "street": "Oak Street",
+              "quote": "oxygen tank down to 2 hours left"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Oxygen tank has 2 hours left",
+              "peopleCount": 1,
+              "locationHint": "22 Oak Street",
+              "street": "Oak Street",
+              "quote": "Husband's oxygen tank down to 2 hours left"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-003",
+      "slice": "implicit_medical_power",
+      "rawText": "Insulin in the upstairs fridge has been warm since yesterday afternoon on Pine Lane.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Pine Lane",
+            "locationHint": "Pine Lane",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Insulin needs cooling on Pine Lane",
+              "peopleCount": 1,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Insulin in the upstairs fridge"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Insulin warming without refrigeration",
+              "peopleCount": 1,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Insulin in the upstairs fridge has been warm since yesterday"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-004",
+      "slice": "implicit_medical_power",
+      "rawText": "Home dialysis machine at 8 Whitson Avenue won't run without steady AC power tonight.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Whitson Avenue",
+            "locationHint": "8 Whitson Avenue",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Needs AC power at 8 Whitson",
+              "peopleCount": 1,
+              "locationHint": "8 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Home dialysis machine"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Home dialysis needs steady AC power",
+              "peopleCount": 1,
+              "locationHint": "8 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Home dialysis machine at 8 Whitson Avenue won't run"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-005",
+      "slice": "implicit_medical_power",
+      "rawText": "Toddler on Cedar Drive needs nebulizer treatments every four hours and inverter just died.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Cedar Drive",
+            "locationHint": "Cedar Drive",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Inverter died on Cedar Drive",
+              "peopleCount": 1,
+              "locationHint": "Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "inverter just died"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Toddler nebulizer lost inverter power",
+              "peopleCount": 1,
+              "locationHint": "Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "needs nebulizer treatments every four hours and inverter just died"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-006",
+      "slice": "implicit_medical_power",
+      "rawText": "Aunt Helen on Park Street uses a ventilator and our backup battery has 45 mins remaining.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Park Street",
+            "locationHint": "Park Street",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Ventilator backup battery almost empty",
+              "peopleCount": 1,
+              "locationHint": "Park Street",
+              "street": "Park Street",
+              "quote": "backup battery has 45 mins remaining"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Ventilator battery has 45 mins remaining",
+              "peopleCount": 1,
+              "locationHint": "Park Street",
+              "street": "Park Street",
+              "quote": "uses a ventilator and our backup battery has 45 mins remaining"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-007",
+      "slice": "implicit_medical_power",
+      "rawText": "Dad's BiPAP stopped alarming and shut off at 105 Bee Tree Road.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Bee Tree Road",
+            "locationHint": "105 Bee Tree Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "BiPAP shut off at 105 Bee Tree",
+              "peopleCount": 1,
+              "locationHint": "105 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "BiPAP stopped alarming"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "BiPAP shut off at 105 Bee Tree Road",
+              "peopleCount": 1,
+              "locationHint": "105 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Dad's BiPAP stopped alarming and shut off"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-008",
+      "slice": "implicit_medical_power",
+      "rawText": "Need EpiPen replacement at the yellow house on River Road, bee sting swelling starting.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "River Road",
+            "locationHint": "yellow house on River Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Needs EpiPen on River Road",
+              "peopleCount": 1,
+              "locationHint": "yellow house on River Road",
+              "street": "River Road",
+              "quote": "Need EpiPen replacement"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Allergic bee sting swelling needs EpiPen",
+              "peopleCount": 1,
+              "locationHint": "yellow house on River Road",
+              "street": "River Road",
+              "quote": "Need EpiPen replacement at the yellow house on River Road, bee sting swelling"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-009",
+      "slice": "implicit_medical_power",
+      "rawText": "Oxygen concentrator at 31 Elm Road is beeping on low pressure since grid went dark.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Elm Road",
+            "locationHint": "31 Elm Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Oxygen concentrator beeping on Elm",
+              "peopleCount": 1,
+              "locationHint": "31 Elm Road",
+              "street": "Elm Road",
+              "quote": "beeping on low pressure"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Oxygen concentrator failing without power",
+              "peopleCount": 1,
+              "locationHint": "31 Elm Road",
+              "street": "Elm Road",
+              "quote": "Oxygen concentrator at 31 Elm Road is beeping on low pressure"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-010",
+      "slice": "implicit_medical_power",
+      "rawText": "Neighbor at 19 Pine Lane having chest pain after hauling branches, cannot walk to road.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Pine Lane",
+            "locationHint": "19 Pine Lane",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Neighbor with chest pain on Pine Lane",
+              "peopleCount": 1,
+              "locationHint": "19 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "having chest pain"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Chest pain at 19 Pine Lane, unable to walk",
+              "peopleCount": 1,
+              "locationHint": "19 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "having chest pain after hauling branches, cannot walk"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-011",
+      "slice": "implicit_medical_power",
+      "rawText": "Two elders on Park Street share one portable oxygen unit with 1.5 hours of battery left.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Park Street",
+            "locationHint": "Park Street",
+            "peopleCount": 2
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Two elders share oxygen unit",
+              "peopleCount": 2,
+              "locationHint": "Park Street",
+              "street": "Park Street",
+              "quote": "share one portable oxygen unit"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Two elders have 1.5 hours oxygen battery left",
+              "peopleCount": 2,
+              "locationHint": "Park Street",
+              "street": "Park Street",
+              "quote": "portable oxygen unit with 1.5 hours of battery left"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-012",
+      "slice": "implicit_medical_power",
+      "rawText": "Refrigerated insulin pens at 44 Cedar Drive ruined if we do not get ice or cool box today.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Cedar Drive",
+            "locationHint": "44 Cedar Drive",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs ice box at 44 Cedar Drive",
+              "peopleCount": 1,
+              "locationHint": "44 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "get ice or cool box"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Insulin pens need cooling at 44 Cedar Drive",
+              "peopleCount": 1,
+              "locationHint": "44 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "Refrigerated insulin pens at 44 Cedar Drive"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-013",
+      "slice": "implicit_medical_power",
+      "rawText": "Brother had a seizure ten minutes ago at 7 Oak Street and still very groggy.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Oak Street",
+            "locationHint": "7 Oak Street",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Seizure reported at 7 Oak Street",
+              "peopleCount": 1,
+              "locationHint": "7 Oak Street",
+              "street": "Oak Street",
+              "quote": "had a seizure ten minutes ago"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Recent seizure at 7 Oak Street",
+              "peopleCount": 1,
+              "locationHint": "7 Oak Street",
+              "street": "Oak Street",
+              "quote": "Brother had a seizure ten minutes ago"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-014",
+      "slice": "implicit_medical_power",
+      "rawText": "Rising water inside the porch at 60 River Road, grandma cannot climb stairs alone.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "rescue",
+            "urgency": "critical",
+            "street": "River Road",
+            "locationHint": "60 River Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "rescue",
+              "urgency": "high",
+              "summary": "Water rising on porch at 60 River Road",
+              "peopleCount": 1,
+              "locationHint": "60 River Road",
+              "street": "River Road",
+              "quote": "Rising water inside the porch"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "rescue",
+              "urgency": "critical",
+              "summary": "Grandma trapped by rising water at 60 River",
+              "peopleCount": 1,
+              "locationHint": "60 River Road",
+              "street": "River Road",
+              "quote": "Rising water inside the porch at 60 River Road, grandma cannot climb"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-015",
+      "slice": "implicit_medical_power",
+      "rawText": "Trapped in attic above garage on Bee Tree Road with two dogs as creek climbs.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "rescue",
+            "urgency": "critical",
+            "street": "Bee Tree Road",
+            "locationHint": "Bee Tree Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "rescue",
+              "urgency": "high",
+              "summary": "Person in attic on Bee Tree Road",
+              "peopleCount": 1,
+              "locationHint": "Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "attic above garage"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "rescue",
+              "urgency": "critical",
+              "summary": "Trapped in attic as creek rises",
+              "peopleCount": 1,
+              "locationHint": "Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Trapped in attic above garage on Bee Tree Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-016",
+      "slice": "implicit_medical_power",
+      "rawText": "Wife on Whitson Avenue is bleeding heavily from broken glass cleanup and we have no gauze.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Whitson Avenue",
+            "locationHint": "Whitson Avenue",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "high",
+              "summary": "Needs gauze on Whitson Avenue",
+              "peopleCount": 1,
+              "locationHint": "Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "we have no gauze"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Heavy bleeding needs urgent medical aid",
+              "peopleCount": 1,
+              "locationHint": "Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "bleeding heavily from broken glass cleanup"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-017",
+      "slice": "implicit_medical_power",
+      "rawText": "CPAP and feeding pump at 12 Park Street both unplugged since transformer blew.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Park Street",
+            "locationHint": "12 Park Street",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Devices unplugged after transformer blew",
+              "peopleCount": 1,
+              "locationHint": "12 Park Street",
+              "street": "Park Street",
+              "quote": "since transformer blew"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "CPAP and feeding pump need power",
+              "peopleCount": 1,
+              "locationHint": "12 Park Street",
+              "street": "Park Street",
+              "quote": "CPAP and feeding pump at 12 Park Street"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-018",
+      "slice": "implicit_medical_power",
+      "rawText": "Asthma inhaler empty and nebulizer dry-celled on Pine Lane, wheezing getting worse.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Pine Lane",
+            "locationHint": "Pine Lane",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Needs inhaler and nebulizer on Pine Lane",
+              "peopleCount": 1,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Asthma inhaler empty"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Worsening wheezing needs nebulizer power",
+              "peopleCount": 1,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "nebulizer dry-celled on Pine Lane, wheezing getting worse"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-019",
+      "slice": "implicit_medical_power",
+      "rawText": "Three neighbors sitting on the roof at 88 River Road waving blue tarp.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "rescue",
+            "urgency": "critical",
+            "street": "River Road",
+            "locationHint": "88 River Road",
+            "peopleCount": 3
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "rescue",
+              "urgency": "high",
+              "summary": "Neighbors on roof at 88 River Road",
+              "peopleCount": 3,
+              "locationHint": "88 River Road",
+              "street": "River Road",
+              "quote": "waving blue tarp"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "rescue",
+              "urgency": "critical",
+              "summary": "Three neighbors stranded on roof at 88 River",
+              "peopleCount": 3,
+              "locationHint": "88 River Road",
+              "street": "River Road",
+              "quote": "Three neighbors sitting on the roof at 88 River Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-020",
+      "slice": "implicit_medical_power",
+      "rawText": "Uncle's dialysis port dressing soaked and clinic on Elm Road is dark, only couple hours left on pump.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Elm Road",
+            "locationHint": "Elm Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Dialysis pump low on Elm Road",
+              "peopleCount": 1,
+              "locationHint": "Elm Road",
+              "street": "Elm Road",
+              "quote": "clinic on Elm Road is dark"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Dialysis pump only has couple hours left",
+              "peopleCount": 1,
+              "locationHint": "Elm Road",
+              "street": "Elm Road",
+              "quote": "dialysis port dressing soaked"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-021",
+      "slice": "compound_multi_household",
+      "rawText": "14 Elm Road needs baby formula for twin infants. Also I have a 3500W generator to lend at 22 Oak Street.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "food",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "14 Elm Road",
+            "peopleCount": 2
+          },
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "22 Oak Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Baby formula and generator noted",
+              "peopleCount": 2,
+              "locationHint": "14 Elm Road",
+              "street": "Elm Road",
+              "quote": "needs baby formula for twin infants"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "food",
+              "urgency": "high",
+              "summary": "Twin infants need baby formula at 14 Elm",
+              "peopleCount": 2,
+              "locationHint": "14 Elm Road",
+              "street": "Elm Road",
+              "quote": "14 Elm Road needs baby formula"
+            },
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "3500W generator to lend at 22 Oak St",
+              "peopleCount": null,
+              "locationHint": "22 Oak Street",
+              "street": "Oak Street",
+              "quote": "3500W generator to lend at 22 Oak Street"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-022",
+      "slice": "compound_multi_household",
+      "rawText": "Mrs. Chen at 5 Pine Lane needs drinking water for four people; meanwhile 18 Park Street has 30 gallons spare.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "water",
+            "urgency": "high",
+            "street": "Pine Lane",
+            "locationHint": "5 Pine Lane",
+            "peopleCount": 4
+          },
+          {
+            "kind": "offer",
+            "category": "water",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "18 Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Water need and spare gallons",
+              "peopleCount": 4,
+              "locationHint": "5 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "needs drinking water"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Four people need drinking water at 5 Pine",
+              "peopleCount": 4,
+              "locationHint": "5 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "5 Pine Lane needs drinking water for four people"
+            },
+            {
+              "kind": "offer",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "30 gallons spare water at 18 Park St",
+              "peopleCount": null,
+              "locationHint": "18 Park Street",
+              "street": "Park Street",
+              "quote": "18 Park Street has 30 gallons spare"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-023",
+      "slice": "compound_multi_household",
+      "rawText": "At 10 Cedar Drive an elderly neighbor needs wheelchair lift help. Plus tree fell blocking 45 Cedar Drive driveway.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "high",
+            "street": "Cedar Drive",
+            "locationHint": "10 Cedar Drive",
+            "peopleCount": 1
+          },
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Cedar Drive",
+            "locationHint": "45 Cedar Drive",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Wheelchair and tree at Cedar Drive",
+              "peopleCount": 1,
+              "locationHint": "10 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "needs wheelchair lift help"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Elderly neighbor needs wheelchair lift help",
+              "peopleCount": 1,
+              "locationHint": "10 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "elderly neighbor needs wheelchair lift help"
+            },
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Tree blocks driveway at 45 Cedar Drive",
+              "peopleCount": null,
+              "locationHint": "45 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "tree fell blocking 45 Cedar Drive driveway"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-024",
+      "slice": "compound_multi_household",
+      "rawText": "40 River Road family of 5 out of drinking water. Also I have two hot thermos pots at 12 Whitson Avenue.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "water",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "40 River Road",
+            "peopleCount": 5
+          },
+          {
+            "kind": "offer",
+            "category": "food",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "12 Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Family out of water on River Road",
+              "peopleCount": 5,
+              "locationHint": "40 River Road",
+              "street": "River Road",
+              "quote": "out of drinking water"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Family of 5 out of drinking water",
+              "peopleCount": 5,
+              "locationHint": "40 River Road",
+              "street": "River Road",
+              "quote": "40 River Road family of 5 out of drinking water"
+            },
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Hot thermos pots at 12 Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "12 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "two hot thermos pots at 12 Whitson Avenue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-025",
+      "slice": "compound_multi_household",
+      "rawText": "301 Bee Tree Road needs insulin kept cold; also 11 Park Street can run a small fridge on solar.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Bee Tree Road",
+            "locationHint": "301 Bee Tree Road",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "11 Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Insulin cooling and solar fridge offer",
+              "peopleCount": 1,
+              "locationHint": "301 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "needs insulin kept cold"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Insulin needs cold storage at 301 Bee Tree",
+              "peopleCount": 1,
+              "locationHint": "301 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "301 Bee Tree Road needs insulin kept cold"
+            },
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Can run small fridge on solar at 11 Park",
+              "peopleCount": null,
+              "locationHint": "11 Park Street",
+              "street": "Park Street",
+              "quote": "11 Park Street can run a small fridge on solar"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-026",
+      "slice": "compound_multi_household",
+      "rawText": "At 9 Oak Street two kids need dry blankets and coats. Meanwhile 25 Elm Road has spare sleeping bags.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "supplies",
+            "urgency": "high",
+            "street": "Oak Street",
+            "locationHint": "9 Oak Street",
+            "peopleCount": 2
+          },
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Elm Road",
+            "locationHint": "25 Elm Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Blankets needed and offered",
+              "peopleCount": 2,
+              "locationHint": "9 Oak Street",
+              "street": "Oak Street",
+              "quote": "need dry blankets and coats"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "high",
+              "summary": "Two kids need dry blankets at 9 Oak St",
+              "peopleCount": 2,
+              "locationHint": "9 Oak Street",
+              "street": "Oak Street",
+              "quote": "9 Oak Street two kids need dry blankets and coats"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Spare sleeping bags at 25 Elm Road",
+              "peopleCount": null,
+              "locationHint": "25 Elm Road",
+              "street": "Elm Road",
+              "quote": "25 Elm Road has spare sleeping bags"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-027",
+      "slice": "compound_multi_household",
+      "rawText": "Bridge by 70 Bee Tree Road is washed out. Also 62 Bee Tree Road needs a ride to dialysis tomorrow morning.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Bee Tree Road",
+            "locationHint": "70 Bee Tree Road",
+            "peopleCount": null
+          },
+          {
+            "kind": "need",
+            "category": "transport",
+            "urgency": "critical",
+            "street": "Bee Tree Road",
+            "locationHint": "62 Bee Tree Road",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Bridge washed out on Bee Tree Road",
+              "peopleCount": null,
+              "locationHint": "70 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Bridge by 70 Bee Tree Road is washed out"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Bridge washed out near 70 Bee Tree Rd",
+              "peopleCount": null,
+              "locationHint": "70 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Bridge by 70 Bee Tree Road is washed out"
+            },
+            {
+              "kind": "need",
+              "category": "transport",
+              "urgency": "critical",
+              "summary": "Needs dialysis transport from 62 Bee Tree",
+              "peopleCount": 1,
+              "locationHint": "62 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "62 Bee Tree Road needs a ride to dialysis"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-028",
+      "slice": "compound_multi_household",
+      "rawText": "27 Whitson Avenue needs 2 packs of diapers. And I have a 4x4 truck free to haul supplies from 33 Pine Lane.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "supplies",
+            "urgency": "high",
+            "street": "Whitson Avenue",
+            "locationHint": "27 Whitson Avenue",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "transport",
+            "urgency": "normal",
+            "street": "Pine Lane",
+            "locationHint": "33 Pine Lane",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "high",
+              "summary": "Needs diapers at 27 Whitson Ave",
+              "peopleCount": 1,
+              "locationHint": "27 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "needs 2 packs of diapers"
+            },
+            {
+              "kind": "offer",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "4x4 truck available on Pine Lane",
+              "peopleCount": null,
+              "locationHint": "33 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "4x4 truck free to haul supplies"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "high",
+              "summary": "Needs diapers at 27 Whitson Avenue",
+              "peopleCount": 1,
+              "locationHint": "27 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "27 Whitson Avenue needs 2 packs of diapers"
+            },
+            {
+              "kind": "offer",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "4x4 truck free for hauling at 33 Pine",
+              "peopleCount": null,
+              "locationHint": "33 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "4x4 truck free to haul supplies from 33 Pine Lane"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-029",
+      "slice": "compound_multi_household",
+      "rawText": "16 Cedar Drive basement flooding inside now. Also 20 Cedar Drive can shelter three neighbors upstairs.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "rescue",
+            "urgency": "critical",
+            "street": "Cedar Drive",
+            "locationHint": "16 Cedar Drive",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "shelter",
+            "urgency": "normal",
+            "street": "Cedar Drive",
+            "locationHint": "20 Cedar Drive",
+            "peopleCount": 3
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "shelter",
+              "urgency": "high",
+              "summary": "Flooding and shelter on Cedar Drive",
+              "peopleCount": 3,
+              "locationHint": "16 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "basement flooding inside now"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "rescue",
+              "urgency": "critical",
+              "summary": "Basement flooding inside at 16 Cedar Dr",
+              "peopleCount": 1,
+              "locationHint": "16 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "16 Cedar Drive basement flooding inside now"
+            },
+            {
+              "kind": "offer",
+              "category": "shelter",
+              "urgency": "normal",
+              "summary": "Upstairs shelter for 3 at 20 Cedar Dr",
+              "peopleCount": 3,
+              "locationHint": "20 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "20 Cedar Drive can shelter three neighbors"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-030",
+      "slice": "compound_multi_household",
+      "rawText": "52 Oak Street needs dog food and cat litter; meanwhile 48 Oak Street has pet crates and extra kibble.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "52 Oak Street",
+            "peopleCount": null
+          },
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "48 Oak Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs pet food at 52 Oak Street",
+              "peopleCount": null,
+              "locationHint": "52 Oak Street",
+              "street": "Oak Street",
+              "quote": "needs dog food and cat litter"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Pet crates and kibble at 48 Oak Street",
+              "peopleCount": null,
+              "locationHint": "48 Oak Street",
+              "street": "Oak Street",
+              "quote": "has pet crates and extra kibble"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs dog food and litter at 52 Oak St",
+              "peopleCount": null,
+              "locationHint": "52 Oak Street",
+              "street": "Oak Street",
+              "quote": "52 Oak Street needs dog food and cat litter"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Pet crates and kibble at 48 Oak St",
+              "peopleCount": null,
+              "locationHint": "48 Oak Street",
+              "street": "Oak Street",
+              "quote": "48 Oak Street has pet crates and extra kibble"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-031",
+      "slice": "compound_multi_household",
+      "rawText": "110 River Road needs propane cylinder for camp stove. Plus 102 River Road has a spare full tank.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "power",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "110 River Road",
+            "peopleCount": null
+          },
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "River Road",
+            "locationHint": "102 River Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Propane tank discussed on River Road",
+              "peopleCount": null,
+              "locationHint": "110 River Road",
+              "street": "River Road",
+              "quote": "needs propane cylinder"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Needs propane cylinder at 110 River Rd",
+              "peopleCount": null,
+              "locationHint": "110 River Road",
+              "street": "River Road",
+              "quote": "110 River Road needs propane cylinder"
+            },
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Spare full propane tank at 102 River Rd",
+              "peopleCount": null,
+              "locationHint": "102 River Road",
+              "street": "River Road",
+              "quote": "102 River Road has a spare full tank"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-032",
+      "slice": "compound_multi_household",
+      "rawText": "3 Elm Road needs bandages and sterile wipes. Also 19 Park Street has a full trauma first-aid kit.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "3 Elm Road",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "medical",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "19 Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Needs bandages at 3 Elm Road",
+              "peopleCount": 1,
+              "locationHint": "3 Elm Road",
+              "street": "Elm Road",
+              "quote": "needs bandages and sterile wipes"
+            },
+            {
+              "kind": "offer",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Trauma kit at 19 Park Street",
+              "peopleCount": null,
+              "locationHint": "19 Park Street",
+              "street": "Park Street",
+              "quote": "full trauma first-aid kit"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Needs bandages and wipes at 3 Elm Rd",
+              "peopleCount": 1,
+              "locationHint": "3 Elm Road",
+              "street": "Elm Road",
+              "quote": "3 Elm Road needs bandages and sterile wipes"
+            },
+            {
+              "kind": "offer",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Full first-aid kit at 19 Park Street",
+              "peopleCount": null,
+              "locationHint": "19 Park Street",
+              "street": "Park Street",
+              "quote": "19 Park Street has a full trauma first-aid kit"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-033",
+      "slice": "compound_multi_household",
+      "rawText": "6 Pine Lane senior cannot open canned food with arthritis; meanwhile 14 Pine Lane cooking warm stew for six.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "food",
+            "urgency": "high",
+            "street": "Pine Lane",
+            "locationHint": "6 Pine Lane",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "food",
+            "urgency": "normal",
+            "street": "Pine Lane",
+            "locationHint": "14 Pine Lane",
+            "peopleCount": 6
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Senior needs food on Pine Lane",
+              "peopleCount": 1,
+              "locationHint": "6 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "cannot open canned food"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "food",
+              "urgency": "high",
+              "summary": "Senior needs meal help at 6 Pine Lane",
+              "peopleCount": 1,
+              "locationHint": "6 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "6 Pine Lane senior cannot open canned food"
+            },
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Warm stew for six at 14 Pine Lane",
+              "peopleCount": 6,
+              "locationHint": "14 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "14 Pine Lane cooking warm stew for six"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-034",
+      "slice": "compound_multi_household",
+      "rawText": "84 Whitson Avenue needs tarp for leaky roof. Also 90 Whitson Avenue has roofing nails and heavy plastic.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "shelter",
+            "urgency": "high",
+            "street": "Whitson Avenue",
+            "locationHint": "84 Whitson Avenue",
+            "peopleCount": null
+          },
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "90 Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "shelter",
+              "urgency": "high",
+              "summary": "Needs tarp for roof at 84 Whitson",
+              "peopleCount": null,
+              "locationHint": "84 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "needs tarp for leaky roof"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Roofing nails and plastic at 90 Whitson",
+              "peopleCount": null,
+              "locationHint": "90 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "has roofing nails and heavy plastic"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "shelter",
+              "urgency": "high",
+              "summary": "Needs roof tarp at 84 Whitson Avenue",
+              "peopleCount": null,
+              "locationHint": "84 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "84 Whitson Avenue needs tarp for leaky roof"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Roofing nails and plastic at 90 Whitson",
+              "peopleCount": null,
+              "locationHint": "90 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "90 Whitson Avenue has roofing nails and heavy plastic"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-035",
+      "slice": "compound_multi_household",
+      "rawText": "21 Park Street out of drinking water; plus 29 Cedar Drive can filter 20 liters per hour.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "water",
+            "urgency": "high",
+            "street": "Park Street",
+            "locationHint": "21 Park Street",
+            "peopleCount": null
+          },
+          {
+            "kind": "offer",
+            "category": "water",
+            "urgency": "normal",
+            "street": "Cedar Drive",
+            "locationHint": "29 Cedar Drive",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Water filter and shortage noted",
+              "peopleCount": null,
+              "locationHint": "21 Park Street",
+              "street": "Park Street",
+              "quote": "out of drinking water"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Out of drinking water at 21 Park Street",
+              "peopleCount": null,
+              "locationHint": "21 Park Street",
+              "street": "Park Street",
+              "quote": "21 Park Street out of drinking water"
+            },
+            {
+              "kind": "offer",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Water filter available at 29 Cedar Dr",
+              "peopleCount": null,
+              "locationHint": "29 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "29 Cedar Drive can filter 20 liters per hour"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-036",
+      "slice": "compound_multi_household",
+      "rawText": "Live wire sparking near 15 Oak Street. Also 12 Oak Street elderly couple stranded without car.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "Oak Street",
+            "locationHint": "15 Oak Street",
+            "peopleCount": null
+          },
+          {
+            "kind": "need",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Oak Street",
+            "locationHint": "12 Oak Street",
+            "peopleCount": 2
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Wire sparking near 15 Oak Street",
+              "peopleCount": null,
+              "locationHint": "15 Oak Street",
+              "street": "Oak Street",
+              "quote": "Live wire sparking"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Live wire sparking near 15 Oak Street",
+              "peopleCount": null,
+              "locationHint": "15 Oak Street",
+              "street": "Oak Street",
+              "quote": "Live wire sparking near 15 Oak Street"
+            },
+            {
+              "kind": "need",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Elderly couple stranded at 12 Oak St",
+              "peopleCount": 2,
+              "locationHint": "12 Oak Street",
+              "street": "Oak Street",
+              "quote": "12 Oak Street elderly couple stranded"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-037",
+      "slice": "compound_multi_household",
+      "rawText": "55 Elm Road needs insulin syringes and cold packs. And I have two coolers with ice at 61 Elm Road.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Elm Road",
+            "locationHint": "55 Elm Road",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Elm Road",
+            "locationHint": "61 Elm Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Insulin syringes needed on Elm Road",
+              "peopleCount": 1,
+              "locationHint": "55 Elm Road",
+              "street": "Elm Road",
+              "quote": "needs insulin syringes"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Needs insulin syringes and cold packs",
+              "peopleCount": 1,
+              "locationHint": "55 Elm Road",
+              "street": "Elm Road",
+              "quote": "55 Elm Road needs insulin syringes and cold packs"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Two coolers with ice at 61 Elm Road",
+              "peopleCount": null,
+              "locationHint": "61 Elm Road",
+              "street": "Elm Road",
+              "quote": "two coolers with ice at 61 Elm Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-038",
+      "slice": "compound_multi_household",
+      "rawText": "At 4 Pine Lane toddler has high fever needs children's Tylenol. Meanwhile 8 Pine Lane is open for phone charging.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "high",
+            "street": "Pine Lane",
+            "locationHint": "4 Pine Lane",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Pine Lane",
+            "locationHint": "8 Pine Lane",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Toddler needs Tylenol at 4 Pine Lane",
+              "peopleCount": 1,
+              "locationHint": "4 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "needs children's Tylenol"
+            },
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Phone charging at 8 Pine Lane",
+              "peopleCount": null,
+              "locationHint": "8 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "open for phone charging"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Toddler fever needs medicine at 4 Pine",
+              "peopleCount": 1,
+              "locationHint": "4 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "toddler has high fever needs children's Tylenol"
+            },
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Phone charging open at 8 Pine Lane",
+              "peopleCount": null,
+              "locationHint": "8 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "8 Pine Lane is open for phone charging"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-039",
+      "slice": "compound_multi_household",
+      "rawText": "30 River Road needs chainsaw help to clear porch door; plus 34 River Road has a Stihl saw and fuel.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "supplies",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "30 River Road",
+            "peopleCount": 1
+          },
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "River Road",
+            "locationHint": "34 River Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "high",
+              "summary": "Needs chainsaw help at 30 River Road",
+              "peopleCount": 1,
+              "locationHint": "30 River Road",
+              "street": "River Road",
+              "quote": "needs chainsaw help"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Chainsaw and fuel at 34 River Road",
+              "peopleCount": null,
+              "locationHint": "34 River Road",
+              "street": "River Road",
+              "quote": "has a Stihl saw and fuel"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "high",
+              "summary": "Needs chainsaw help at 30 River Road",
+              "peopleCount": 1,
+              "locationHint": "30 River Road",
+              "street": "River Road",
+              "quote": "30 River Road needs chainsaw help"
+            },
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Stihl saw and fuel at 34 River Road",
+              "peopleCount": null,
+              "locationHint": "34 River Road",
+              "street": "River Road",
+              "quote": "34 River Road has a Stihl saw and fuel"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-040",
+      "slice": "compound_multi_household",
+      "rawText": "77 Bee Tree Road needs 5 gallons of diesel; also 95 Whitson Avenue can share 10 gallons in cans.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "power",
+            "urgency": "high",
+            "street": "Bee Tree Road",
+            "locationHint": "77 Bee Tree Road",
+            "peopleCount": null
+          },
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "95 Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Diesel needed on Bee Tree Road",
+              "peopleCount": null,
+              "locationHint": "77 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "needs 5 gallons of diesel"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Needs 5 gallons diesel at 77 Bee Tree",
+              "peopleCount": null,
+              "locationHint": "77 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "needs 5 gallons of diesel"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-041",
+      "slice": "road_hazard_infra",
+      "rawText": "Bridge on Bee Tree Road is washed out, passable on foot only.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Bee Tree Road",
+            "locationHint": "Bee Tree Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Bridge on Bee Tree Road washed out",
+              "peopleCount": null,
+              "locationHint": "Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Bridge on Bee Tree Road is washed out"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Bridge washed out, foot traffic only",
+              "peopleCount": null,
+              "locationHint": "Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Bridge on Bee Tree Road is washed out, passable on foot only"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-042",
+      "slice": "road_hazard_infra",
+      "rawText": "Downed power line sparking across Oak Street by the hardware store.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "Oak Street",
+            "locationHint": "by the hardware store",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Power line down on Oak Street",
+              "peopleCount": null,
+              "locationHint": "hardware store",
+              "street": "Oak Street",
+              "quote": "Downed power line"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Sparking downed power line on Oak St",
+              "peopleCount": null,
+              "locationHint": "by the hardware store",
+              "street": "Oak Street",
+              "quote": "Downed power line sparking across Oak Street"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-043",
+      "slice": "road_hazard_infra",
+      "rawText": "Live wire hanging low over Elm Road near the red barn, keep vehicles out.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "near the red barn",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Low wire over Elm Road",
+              "peopleCount": null,
+              "locationHint": "red barn",
+              "street": "Elm Road",
+              "quote": "wire hanging low"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Live wire low over Elm Road",
+              "peopleCount": null,
+              "locationHint": "near the red barn",
+              "street": "Elm Road",
+              "quote": "Live wire hanging low over Elm Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-044",
+      "slice": "road_hazard_infra",
+      "rawText": "Strong gas leak smell by the meter outside 28 Park Street, hissing loudly.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "other",
+            "urgency": "high",
+            "street": "Park Street",
+            "locationHint": "28 Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "normal",
+              "summary": "Gas smell outside 28 Park Street",
+              "peopleCount": null,
+              "locationHint": "28 Park Street",
+              "street": "Park Street",
+              "quote": "gas leak smell"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "normal",
+              "summary": "Gas meter odor at 28 Park Street",
+              "peopleCount": null,
+              "locationHint": "28 Park Street",
+              "street": "Park Street",
+              "quote": "gas leak smell"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-045",
+      "slice": "road_hazard_infra",
+      "rawText": "Big oak tree fell across Whitson Avenue blocking ambulance access to north end.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Whitson Avenue",
+            "locationHint": "north end of Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Oak tree blocks Whitson Avenue",
+              "peopleCount": null,
+              "locationHint": "north end",
+              "street": "Whitson Avenue",
+              "quote": "blocking ambulance access"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Fallen oak blocks Whitson ambulance route",
+              "peopleCount": null,
+              "locationHint": "north end",
+              "street": "Whitson Avenue",
+              "quote": "tree fell across Whitson Avenue blocking ambulance access"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-046",
+      "slice": "road_hazard_infra",
+      "rawText": "River Road washed out past the curve at mile marker 2, impassable for all cars.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "mile marker 2",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "River Road washed out",
+              "peopleCount": null,
+              "locationHint": "mile marker 2",
+              "street": "River Road",
+              "quote": "River Road washed out"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "River Road washed out and impassable",
+              "peopleCount": null,
+              "locationHint": "mile marker 2",
+              "street": "River Road",
+              "quote": "River Road washed out past the curve"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-047",
+      "slice": "road_hazard_infra",
+      "rawText": "Culvert collapsed on Pine Lane; only high-clearance trucks can squeeze past.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Pine Lane",
+            "locationHint": "Pine Lane",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Culvert collapsed on Pine Lane",
+              "peopleCount": null,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Culvert collapsed on Pine Lane"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Pine Lane culvert collapsed, trucks only",
+              "peopleCount": null,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Culvert collapsed on Pine Lane; only high-clearance trucks"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-048",
+      "slice": "road_hazard_infra",
+      "rawText": "Mudslide covering both lanes of Cedar Drive just above the church.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Cedar Drive",
+            "locationHint": "above the church",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Mudslide on Cedar Drive",
+              "peopleCount": null,
+              "locationHint": "above the church",
+              "street": "Cedar Drive",
+              "quote": "Mudslide covering both lanes"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Mudslide blocks both lanes on Cedar Dr",
+              "peopleCount": null,
+              "locationHint": "above the church",
+              "street": "Cedar Drive",
+              "quote": "Mudslide covering both lanes of Cedar Drive"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-049",
+      "slice": "road_hazard_infra",
+      "rawText": "Water main broke at Park Street intersection, flooding downhill yards.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "water",
+            "urgency": "high",
+            "street": "Park Street",
+            "locationHint": "Park Street intersection",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Water main break on Park Street",
+              "peopleCount": null,
+              "locationHint": "Park Street",
+              "street": "Park Street",
+              "quote": "Water main broke"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Broken water main flooding Park Street",
+              "peopleCount": null,
+              "locationHint": "Park Street intersection",
+              "street": "Park Street",
+              "quote": "Water main broke at Park Street intersection"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-050",
+      "slice": "road_hazard_infra",
+      "rawText": "Transformer pole snapped and leaning over Bee Tree Road with live wire in ditch.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "Bee Tree Road",
+            "locationHint": "Bee Tree Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Leaning pole on Bee Tree Road",
+              "peopleCount": null,
+              "locationHint": "Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Transformer pole snapped"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Snapped pole and live wire on Bee Tree",
+              "peopleCount": null,
+              "locationHint": "Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "live wire in ditch"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-051",
+      "slice": "road_hazard_infra",
+      "rawText": "Footbridge behind Whitson Avenue washed away completely, creek too fast to wade.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Whitson Avenue",
+            "locationHint": "behind Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Footbridge washed away",
+              "peopleCount": null,
+              "locationHint": "Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Footbridge behind Whitson Avenue"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Whitson footbridge gone, creek impassable",
+              "peopleCount": null,
+              "locationHint": "behind Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Footbridge behind Whitson Avenue washed away completely"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-052",
+      "slice": "road_hazard_infra",
+      "rawText": "Propane tank floating and hissing against culvert at 44 River Road.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "other",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "44 River Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "high",
+              "summary": "Floating propane tank at 44 River Road",
+              "peopleCount": null,
+              "locationHint": "44 River Road",
+              "street": "River Road",
+              "quote": "Propane tank floating and hissing"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "high",
+              "summary": "Hissing propane tank at 44 River Road",
+              "peopleCount": null,
+              "locationHint": "44 River Road",
+              "street": "River Road",
+              "quote": "Propane tank floating and hissing against culvert"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-053",
+      "slice": "road_hazard_infra",
+      "rawText": "Road surface buckled on Elm Road east of the post office, cars scraping bottom.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "east of the post office",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Road buckled on Elm Road",
+              "peopleCount": null,
+              "locationHint": "post office",
+              "street": "Elm Road",
+              "quote": "Road surface buckled"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Buckled Elm Road blocks low cars",
+              "peopleCount": null,
+              "locationHint": "east of the post office",
+              "street": "Elm Road",
+              "quote": "Road surface buckled on Elm Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-054",
+      "slice": "road_hazard_infra",
+      "rawText": "Two downed power lines blocking north entrance to Oak Street.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "Oak Street",
+            "locationHint": "north entrance to Oak Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Power lines down on Oak Street",
+              "peopleCount": null,
+              "locationHint": "Oak Street",
+              "street": "Oak Street",
+              "quote": "downed power lines"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Downed power lines block Oak St north",
+              "peopleCount": null,
+              "locationHint": "north entrance to Oak Street",
+              "street": "Oak Street",
+              "quote": "Two downed power lines blocking north entrance"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-055",
+      "slice": "road_hazard_infra",
+      "rawText": "Fire hydrant sheared off on Pine Lane, water pressure dropping across block.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "water",
+            "urgency": "high",
+            "street": "Pine Lane",
+            "locationHint": "Pine Lane",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Fire hydrant broken on Pine Lane",
+              "peopleCount": null,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Fire hydrant sheared off"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Sheared hydrant dropping Pine water pressure",
+              "peopleCount": null,
+              "locationHint": "Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Fire hydrant sheared off on Pine Lane"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-056",
+      "slice": "road_hazard_infra",
+      "rawText": "Guardrail hanging over creek edge on Cedar Drive, single lane passable slowly.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Cedar Drive",
+            "locationHint": "Cedar Drive",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Guardrail damaged on Cedar Drive",
+              "peopleCount": null,
+              "locationHint": "Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "Guardrail hanging over creek edge"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Cedar Dr undermined, one lane passable",
+              "peopleCount": null,
+              "locationHint": "Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "Guardrail hanging over creek edge on Cedar Drive"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-057",
+      "slice": "road_hazard_infra",
+      "rawText": "Cell tower generator on ridge behind Park Street sputtered out 20 minutes ago.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "ridge behind Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Cell tower generator out near Park",
+              "peopleCount": null,
+              "locationHint": "Park Street",
+              "street": "Park Street",
+              "quote": "Cell tower generator"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Cell tower generator out behind Park St",
+              "peopleCount": null,
+              "locationHint": "ridge behind Park Street",
+              "street": "Park Street",
+              "quote": "Cell tower generator on ridge behind Park Street sputtered out"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-058",
+      "slice": "road_hazard_infra",
+      "rawText": "Sewer backup overflowing across lower Whitson Avenue by the school steps.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "water",
+            "urgency": "high",
+            "street": "Whitson Avenue",
+            "locationHint": "by the school steps",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Sewer overflow on Whitson Avenue",
+              "peopleCount": null,
+              "locationHint": "school steps",
+              "street": "Whitson Avenue",
+              "quote": "Sewer backup overflowing"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "high",
+              "summary": "Sewer overflow across lower Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "by the school steps",
+              "street": "Whitson Avenue",
+              "quote": "Sewer backup overflowing across lower Whitson Avenue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-059",
+      "slice": "road_hazard_infra",
+      "rawText": "Sparking cable line wrapped around stop sign at Elm Road and Oak Street.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "Elm Road and Oak Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Line wrapped on stop sign",
+              "peopleCount": null,
+              "locationHint": "Elm Road",
+              "street": "Elm Road",
+              "quote": "Sparking cable line"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Sparking line on sign at Elm and Oak",
+              "peopleCount": null,
+              "locationHint": "Elm Road and Oak Street",
+              "street": "Elm Road",
+              "quote": "Sparking cable line wrapped around stop sign"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-060",
+      "slice": "road_hazard_infra",
+      "rawText": "Sinkhole opening in eastbound lane of Bee Tree Road near the mailbox cluster.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Bee Tree Road",
+            "locationHint": "near the mailbox cluster",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Sinkhole on Bee Tree Road",
+              "peopleCount": null,
+              "locationHint": "mailbox cluster",
+              "street": "Bee Tree Road",
+              "quote": "Sinkhole opening in eastbound lane"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Sinkhole in lane on Bee Tree Road",
+              "peopleCount": null,
+              "locationHint": "near the mailbox cluster",
+              "street": "Bee Tree Road",
+              "quote": "Sinkhole opening in eastbound lane of Bee Tree Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-061",
+      "slice": "colloquial_messy",
+      "rawText": "no h2o at 18 elm pls send jugs 4 kids here",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "water",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "18 elm",
+            "peopleCount": 4
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Needs jugs at 18 Elm",
+              "peopleCount": 4,
+              "locationHint": "18 elm",
+              "street": null,
+              "quote": "paraphrased missing water"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "water",
+              "urgency": "high",
+              "summary": "No water for 4 kids at 18 Elm Rd",
+              "peopleCount": 4,
+              "locationHint": "18 elm",
+              "street": "Elm Road",
+              "quote": "no h2o at 18 elm pls send jugs 4 kids"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-062",
+      "slice": "colloquial_messy",
+      "rawText": "granny cant get down steps at 7 pine ln knees bad water ankle deep",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "rescue",
+            "urgency": "critical",
+            "street": "Pine Lane",
+            "locationHint": "7 pine ln",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Grandma mobility issue on Pine",
+              "peopleCount": 1,
+              "locationHint": "7 pine ln",
+              "street": "Pine Lane",
+              "quote": "cant get down steps"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "rescue",
+              "urgency": "critical",
+              "summary": "Grandma stranded upstairs in ankle-deep water",
+              "peopleCount": 1,
+              "locationHint": "7 pine ln",
+              "street": "Pine Lane",
+              "quote": "granny cant get down steps at 7 pine ln"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-063",
+      "slice": "colloquial_messy",
+      "rawText": "pwr dead since sun nite need batts 4 mom o2 mach 12 oak",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Oak Street",
+            "locationHint": "12 oak",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Needs batteries at 12 Oak",
+              "peopleCount": 1,
+              "locationHint": "12 oak",
+              "street": "Oak Street",
+              "quote": "need batts"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Needs batteries for mom oxygen machine",
+              "peopleCount": 1,
+              "locationHint": "12 oak",
+              "street": "Oak Street",
+              "quote": "need batts 4 mom o2 mach 12 oak"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-064",
+      "slice": "colloquial_messy",
+      "rawText": "yo bridge by creek totally gone cant drive out whitson",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "high",
+            "street": "Whitson Avenue",
+            "locationHint": "bridge by creek",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Bridge out near creek",
+              "peopleCount": null,
+              "locationHint": "whitson",
+              "street": null,
+              "quote": "bridge by creek totally gone"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Bridge gone near creek off Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "bridge by creek",
+              "street": "Whitson Avenue",
+              "quote": "bridge by creek totally gone cant drive out"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-065",
+      "slice": "colloquial_messy",
+      "rawText": "got xtra pb&j + cold water bottles at blue truck park st",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "food",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "blue truck park st",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Sandwiches and water at Park St",
+              "peopleCount": null,
+              "locationHint": "park st",
+              "street": "Park Street",
+              "quote": "got xtra pb&j + cold water bottles"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Extra sandwiches and water at Park St",
+              "peopleCount": null,
+              "locationHint": "blue truck park st",
+              "street": "Park Street",
+              "quote": "got xtra pb&j + cold water bottles at blue truck park st"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-066",
+      "slice": "colloquial_messy",
+      "rawText": "pls anybody got baby milk simlac stage 1 cedar dr #4",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "food",
+            "urgency": "high",
+            "street": "Cedar Drive",
+            "locationHint": "cedar dr #4",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Needs baby milk at Cedar Dr",
+              "peopleCount": 1,
+              "locationHint": "cedar dr #4",
+              "street": "Cedar Drive",
+              "quote": "got baby milk"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "food",
+              "urgency": "high",
+              "summary": "Needs baby formula at 4 Cedar Drive",
+              "peopleCount": 1,
+              "locationHint": "cedar dr #4",
+              "street": "Cedar Drive",
+              "quote": "anybody got baby milk simlac stage 1 cedar dr #4"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-067",
+      "slice": "colloquial_messy",
+      "rawText": "wire zapping puddle outside 31 river rd stay back!!",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "31 river rd",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Wire in puddle on River Road",
+              "peopleCount": null,
+              "locationHint": "31 river rd",
+              "street": "River Road",
+              "quote": "wire zapping puddle"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "high",
+              "summary": "Live wire zapping puddle at 31 River Rd",
+              "peopleCount": null,
+              "locationHint": "31 river rd",
+              "street": "River Road",
+              "quote": "wire zapping puddle outside 31 river rd stay back"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-068",
+      "slice": "colloquial_messy",
+      "rawText": "mama meds need ice asap insulin melting bee tree 90",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Bee Tree Road",
+            "locationHint": "bee tree 90",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Needs ice for mama meds",
+              "peopleCount": 1,
+              "locationHint": "bee tree 90",
+              "street": "Bee Tree Road",
+              "quote": "mama meds need ice"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Insulin warming needs ice at 90 Bee Tree",
+              "peopleCount": 1,
+              "locationHint": "bee tree 90",
+              "street": "Bee Tree Road",
+              "quote": "mama meds need ice asap insulin melting"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-069",
+      "slice": "colloquial_messy",
+      "rawText": "we 6 folks stuck behind mud on river rd no cell till now need ride",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "transport",
+            "urgency": "high",
+            "street": "River Road",
+            "locationHint": "river rd",
+            "peopleCount": 6
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "6 people need ride on River Rd",
+              "peopleCount": 6,
+              "locationHint": "river rd",
+              "street": "River Road",
+              "quote": "6 folks stuck"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "transport",
+              "urgency": "high",
+              "summary": "Six people cut off by mud need ride",
+              "peopleCount": 6,
+              "locationHint": "river rd",
+              "street": "River Road",
+              "quote": "6 folks stuck behind mud on river rd"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-070",
+      "slice": "colloquial_messy",
+      "rawText": "can share hot shower + wifi if u bring towel 15 oak st",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "shelter",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "15 oak st",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "shelter",
+              "urgency": "normal",
+              "summary": "Hot shower and wifi at 15 Oak St",
+              "peopleCount": null,
+              "locationHint": "15 oak st",
+              "street": "Oak Street",
+              "quote": "share hot shower + wifi"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "shelter",
+              "urgency": "normal",
+              "summary": "Hot shower and wifi at 15 Oak Street",
+              "peopleCount": null,
+              "locationHint": "15 oak st",
+              "street": "Oak Street",
+              "quote": "can share hot shower + wifi"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-071",
+      "slice": "colloquial_messy",
+      "rawText": "hvac guy here got 2 small gennys u can borrow 4 meds pine ln",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Pine Lane",
+            "locationHint": "pine ln",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Two generators to borrow on Pine",
+              "peopleCount": null,
+              "locationHint": "pine ln",
+              "street": "Pine Lane",
+              "quote": "got 2 small gennys"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Two small generators for meds on Pine Ln",
+              "peopleCount": null,
+              "locationHint": "pine ln",
+              "street": "Pine Lane",
+              "quote": "got 2 small gennys u can borrow 4 meds pine ln"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-072",
+      "slice": "colloquial_messy",
+      "rawText": "smells like rotten eggs near big tank behind park st laundromat",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "other",
+            "urgency": "high",
+            "street": "Park Street",
+            "locationHint": "behind park st laundromat",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "normal",
+              "summary": "Odor behind Park St laundromat",
+              "peopleCount": null,
+              "locationHint": "park st laundromat",
+              "street": "Park Street",
+              "quote": "smells like rotten eggs"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "high",
+              "summary": "Possible gas leak behind Park laundromat",
+              "peopleCount": null,
+              "locationHint": "behind park st laundromat",
+              "street": "Park Street",
+              "quote": "smells like rotten eggs near big tank behind park st"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-073",
+      "slice": "colloquial_messy",
+      "rawText": "dad cant breathe good cpap dead 2 hrs ago 42 whitson",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Whitson Avenue",
+            "locationHint": "42 whitson",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Dad CPAP dead at 42 Whitson",
+              "peopleCount": 1,
+              "locationHint": "42 whitson",
+              "street": "Whitson Avenue",
+              "quote": "cpap dead 2 hrs ago"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Breathing trouble after CPAP lost power",
+              "peopleCount": 1,
+              "locationHint": "42 whitson",
+              "street": "Whitson Avenue",
+              "quote": "dad cant breathe good cpap dead 2 hrs ago"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-074",
+      "slice": "colloquial_messy",
+      "rawText": "need doggie meds seizure pills running low at 11 elm",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "11 elm",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Needs pet seizure pills at 11 Elm",
+              "peopleCount": null,
+              "locationHint": "11 elm",
+              "street": "Elm Road",
+              "quote": "seizure pills running low"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Dog seizure pills running low at 11 Elm",
+              "peopleCount": null,
+              "locationHint": "11 elm",
+              "street": "Elm Road",
+              "quote": "doggie meds seizure pills running low"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-075",
+      "slice": "colloquial_messy",
+      "rawText": "tree squished porch roof nobody hurt need tarps cedar 22",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "shelter",
+            "urgency": "high",
+            "street": "Cedar Drive",
+            "locationHint": "cedar 22",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "shelter",
+              "urgency": "normal",
+              "summary": "Needs tarps at 22 Cedar",
+              "peopleCount": null,
+              "locationHint": "cedar 22",
+              "street": "Cedar Drive",
+              "quote": "need tarps"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "shelter",
+              "urgency": "high",
+              "summary": "Needs tarps for tree-damaged porch roof",
+              "peopleCount": null,
+              "locationHint": "cedar 22",
+              "street": "Cedar Drive",
+              "quote": "tree squished porch roof nobody hurt need tarps"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-076",
+      "slice": "colloquial_messy",
+      "rawText": "got 10 gal gas + 5 gal diesel by red mailbox bee tree",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Bee Tree Road",
+            "locationHint": "red mailbox bee tree",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Gas and diesel on Bee Tree",
+              "peopleCount": null,
+              "locationHint": "bee tree",
+              "street": "Bee Tree Road",
+              "quote": "got 10 gal gas + 5 gal diesel"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Gas and diesel at Bee Tree red mailbox",
+              "peopleCount": null,
+              "locationHint": "red mailbox bee tree",
+              "street": "Bee Tree Road",
+              "quote": "got 10 gal gas + 5 gal diesel"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-077",
+      "slice": "colloquial_messy",
+      "rawText": "pls chk on mr wong 99 oak wont answer knock diabetic",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "critical",
+            "street": "Oak Street",
+            "locationHint": "99 oak",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Welfare check needed at 99 Oak",
+              "peopleCount": 1,
+              "locationHint": "99 oak",
+              "street": "Oak Street",
+              "quote": "wont answer knock"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Welfare check for diabetic at 99 Oak",
+              "peopleCount": 1,
+              "locationHint": "99 oak",
+              "street": "Oak Street",
+              "quote": "wont answer knock"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-078",
+      "slice": "colloquial_messy",
+      "rawText": "whitson cleared past church!! u can drive slow now",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "past church",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Whitson cleared past church",
+              "peopleCount": null,
+              "locationHint": "past church",
+              "street": "Whitson Avenue",
+              "quote": "whitson cleared past church"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Whitson Ave passable slowly past church",
+              "peopleCount": null,
+              "locationHint": "past church",
+              "street": "Whitson Avenue",
+              "quote": "whitson cleared past church!! u can drive slow now"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-079",
+      "slice": "colloquial_messy",
+      "rawText": "kid cut foot bad on tin roof 33 pine need tetanus / bandages",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "high",
+            "street": "Pine Lane",
+            "locationHint": "33 pine",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Foot cut at 33 Pine",
+              "peopleCount": 1,
+              "locationHint": "33 pine",
+              "street": "Pine Lane",
+              "quote": "kid cut foot"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Child foot wound needs bandages at 33 Pine",
+              "peopleCount": 1,
+              "locationHint": "33 pine",
+              "street": "Pine Lane",
+              "quote": "kid cut foot bad on tin roof 33 pine need tetanus"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-080",
+      "slice": "colloquial_messy",
+      "rawText": "phone bat at 3% sending this quick: 2 elderly need meds pick up @ cvs elm rd",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "medical",
+            "urgency": "high",
+            "street": "Elm Road",
+            "locationHint": "cvs elm rd",
+            "peopleCount": 2
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "normal",
+              "summary": "Elderly need meds pickup",
+              "peopleCount": 2,
+              "locationHint": "elm rd",
+              "street": "Elm Road",
+              "quote": "2 elderly need meds"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "high",
+              "summary": "Two elders need meds picked up on Elm Rd",
+              "peopleCount": 2,
+              "locationHint": "cvs elm rd",
+              "street": "Elm Road",
+              "quote": "2 elderly need meds pick up @ cvs elm rd"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-081",
+      "slice": "routine_offers_status",
+      "rawText": "I have 12 extra wool blankets and clean towels at 14 Oak Street.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "14 Oak Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "12 wool blankets and towels at 14 Oak St",
+              "peopleCount": null,
+              "locationHint": "14 Oak Street",
+              "street": "Oak Street",
+              "quote": "I have 12 extra wool blankets and clean towels"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "12 wool blankets and towels at 14 Oak St",
+              "peopleCount": null,
+              "locationHint": "14 Oak Street",
+              "street": "Oak Street",
+              "quote": "I have 12 extra wool blankets and clean towels"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-082",
+      "slice": "routine_offers_status",
+      "rawText": "Hot coffee and charging power strip open on the porch at 6 Park Street until 8pm.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "6 Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Hot coffee and phone charging at 6 Park St",
+              "peopleCount": null,
+              "locationHint": "6 Park Street",
+              "street": "Park Street",
+              "quote": "Hot coffee and charging power strip open on the porch"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Hot coffee and phone charging at 6 Park St",
+              "peopleCount": null,
+              "locationHint": "6 Park Street",
+              "street": "Park Street",
+              "quote": "Hot coffee and charging power strip open on the porch"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-083",
+      "slice": "routine_offers_status",
+      "rawText": "Crews finished clearing fallen branches on lower Elm Road; both lanes open now.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "transport",
+            "urgency": "normal",
+            "street": "Elm Road",
+            "locationHint": "lower Elm Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Lower Elm Road cleared and open",
+              "peopleCount": null,
+              "locationHint": "lower Elm Road",
+              "street": "Elm Road",
+              "quote": "Crews finished clearing fallen branches on lower Elm Road"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Lower Elm Road cleared and open",
+              "peopleCount": null,
+              "locationHint": "lower Elm Road",
+              "street": "Elm Road",
+              "quote": "Crews finished clearing fallen branches on lower Elm Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-084",
+      "slice": "routine_offers_status",
+      "rawText": "Three cases of bottled spring water available on the bench at 24 Whitson Avenue.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "water",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "24 Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Bottled spring water at 24 Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "24 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Three cases of bottled spring water available"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Bottled spring water at 24 Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "24 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Three cases of bottled spring water available"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-085",
+      "slice": "routine_offers_status",
+      "rawText": "Soup pot simmering at 10 Pine Lane, bring a mug or container for warm vegetable soup.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "food",
+            "urgency": "normal",
+            "street": "Pine Lane",
+            "locationHint": "10 Pine Lane",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Warm vegetable soup available at 10 Pine",
+              "peopleCount": null,
+              "locationHint": "10 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Soup pot simmering at 10 Pine Lane"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Warm vegetable soup available at 10 Pine",
+              "peopleCount": null,
+              "locationHint": "10 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "Soup pot simmering at 10 Pine Lane"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-086",
+      "slice": "routine_offers_status",
+      "rawText": "I have spare AA and D flashlight batteries in a bin on the steps at 19 Cedar Drive.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Cedar Drive",
+            "locationHint": "19 Cedar Drive",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "AA and D batteries on steps at 19 Cedar",
+              "peopleCount": null,
+              "locationHint": "19 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "spare AA and D flashlight batteries"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "AA and D batteries on steps at 19 Cedar",
+              "peopleCount": null,
+              "locationHint": "19 Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "spare AA and D flashlight batteries"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-087",
+      "slice": "routine_offers_status",
+      "rawText": "Community hall on Park Street has dry cots and board games ready for families.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "shelter",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "Community hall on Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "shelter",
+              "urgency": "normal",
+              "summary": "Dry cots at Park Street community hall",
+              "peopleCount": null,
+              "locationHint": "Community hall on Park Street",
+              "street": "Park Street",
+              "quote": "Community hall on Park Street has dry cots"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "shelter",
+              "urgency": "normal",
+              "summary": "Dry cots at Park Street community hall",
+              "peopleCount": null,
+              "locationHint": "Community hall on Park Street",
+              "street": "Park Street",
+              "quote": "Community hall on Park Street has dry cots"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-088",
+      "slice": "routine_offers_status",
+      "rawText": "Solar lantern loaner library set up at 50 Bee Tree Road, stop by before dusk.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Bee Tree Road",
+            "locationHint": "50 Bee Tree Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Solar lanterns to borrow at 50 Bee Tree",
+              "peopleCount": null,
+              "locationHint": "50 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Solar lantern loaner library set up at 50 Bee Tree Road"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Solar lanterns to borrow at 50 Bee Tree",
+              "peopleCount": null,
+              "locationHint": "50 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "Solar lantern loaner library set up at 50 Bee Tree Road"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-089",
+      "slice": "routine_offers_status",
+      "rawText": "Need a spare phone charging cable USB-C at 31 Oak Street if anyone walks by.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "31 Oak Street",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs USB-C charging cable at 31 Oak St",
+              "peopleCount": 1,
+              "locationHint": "31 Oak Street",
+              "street": "Oak Street",
+              "quote": "Need a spare phone charging cable USB-C"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs USB-C charging cable at 31 Oak St",
+              "peopleCount": 1,
+              "locationHint": "31 Oak Street",
+              "street": "Oak Street",
+              "quote": "Need a spare phone charging cable USB-C"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-090",
+      "slice": "routine_offers_status",
+      "rawText": "Extra loaf of sourdough bread and peanut butter at 40 Whitson Avenue.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "food",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "40 Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Bread and peanut butter at 40 Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "40 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Extra loaf of sourdough bread and peanut butter"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Bread and peanut butter at 40 Whitson Ave",
+              "peopleCount": null,
+              "locationHint": "40 Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Extra loaf of sourdough bread and peanut butter"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-091",
+      "slice": "routine_offers_status",
+      "rawText": "Creek water level at the Elm Road gauge has dropped two feet since noon.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "water",
+            "urgency": "normal",
+            "street": "Elm Road",
+            "locationHint": "Elm Road gauge",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Elm Road creek level dropped two feet",
+              "peopleCount": null,
+              "locationHint": "Elm Road gauge",
+              "street": "Elm Road",
+              "quote": "Creek water level at the Elm Road gauge has dropped"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Elm Road creek level dropped two feet",
+              "peopleCount": null,
+              "locationHint": "Elm Road gauge",
+              "street": "Elm Road",
+              "quote": "Creek water level at the Elm Road gauge has dropped"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-092",
+      "slice": "routine_offers_status",
+      "rawText": "Volunteer van making a grocery supply run down Whitson Avenue at 4pm.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "transport",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Volunteer van grocery run on Whitson at 4pm",
+              "peopleCount": null,
+              "locationHint": "Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Volunteer van making a grocery supply run"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "transport",
+              "urgency": "normal",
+              "summary": "Volunteer van grocery run on Whitson at 4pm",
+              "peopleCount": null,
+              "locationHint": "Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Volunteer van making a grocery supply run"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-093",
+      "slice": "routine_offers_status",
+      "rawText": "We have five clean 5-gallon buckets with lids ready to give out at 77 River Road.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "River Road",
+            "locationHint": "77 River Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Five 5-gallon buckets with lids at 77 River",
+              "peopleCount": null,
+              "locationHint": "77 River Road",
+              "street": "River Road",
+              "quote": "five clean 5-gallon buckets with lids"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Five 5-gallon buckets with lids at 77 River",
+              "peopleCount": null,
+              "locationHint": "77 River Road",
+              "street": "River Road",
+              "quote": "five clean 5-gallon buckets with lids"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-094",
+      "slice": "routine_offers_status",
+      "rawText": "Can lend a hand-crank weather radio at 29 Pine Lane for anyone tracking updates.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Pine Lane",
+            "locationHint": "29 Pine Lane",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Hand-crank weather radio to lend at 29 Pine",
+              "peopleCount": null,
+              "locationHint": "29 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "lend a hand-crank weather radio"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Hand-crank weather radio to lend at 29 Pine",
+              "peopleCount": null,
+              "locationHint": "29 Pine Lane",
+              "street": "Pine Lane",
+              "quote": "lend a hand-crank weather radio"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-095",
+      "slice": "routine_offers_status",
+      "rawText": "Mail carrier confirmed Cedar Drive deliveries will pause until Friday morning.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "other",
+            "urgency": "normal",
+            "street": "Cedar Drive",
+            "locationHint": "Cedar Drive",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "normal",
+              "summary": "Cedar Drive mail paused until Friday",
+              "peopleCount": null,
+              "locationHint": "Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "Cedar Drive deliveries will pause until Friday"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "other",
+              "urgency": "normal",
+              "summary": "Cedar Drive mail paused until Friday",
+              "peopleCount": null,
+              "locationHint": "Cedar Drive",
+              "street": "Cedar Drive",
+              "quote": "Cedar Drive deliveries will pause until Friday"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-096",
+      "slice": "routine_offers_status",
+      "rawText": "Looking to borrow work gloves and a broom for porch mud cleanup at 18 Oak Street.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "need",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Oak Street",
+            "locationHint": "18 Oak Street",
+            "peopleCount": 1
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs work gloves and broom at 18 Oak St",
+              "peopleCount": 1,
+              "locationHint": "18 Oak Street",
+              "street": "Oak Street",
+              "quote": "borrow work gloves and a broom"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "need",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Needs work gloves and broom at 18 Oak St",
+              "peopleCount": 1,
+              "locationHint": "18 Oak Street",
+              "street": "Oak Street",
+              "quote": "borrow work gloves and a broom"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-097",
+      "slice": "routine_offers_status",
+      "rawText": "Cold drinking water refill station open behind the firehouse on Park Street.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "water",
+            "urgency": "normal",
+            "street": "Park Street",
+            "locationHint": "behind the firehouse on Park Street",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Water refill station behind Park firehouse",
+              "peopleCount": null,
+              "locationHint": "behind the firehouse on Park Street",
+              "street": "Park Street",
+              "quote": "Cold drinking water refill station open"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "water",
+              "urgency": "normal",
+              "summary": "Water refill station behind Park firehouse",
+              "peopleCount": null,
+              "locationHint": "behind the firehouse on Park Street",
+              "street": "Park Street",
+              "quote": "Cold drinking water refill station open"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-098",
+      "slice": "routine_offers_status",
+      "rawText": "Have extra trash bags and bleach spray on the bench at 64 Bee Tree Road.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "supplies",
+            "urgency": "normal",
+            "street": "Bee Tree Road",
+            "locationHint": "64 Bee Tree Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Trash bags and bleach at 64 Bee Tree Rd",
+              "peopleCount": null,
+              "locationHint": "64 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "extra trash bags and bleach spray"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "supplies",
+              "urgency": "normal",
+              "summary": "Trash bags and bleach at 64 Bee Tree Rd",
+              "peopleCount": null,
+              "locationHint": "64 Bee Tree Road",
+              "street": "Bee Tree Road",
+              "quote": "extra trash bags and bleach spray"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-099",
+      "slice": "routine_offers_status",
+      "rawText": "Power came back on for the lower half of Whitson Avenue ten minutes ago.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "info",
+            "category": "power",
+            "urgency": "normal",
+            "street": "Whitson Avenue",
+            "locationHint": "lower half of Whitson Avenue",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Power restored on lower Whitson Avenue",
+              "peopleCount": null,
+              "locationHint": "lower half of Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Power came back on for the lower half of Whitson Avenue"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "info",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Power restored on lower Whitson Avenue",
+              "peopleCount": null,
+              "locationHint": "lower half of Whitson Avenue",
+              "street": "Whitson Avenue",
+              "quote": "Power came back on for the lower half of Whitson Avenue"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "ct-100",
+      "slice": "routine_offers_status",
+      "rawText": "Camp stove and two pans ready to share at 5 Elm Road for anyone heating soup.",
+      "knownStreets": [
+        "Bee Tree Road",
+        "Whitson Avenue",
+        "Park Street",
+        "Elm Road",
+        "Oak Street",
+        "Pine Lane",
+        "Cedar Drive",
+        "River Road"
+      ],
+      "groundTruth": {
+        "items": [
+          {
+            "kind": "offer",
+            "category": "food",
+            "urgency": "normal",
+            "street": "Elm Road",
+            "locationHint": "5 Elm Road",
+            "peopleCount": null
+          }
+        ]
+      },
+      "replay": {
+        "preDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Camp stove and pans to share at 5 Elm Rd",
+              "peopleCount": null,
+              "locationHint": "5 Elm Road",
+              "street": "Elm Road",
+              "quote": "Camp stove and two pans ready to share"
+            }
+          ]
+        },
+        "postDistill": {
+          "items": [
+            {
+              "kind": "offer",
+              "category": "food",
+              "urgency": "normal",
+              "summary": "Camp stove and pans to share at 5 Elm Rd",
+              "peopleCount": null,
+              "locationHint": "5 Elm Road",
+              "street": "Elm Road",
+              "quote": "Camp stove and two pans ready to share"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

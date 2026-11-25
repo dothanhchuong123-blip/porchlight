@@ -6,6 +6,7 @@ struct DemoSheet: View {
 
     @State private var boardInput: String = ""
     @State private var nameInput: String = ""
+    @State private var showingCalibration = false
 
     var body: some View {
         ScrollView {
@@ -74,13 +75,22 @@ struct DemoSheet: View {
                     diagnosticLine("Cloud model (Remote Config)", store.remoteConfig.cloudModelName)
                     diagnosticLine("Force cloud (Remote Config)", store.remoteConfig.forceCloud ? "on" : "off")
                     diagnosticLine("Relay / Compute lending", "\(store.remoteConfig.relayEnabled ? "on" : "off") / \(store.remoteConfig.relayComputeLendingEnabled ? "on" : "off")")
+                    diagnosticLine("Conformal check / Alpha", "\(store.remoteConfig.conformalEnabled ? "on" : "off") / \(String(format: "%.2f", store.remoteConfig.conformalTargetAlpha))")
+                    diagnosticLine("Hazard routing", store.remoteConfig.hazardRoutingEnabled ? "on" : "off")
                     diagnosticLine("Board ID", store.authService.boardId)
                     diagnosticLine("Author UID", store.authService.uid ?? "signing in…")
 
-                    Button("Refresh Remote Config") {
-                        Task { await store.remoteConfig.refresh() }
+                    HStack(spacing: 16) {
+                        Button("Refresh Remote Config") {
+                            Task { await store.remoteConfig.refresh() }
+                        }
+                        .buttonStyle(PorchlightTextButtonStyle())
+
+                        Button("On-device safety check") {
+                            showingCalibration = true
+                        }
+                        .buttonStyle(PorchlightTextButtonStyle())
                     }
-                    .buttonStyle(PorchlightTextButtonStyle())
                 }
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,6 +137,16 @@ struct DemoSheet: View {
             boardInput = store.authService.boardId
             nameInput = store.authService.displayName
             store.refreshOnDeviceAvailability()
+        }
+        .sheet(isPresented: $showingCalibration) {
+            CalibrationSheet(
+                profiles: store.calibrationProfilesList,
+                activeModelFamily: .appleFoundationModels,
+                patchOriginByFamily: store.calibrationOriginByFamily,
+                latestNotePreview: store.latestNoteSignalPreview
+            )
+            .presentationDetents([.large])
+            .presentationCornerRadius(26)
         }
     }
 

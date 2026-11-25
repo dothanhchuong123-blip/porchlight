@@ -65,7 +65,7 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
         if (err.code === 1) {
           setLocateError("Location wasn't shared. Type a street and town below instead.");
         } else {
-          setLocateError("Couldn't get your GPS location. Type a street and town below.");
+          setLocateError("Couldn't get your location. Type a street and town below.");
         }
       },
       { enableHighAccuracy: true, timeout: 15_000, maximumAge: 0 },

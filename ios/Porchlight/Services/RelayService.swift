@@ -14,7 +14,7 @@ enum RelayPeerState: String, Equatable, Sendable {
         case .nearby: return "In range"
         case .connecting: return "Connecting"
         case .connected: return "Connected"
-        case .synced: return "Synced"
+        case .synced: return "Swapped"
         }
     }
 }
@@ -95,6 +95,10 @@ final class RelayService {
     private var onVerifiedCards: (@MainActor ([RelayCard], String) async -> RelayUpsertResult)?
     private var onSortRequest: (@MainActor (RelaySortRequest) async -> RelayMessage)?
     private var onSortResponse: (@MainActor (RelaySortResponse, String) async -> Bool)?
+    private var calibrationProfilesProvider: (@MainActor () -> [ModelFamily: CalibrationProfileDoc])?
+    private var onCalibrationProfile: (@MainActor (CalibrationProfileDoc, String) async -> Void)?
+    private var onQuorumCheckRequest: (@MainActor (RelayQuorumCheckRequest) async -> RelayQuorumCheckResponse?)?
+    private var onQuorumCheckResponse: (@MainActor (RelayQuorumCheckResponse, String) async -> Void)?
     private var shouldResumeOnForeground = false
     private var inFlightBorrowedPostIds: Set<String> = []
     private var borrowedPostCount: Int = 0
@@ -119,7 +123,11 @@ final class RelayService {
         knownStreetsProvider: @escaping @MainActor () -> [String],
         onVerifiedCards: @escaping @MainActor ([RelayCard], String) async -> RelayUpsertResult,
         onSortRequest: @escaping @MainActor (RelaySortRequest) async -> RelayMessage,
-        onSortResponse: @escaping @MainActor (RelaySortResponse, String) async -> Bool
+        onSortResponse: @escaping @MainActor (RelaySortResponse, String) async -> Bool,
+        calibrationProfilesProvider: (@MainActor () -> [ModelFamily: CalibrationProfileDoc])? = nil,
+        onCalibrationProfile: (@MainActor (CalibrationProfileDoc, String) async -> Void)? = nil,
+        onQuorumCheckRequest: (@MainActor (RelayQuorumCheckRequest) async -> RelayQuorumCheckResponse?)? = nil,
+        onQuorumCheckResponse: (@MainActor (RelayQuorumCheckResponse, String) async -> Void)? = nil
     ) {
         let cleanedBoard = DisplayHelpers.sanitizeBoardId(boardId)
         if isRunning && activeBoardId == cleanedBoard && localPublicKey == self.localPublicKey {
@@ -133,6 +141,10 @@ final class RelayService {
             self.onVerifiedCards = onVerifiedCards
             self.onSortRequest = onSortRequest
             self.onSortResponse = onSortResponse
+            self.calibrationProfilesProvider = calibrationProfilesProvider
+            self.onCalibrationProfile = onCalibrationProfile
+            self.onQuorumCheckRequest = onQuorumCheckRequest
+            self.onQuorumCheckResponse = onQuorumCheckResponse
             return
         }
 
@@ -157,6 +169,10 @@ final class RelayService {
         self.onVerifiedCards = onVerifiedCards
         self.onSortRequest = onSortRequest
         self.onSortResponse = onSortResponse
+        self.calibrationProfilesProvider = calibrationProfilesProvider
+        self.onCalibrationProfile = onCalibrationProfile
+        self.onQuorumCheckRequest = onQuorumCheckRequest
+        self.onQuorumCheckResponse = onQuorumCheckResponse
         self.shouldResumeOnForeground = true
         self.errorMessage = nil
 
@@ -511,13 +527,18 @@ final class RelayService {
         guard let boardId = activeBoardId else { return }
         let canLend = canLendComputeProvider?() ?? false
         let modelVersion = canLend ? localModelVersionProvider?() : nil
+        let calibrationProfiles = calibrationProfilesProvider?() ?? [:]
+        let calibrationVersions: [String: Int]? = calibrationProfiles.isEmpty
+            ? nil
+            : Dictionary(uniqueKeysWithValues: calibrationProfiles.map { ($0.key.rawValue, $0.value.version) })
         let hello = RelayHello(
             protocolVersion: RelayProtocol.protocolVersion,
             boardId: boardId,
             displayName: localDisplayName,
             devicePublicKey: localPublicKey,
             canLendCompute: canLend,
-            modelVersion: modelVersion
+            modelVersion: modelVersion,
+            calibrationVersions: calibrationVersions
         )
         sendMessage(.hello(hello), to: peerID)
 
@@ -541,6 +562,20 @@ final class RelayService {
             peerContexts[peerID]?.canLendCompute = hello.canLendCompute
             peerContexts[peerID]?.modelVersion = hello.modelVersion
             publishPeers()
+
+            // Synergy 11+12: Push newer calibration profiles than peer advertised.
+            if let localProfiles = calibrationProfilesProvider?(), !localProfiles.isEmpty {
+                let peerVersions = hello.calibrationVersions ?? [:]
+                for (family, profile) in localProfiles where ConformalCalibrator.verifyCalibrationProfileSignature(profile) {
+                    let remoteVersion = peerVersions[family.rawValue] ?? 0
+                    if profile.version > remoteVersion {
+                        sendMessage(
+                            .calibrationProfile(RelayCalibrationProfile(boardId: activeBoardId, profile: profile)),
+                            to: peerID
+                        )
+                    }
+                }
+            }
 
             if hello.canLendCompute && !(canLendComputeProvider?() ?? false) {
                 requestComputeForPendingPosts(from: peerID)
@@ -699,16 +734,69 @@ final class RelayService {
             computeStatusNote = "\(peerName): \(declined.reason)"
 
         case let .calibrationProfile(payload):
-            guard payload.boardId == activeBoardId else { return }
+            guard payload.boardId == activeBoardId,
+                  ConformalCalibrator.verifyCalibrationProfileSignature(payload.profile) else {
+                logger.warning("Rejected calibrationProfile with invalid board or signature")
+                return
+            }
+            let peerName = peerContexts[peerID]?.displayName ?? peerID.displayName
             logger.debug("Received calibrationProfile v\(payload.profile.version) for \(payload.profile.modelFamily.rawValue, privacy: .public)")
+            if let onCalibrationProfile {
+                await onCalibrationProfile(payload.profile, peerName)
+            }
 
         case let .quorumCheckRequest(request):
-            guard request.boardId == activeBoardId else { return }
+            guard request.boardId == activeBoardId,
+                  CardSigner.verifyQuorumRequest(request) else {
+                logger.warning("Rejected quorumCheckRequest with invalid signature")
+                return
+            }
             logger.debug("Received quorumCheckRequest for card \(request.cardId, privacy: .public)")
+            if let onQuorumCheckRequest,
+               let response = await onQuorumCheckRequest(request) {
+                sendMessage(.quorumCheckResponse(response), to: peerID)
+            }
 
         case let .quorumCheckResponse(response):
-            guard response.boardId == activeBoardId else { return }
+            guard response.boardId == activeBoardId,
+                  CardSigner.verifyQuorumResponse(response) else {
+                logger.warning("Rejected quorumCheckResponse with invalid signature")
+                return
+            }
+            let peerName = peerContexts[peerID]?.displayName ?? peerID.displayName
             logger.debug("Received quorumCheckResponse for card \(response.cardId, privacy: .public)")
+            if let onQuorumCheckResponse {
+                await onQuorumCheckResponse(response, peerName)
+            }
+        }
+    }
+
+    func broadcastCalibrationProfile(_ profile: CalibrationProfileDoc) {
+        guard isRunning,
+              let boardId = activeBoardId,
+              let session,
+              ConformalCalibrator.verifyCalibrationProfileSignature(profile) else {
+            return
+        }
+        let message = RelayMessage.calibrationProfile(
+            RelayCalibrationProfile(boardId: boardId, profile: profile)
+        )
+        for peerID in session.connectedPeers {
+            sendMessage(message, to: peerID)
+        }
+    }
+
+    func requestQuorumCheck(_ request: RelayQuorumCheckRequest) {
+        guard isRunning,
+              let boardId = activeBoardId,
+              request.boardId == boardId,
+              CardSigner.verifyQuorumRequest(request),
+              let session else {
+            return
+        }
+        let message = RelayMessage.quorumCheckRequest(request)
+        for peerID in session.connectedPeers {
+            sendMessage(message, to: peerID)
         }
     }
 

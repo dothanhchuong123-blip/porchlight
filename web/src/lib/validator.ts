@@ -1,3 +1,4 @@
+import { extractValidatedPhysics } from "./physicsExtractor";
 import {
   CATEGORIES,
   KINDS,
@@ -146,7 +147,24 @@ export function clampCardDraft(
     peopleCount: normalizePeopleCount(draft.peopleCount),
     locationHint: normalizeLocationHint(draft.locationHint),
     street,
+    ...(draft.quote !== undefined ? { quote: draft.quote } : {}),
     ...(duplicateOf ? { duplicateOf } : {}),
+    ...(draft.conformalScore !== undefined ? { conformalScore: draft.conformalScore } : {}),
+    ...(draft.conformalThreshold !== undefined
+      ? { conformalThreshold: draft.conformalThreshold }
+      : {}),
+    ...(draft.needsSecondCheck !== undefined ? { needsSecondCheck: draft.needsSecondCheck } : {}),
+    ...(draft.deferredFromOnDevice !== undefined
+      ? { deferredFromOnDevice: draft.deferredFromOnDevice }
+      : {}),
+    ...(draft.calibrationProfileVersion !== undefined
+      ? { calibrationProfileVersion: draft.calibrationProfileVersion }
+      : {}),
+    ...(draft.hazard !== undefined ? { hazard: draft.hazard } : {}),
+    ...(draft.deadline !== undefined ? { deadline: draft.deadline } : {}),
+    ...(draft.supplyCapability !== undefined
+      ? { supplyCapability: draft.supplyCapability }
+      : {}),
   };
 }
 
@@ -159,6 +177,7 @@ export function validateStructuredOutput(
   rawJsonText: string,
   rawText?: string,
   knownStreets?: readonly string[],
+  cardClientCreatedAtMs: number = Date.now(),
 ): ValidationResult {
   const trimmed = rawJsonText.trim();
   if (!trimmed) {
@@ -228,6 +247,11 @@ export function validateStructuredOutput(
       warnings.push(`Item ${i + 1}: dropped unknown urgency "${rawUrgency}", used "normal"`);
     }
 
+    const physics = extractValidatedPhysics(rawItem, rawText, cardClientCreatedAtMs);
+    if (physics.warnings.length > 0) {
+      warnings.push(...physics.warnings);
+    }
+
     validItems.push({
       kind: rawKind,
       category,
@@ -237,6 +261,9 @@ export function validateStructuredOutput(
       locationHint: normalizeLocationHint(rawItem.locationHint),
       street: verifyStreet(rawItem.street, knownStreets),
       quote: verifyQuote(rawItem.quote, rawText),
+      ...(physics.hazard ? { hazard: physics.hazard } : {}),
+      ...(physics.deadline ? { deadline: physics.deadline } : {}),
+      ...(physics.supplyCapability ? { supplyCapability: physics.supplyCapability } : {}),
     });
   }
 

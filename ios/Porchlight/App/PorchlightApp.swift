@@ -23,20 +23,14 @@ struct PorchlightApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if store.authService.isOnboarded {
-                    BoardScreen(store: store)
-                } else {
-                    FirstRunView(store: store)
+            BoardScreen(store: store)
+                .tint(PorchlightColor.ink)
+                .onAppear {
+                    store.start()
                 }
-            }
-            .tint(PorchlightColor.ink)
-            .onAppear {
-                store.start()
-            }
-            .onOpenURL { url in
-                store.handleIncomingURL(url)
-            }
+                .onOpenURL { url in
+                    store.handleIncomingURL(url)
+                }
         }
     }
 }

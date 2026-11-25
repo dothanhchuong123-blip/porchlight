@@ -110,7 +110,8 @@ enum DisplayHelpers {
             latencyMs: card.latencyMs,
             authorUid: card.authorUid,
             viewerUid: viewerUid,
-            sortedByName: card.sortedByName
+            sortedByName: card.sortedByName,
+            deferredFromOnDevice: card.deferredFromOnDevice
         )
     }
 
@@ -120,8 +121,12 @@ enum DisplayHelpers {
         latencyMs: Int?,
         authorUid: String,
         viewerUid: String?,
-        sortedByName: String? = nil
+        sortedByName: String? = nil,
+        deferredFromOnDevice: Bool = false
     ) -> String {
+        if deferredFromOnDevice || routeCode == .conformalDeferral {
+            return "Uncertain on this phone · checked in the cloud"
+        }
         if aiSource == .onDevice {
             if let sortedByName = sortedByName?.trimmingCharacters(in: .whitespacesAndNewlines),
                !sortedByName.isEmpty {
@@ -318,5 +323,255 @@ extension DisplayHelpers {
             return "\(cleanHint[range]) \(official)"
         }
         return official
+    }
+
+    static func formatDisplayRawText(_ rawText: String) -> String {
+        rawText.replacingOccurrences(
+            of: #"^\[Synced via zero-radio packet\]\s*"#,
+            with: "",
+            options: [.regularExpression, .caseInsensitive]
+        )
+    }
+
+    enum RowFootnoteTone: Equatable, Sendable {
+        case critical
+        case device
+        case cloud
+        case muted
+        case ink2
+    }
+
+    struct RowFootnote: Equatable, Sendable {
+        let text: String
+        let tone: RowFootnoteTone
+        let hasPendingSuffix: Bool
+    }
+
+    static func formatReviewSuggestion(_ review: ReviewDoc?) -> (text: String, quote: String?, isCritical: Bool)? {
+        guard let review, review.state == .done else { return nil }
+        if review.outcome == .accepted || review.outcome == .dismissed { return nil }
+        guard !review.changes.isEmpty else { return nil }
+        let primary = review.changes.first { $0.field == .urgency } ?? review.changes[0]
+        let label: String
+        switch primary.field {
+        case .peopleCount:
+            label = primary.cloudText
+        case .street:
+            label = primary.cloudText
+        default:
+            label = primary.cloudText.lowercased()
+        }
+        let isCrit = primary.field == .urgency && primary.cloudText.lowercased() == "critical"
+        let msg = isCrit
+            ? "The cloud took a second look and thinks this is more urgent:"
+            : "The cloud took a second look and suggests \(label):"
+        return (msg, primary.quote, isCrit)
+    }
+
+    static func selectRowFootnote(
+        card: CardDoc,
+        viewerUid: String? = nil,
+        post: PostDoc? = nil,
+        extraReports: [CardDoc] = [],
+        review: ReviewDoc? = nil,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) -> RowFootnote {
+        var text = ""
+        var tone: RowFootnoteTone = .muted
+
+        if card.status != .resolved && card.deadline != nil {
+            let clock = SurvivalClock.evaluate(card: card, nowMs: nowMs)
+            if clock.state != .none, let label = clock.label, !label.isEmpty {
+                text = label
+                tone = (clock.state == .imminent || clock.state == .overdue) ? .critical : .ink2
+            }
+        }
+
+        if text.isEmpty, card.status != .resolved, let hazard = card.hazard {
+            switch hazard.blockage {
+            case .impassableAll:
+                text = "Road closed here"
+                tone = .critical
+            case .liveWireAvoid:
+                text = "Keep clear · live wire"
+                tone = .critical
+            case .vehicleOnly:
+                text = "Foot only past here"
+                tone = .ink2
+            }
+        }
+
+        if text.isEmpty {
+            if card.deferredFromOnDevice {
+                text = "Phone unsure · asked the cloud"
+                tone = .cloud
+            } else if card.aiSource == .onDevice {
+                if let suggestion = formatReviewSuggestion(review) {
+                    text = suggestion.quote.map { "\(suggestion.text) “\($0)”" } ?? suggestion.text
+                    tone = .cloud
+                } else if card.needsSecondCheck {
+                    text = "Marked for a second look"
+                    tone = .device
+                }
+            }
+        }
+
+        if text.isEmpty {
+            if !extraReports.isEmpty {
+                text = "Reported by \(1 + extraReports.count) neighbors"
+                tone = .muted
+            } else {
+                let prov = getCardProvenance(card: card, viewerUid: viewerUid)
+                let authorLabel = (viewerUid != nil && card.authorUid == viewerUid) ? "You" : card.authorName
+                if card.hasPendingWrites && prov.isEmpty {
+                    return RowFootnote(text: "Not sent yet · saved on this phone", tone: .device, hasPendingSuffix: true)
+                }
+                text = prov.isEmpty ? authorLabel : "\(authorLabel) · \(prov)"
+                let onDeviceProv = card.aiSource == .onDevice && !card.deferredFromOnDevice
+                tone = onDeviceProv ? .device : .muted
+            }
+        }
+
+        _ = post
+        if card.hasPendingWrites {
+            return RowFootnote(text: "\(text) · Not sent yet", tone: tone, hasPendingSuffix: true)
+        }
+        return RowFootnote(text: text, tone: tone, hasPendingSuffix: false)
+    }
+
+    enum ChainStepTone: Equatable, Sendable {
+        case neutral
+        case device
+        case cloud
+        case invalid
+    }
+
+    struct ChainStep: Identifiable, Equatable, Sendable {
+        let id: String
+        let label: String
+        let detail: String
+        let tone: ChainStepTone
+    }
+
+    struct ChainOfHandsResult: Equatable, Sendable {
+        let steps: [ChainStep]
+        let compact: Bool
+        let hasFailure: Bool
+    }
+
+    static func buildChainOfHands(
+        card: CardDoc,
+        post: PostDoc? = nil,
+        review: ReviewDoc? = nil,
+        sigStatus: CardSignatureCheckResult? = nil,
+        viewerUid: String? = nil,
+        nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) -> ChainOfHandsResult {
+        _ = post
+        let hasFailure = sigStatus?.hasFailure ?? false
+        var steps: [ChainStep] = []
+
+        let rel = formatRelativeTime(timestampMs: card.clientCreatedAt, nowMs: nowMs)
+        let authorSigNote: String
+        switch sigStatus?.author ?? .none {
+        case .verified: authorSigNote = " · signed & checked"
+        case .invalid: authorSigNote = " · signature did not match"
+        case .none: authorSigNote = ""
+        }
+        steps.append(ChainStep(
+            id: "written",
+            label: "Written",
+            detail: "Written by \(card.authorName) · \(rel)\(authorSigNote)",
+            tone: (sigStatus?.author == .invalid) ? .invalid : .neutral
+        ))
+
+        let relayer = card.relayedBy?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let relayedByName = card.relayedByName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let hasRelay = (!relayer.isEmpty && relayer != card.authorUid) || ((card.relayHops ?? 0) > 0 && !relayedByName.isEmpty)
+        if hasRelay {
+            let hopNote = (card.relayHops ?? 0) > 1 ? " · \(card.relayHops ?? 0) hops" : ""
+            let detail: String
+            if relayedByName.hasPrefix("Carried") {
+                detail = "\(relayedByName)\(hopNote)"
+            } else {
+                let carrier = relayedByName.isEmpty ? "a neighbor's phone" : "\(relayedByName)'s phone"
+                detail = "Carried by \(carrier)\(hopNote)"
+            }
+            steps.append(ChainStep(id: "carried", label: "Carried", detail: detail, tone: .device))
+        }
+
+        let sortedByName = card.sortedByName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !sortedByName.isEmpty {
+            let sortSigNote: String
+            switch sigStatus?.sorter ?? .none {
+            case .verified: sortSigNote = " · signed & checked"
+            case .invalid: sortSigNote = " · signature did not match"
+            case .none: sortSigNote = ""
+            }
+            steps.append(ChainStep(
+                id: "sorted",
+                label: "Sorted",
+                detail: "Sorted on \(sortedByName)\(sortSigNote)",
+                tone: (sigStatus?.sorter == .invalid) ? .invalid : .device
+            ))
+        } else if card.deferredFromOnDevice {
+            steps.append(ChainStep(
+                id: "sorted",
+                label: "Sorted",
+                detail: "Checked in the cloud (phone was unsure)",
+                tone: .cloud
+            ))
+        } else if card.aiSource == .onDevice {
+            let who = (viewerUid != nil && card.authorUid == viewerUid) ? "this phone" : "\(card.authorName)'s phone"
+            steps.append(ChainStep(
+                id: "sorted",
+                label: "Sorted",
+                detail: "Sorted on \(who)",
+                tone: .device
+            ))
+        } else {
+            steps.append(ChainStep(
+                id: "sorted",
+                label: "Sorted",
+                detail: "Sorted in the cloud",
+                tone: .cloud
+            ))
+        }
+
+        if review?.state == .done {
+            steps.append(ChainStep(
+                id: "delivery",
+                label: "Checked",
+                detail: "Checked by cloud second look",
+                tone: .cloud
+            ))
+        } else {
+            steps.append(ChainStep(
+                id: "delivery",
+                label: "Board",
+                detail: card.hasPendingWrites ? "Waiting on this phone to send" : "On shared board",
+                tone: card.hasPendingWrites ? .device : .neutral
+            ))
+        }
+
+        let isRoutine = !hasRelay && sortedByName.isEmpty && !card.deferredFromOnDevice &&
+            review?.state != .done && !card.hasPendingWrites && !hasFailure
+        if isRoutine, steps.count >= 3 {
+            return ChainOfHandsResult(
+                steps: [
+                    steps[0],
+                    ChainStep(
+                        id: "sorted_board",
+                        label: "Board",
+                        detail: "\(steps[1].detail) · \(steps[2].detail)",
+                        tone: steps[1].tone
+                    )
+                ],
+                compact: true,
+                hasFailure: false
+            )
+        }
+
+        return ChainOfHandsResult(steps: steps, compact: steps.count <= 2 && !hasFailure, hasFailure: hasFailure)
     }
 }

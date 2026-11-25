@@ -187,6 +187,19 @@ struct SignedSortReceiptPayload: Equatable, Sendable {
     let itemSigs: [String]
 }
 
+enum CardSigState: String, Equatable, Sendable {
+    case verified
+    case invalid
+    case none
+}
+
+struct CardSignatureCheckResult: Equatable, Sendable {
+    let author: CardSigState
+    let sorter: CardSigState
+    let summary: String
+    let hasFailure: Bool
+}
+
 final class CardSigner: @unchecked Sendable {
     private static let keychainService = "com.porchlight.app.relay-signing"
     private static let keychainAccount = "device-ed25519-private-key"
@@ -194,6 +207,10 @@ final class CardSigner: @unchecked Sendable {
 
     private let privateKey: Curve25519.Signing.PrivateKey
     let publicKeyBase64: String
+
+    var signingPrivateKey: Curve25519.Signing.PrivateKey {
+        privateKey
+    }
 
     init() {
         let key = Self.loadOrCreateKeychainKey()
@@ -265,6 +282,101 @@ final class CardSigner: @unchecked Sendable {
         sigBase64: String
     ) -> Bool {
         verifyRaw(canonicalJSON(for: payload), keyBase64: sorterKeyBase64, sigBase64: sigBase64)
+    }
+
+    func signCalibrationProfile(_ profile: CalibrationProfileDoc) throws -> CalibrationProfileDoc {
+        let data = ConformalCalibrator.canonicalCalibrationPayloadData(for: profile)
+        let signature = try privateKey.signature(for: data)
+        return CalibrationProfileDoc(
+            modelFamily: profile.modelFamily,
+            version: profile.version,
+            targetAlpha: profile.targetAlpha,
+            threshold: profile.threshold,
+            sampleCount: profile.sampleCount,
+            isWarmStart: profile.isWarmStart,
+            empiricalRisk: profile.empiricalRisk,
+            onDeviceCoverage: profile.onDeviceCoverage,
+            criticalRecall: profile.criticalRecall,
+            patches: profile.patches,
+            updatedAtMs: profile.updatedAtMs,
+            signerUid: profile.signerUid,
+            signerKey: publicKeyBase64,
+            sig: signature.base64EncodedString()
+        )
+    }
+
+    private static let quorumDomainPrefix = "porchlight:quorum:v1:"
+
+    private static func quorumRequestData(
+        boardId: String,
+        cardId: String,
+        postId: String,
+        rawText: String
+    ) -> Data {
+        let textHash = sha256Hex(rawText)
+        let canonical = "\(quorumDomainPrefix)req|\(boardId)|\(cardId)|\(postId)|\(textHash)"
+        return Data(canonical.utf8)
+    }
+
+    private static func quorumResponseData(
+        boardId: String,
+        cardId: String,
+        postId: String,
+        rawTextHash: String,
+        modelVersion: String
+    ) -> Data {
+        let canonical = "\(quorumDomainPrefix)resp|\(boardId)|\(cardId)|\(postId)|\(rawTextHash)|\(modelVersion)"
+        return Data(canonical.utf8)
+    }
+
+    func signQuorumRequest(
+        boardId: String,
+        cardId: String,
+        postId: String,
+        rawText: String
+    ) throws -> (requesterKey: String, sig: String) {
+        let data = Self.quorumRequestData(boardId: boardId, cardId: cardId, postId: postId, rawText: rawText)
+        let signature = try privateKey.signature(for: data)
+        return (publicKeyBase64, signature.base64EncodedString())
+    }
+
+    static func verifyQuorumRequest(_ req: RelayQuorumCheckRequest) -> Bool {
+        let data = quorumRequestData(
+            boardId: req.boardId,
+            cardId: req.cardId,
+            postId: req.postId,
+            rawText: req.rawText
+        )
+        return verifyRaw(data, keyBase64: req.requesterKey, sigBase64: req.requestSig)
+    }
+
+    func signQuorumResponse(
+        boardId: String,
+        cardId: String,
+        postId: String,
+        rawTextHash: String,
+        modelVersion: String
+    ) throws -> (responderKey: String, sig: String) {
+        let data = Self.quorumResponseData(
+            boardId: boardId,
+            cardId: cardId,
+            postId: postId,
+            rawTextHash: rawTextHash,
+            modelVersion: modelVersion
+        )
+        let signature = try privateKey.signature(for: data)
+        return (publicKeyBase64, signature.base64EncodedString())
+    }
+
+    static func verifyQuorumResponse(_ resp: RelayQuorumCheckResponse) -> Bool {
+        let data = quorumResponseData(
+            boardId: resp.boardId,
+            cardId: resp.cardId,
+            postId: resp.postId,
+            rawTextHash: resp.rawTextHash,
+            modelVersion: resp.modelVersion
+        )
+        return verifyRaw(data, keyBase64: resp.responderKey, sigBase64: resp.responseSig)
     }
 
     private static func verifyRaw(_ data: Data, keyBase64: String, sigBase64: String) -> Bool {
@@ -412,5 +524,44 @@ final class CardSigner: @unchecked Sendable {
             logger.warning("Keychain key add returned status \(addStatus); using in-memory key")
         }
         return created
+    }
+
+    static func verifyCardSignatures(_ card: CardDoc) -> CardSignatureCheckResult {
+        let aKey = card.authorKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let aSig = card.sig?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let author: CardSigState
+        if aKey.isEmpty && aSig.isEmpty {
+            author = .none
+        } else if aKey.isEmpty || aSig.isEmpty {
+            author = .invalid
+        } else {
+            author = verify(SignedCardPayload(card: card), authorKeyBase64: aKey, sigBase64: aSig) ? .verified : .invalid
+        }
+
+        let sKey = card.sortedByKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sSig = card.sortedBySig?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let sorter: CardSigState
+        if sKey.isEmpty && sSig.isEmpty {
+            sorter = .none
+        } else if sKey.isEmpty || sSig.isEmpty {
+            sorter = .invalid
+        } else if let attestation = SignedCardSortAttestation(card: card) {
+            sorter = verifyCardSortAttestation(attestation, sorterKeyBase64: sKey, sigBase64: sSig) ? .verified : .invalid
+        } else {
+            sorter = .invalid
+        }
+
+        let hasFailure = author == .invalid || sorter == .invalid
+        let summary: String
+        if hasFailure {
+            summary = "Signature check did not match"
+        } else if author == .verified && sorter == .verified {
+            summary = "Author and neighbor phone verified"
+        } else if author == .verified {
+            summary = "Author signed and checked"
+        } else {
+            summary = "Unsigned"
+        }
+        return CardSignatureCheckResult(author: author, sorter: sorter, summary: summary, hasFailure: hasFailure)
     }
 }

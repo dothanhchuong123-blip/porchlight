@@ -215,4 +215,86 @@ final class ValidatorTests: XCTestCase {
         XCTAssertEqual(DisplayHelpers.formatPlace(locationHint: "near the church", street: nil), "near the church")
         XCTAssertNil(DisplayHelpers.formatPlace(locationHint: nil, street: nil))
     }
+
+    func testExtractsGroundedPhysicsInValidateStructuredOutputAndPreservesInClampCardDraft() throws {
+        let rawNote = "Bridge washed out on Bee Tree Road. Oxygen tank has 4 hours left. Generator can power 3 fridges."
+        let nowMs: Int64 = 1_732_500_000_000
+        let json = """
+        {
+          "items": [
+            {
+              "kind": "need",
+              "category": "medical",
+              "urgency": "critical",
+              "summary": "Needs oxygen support",
+              "quote": "Oxygen tank has 4 hours left",
+              "street": "Bee Tree Road",
+              "hazard": {
+                "blockage": "impassable_all",
+                "quote": "Bridge washed out on Bee Tree Road"
+              },
+              "deadline": {
+                "hoursRemaining": 4.0,
+                "resourceLabel": "oxygen tank",
+                "quote": "Oxygen tank has 4 hours left"
+              }
+            },
+            {
+              "kind": "offer",
+              "category": "power",
+              "urgency": "normal",
+              "summary": "Generator available",
+              "quote": "Generator can power 3 fridges",
+              "supplyCapability": {
+                "item": "generator power",
+                "capacityCount": 3,
+                "quote": "Generator can power 3 fridges"
+              },
+              "hazard": {
+                "blockage": "impassable_all",
+                "quote": "hallucinated hazard quote not in note"
+              }
+            }
+          ]
+        }
+        """
+
+        let result = Validator.validateStructuredOutput(
+            json,
+            rawText: rawNote,
+            knownStreets: ["Bee Tree Road"],
+            cardClientCreatedAtMs: nowMs
+        )
+        guard case let .success(items, warnings) = result else {
+            return XCTFail("Expected success, got \(result)")
+        }
+        XCTAssertEqual(items.count, 2)
+        XCTAssertEqual(items[0].hazard?.blockage, .impassableAll)
+        XCTAssertEqual(items[0].deadline?.deadlineAtMs, nowMs + 4 * 3_600_000)
+        XCTAssertEqual(items[1].supplyCapability?.capacityCount, 3)
+        XCTAssertNil(items[1].hazard)
+        XCTAssertFalse(warnings.isEmpty)
+
+        let clamped = Validator.clampCardDraft(
+            StructuredCardDraft(
+                kind: .need,
+                category: .medical,
+                urgency: .critical,
+                summary: "Needs oxygen support",
+                conformalScore: 0.72,
+                conformalThreshold: 0.45,
+                needsSecondCheck: true,
+                deferredFromOnDevice: false,
+                calibrationProfileVersion: 4,
+                hazard: items[0].hazard,
+                deadline: items[0].deadline
+            )
+        )
+        XCTAssertEqual(clamped.conformalScore, 0.72)
+        XCTAssertEqual(clamped.conformalThreshold, 0.45)
+        XCTAssertTrue(clamped.needsSecondCheck)
+        XCTAssertEqual(clamped.calibrationProfileVersion, 4)
+        XCTAssertEqual(clamped.hazard?.blockage, .impassableAll)
+        XCTAssertEqual(clamped.deadline?.deadlineAtMs, nowMs + 4 * 3_600_000)
+    }
 }

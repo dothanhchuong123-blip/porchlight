@@ -1,17 +1,37 @@
+import { signCalibrationProfile } from "./cardCrypto";
+import {
+  calibrateConformalThreshold,
+  computeNonConformityScore,
+  computeTriageLoss,
+  DEFAULT_TARGET_ALPHA,
+  type CalibrationPair,
+} from "./conformal";
+import {
+  buildDistillationPrompt,
+  DISTILLATION_HIGH_LOSS_THRESHOLD,
+  DISTILLATION_LEASE_MS,
+  scrubAndValidatePatches,
+  shouldTriggerDistillation,
+  type HighLossReviewSample,
+} from "./distiller";
+import { evaluateSurvivalClock } from "./survivalClock";
 import {
   CATEGORIES,
   KINDS,
   REVIEW_FIELDS,
   URGENCIES,
+  type CalibrationProfileDoc,
   type CardDoc,
   type Category,
   type Kind,
+  type ModelFamily,
   type ReviewChange,
   type ReviewDoc,
   type ReviewField,
   type Urgency,
 } from "./types";
 import { normalizePeopleCount, verifyQuote, verifyStreet } from "./validator";
+import type { Ed25519KeyIdentity } from "./zeroRadioLending";
 
 export const REVIEW_CLAIM_LEASE_MS = 2 * 60_000;
 export const REVIEW_BATCH_SIZE = 10;
@@ -407,14 +427,31 @@ export async function processSecondOpinions(
   };
 
   const nowMs = now();
-  const eligible = cards.filter((card) => {
-    if (card.aiSource !== "on_device") return false;
-    if (card.hasPendingWrites) return false;
-    if (inFlightCardIds.has(card.id)) return false;
-    if (failedInSessionCardIds.has(card.id)) return false;
-    const existing = reviewsByCardId.get(card.id);
-    return canClaimReview(existing, nowMs, leaseMs);
-  });
+  const eligible = cards
+    .filter((card) => {
+      if (card.aiSource !== "on_device") return false;
+      if (card.hasPendingWrites) return false;
+      if (inFlightCardIds.has(card.id)) return false;
+      if (failedInSessionCardIds.has(card.id)) return false;
+      const existing = reviewsByCardId.get(card.id);
+      return canClaimReview(existing, nowMs, leaseMs);
+    })
+    .sort((a, b) => {
+      // Synergy 11 + 13: conformal-flagged cards first, then earliest physical survival deadline.
+      const aNeeds = a.needsSecondCheck ? 1 : 0;
+      const bNeeds = b.needsSecondCheck ? 1 : 0;
+      if (aNeeds !== bNeeds) return bNeeds - aNeeds;
+
+      const aDeadline = a.deadline?.deadlineAtMs ?? Number.POSITIVE_INFINITY;
+      const bDeadline = b.deadline?.deadlineAtMs ?? Number.POSITIVE_INFINITY;
+      if (aDeadline !== bDeadline) return aDeadline - bDeadline;
+
+      const aDecay = evaluateSurvivalClock(a, nowMs).urgencyScore;
+      const bDecay = evaluateSurvivalClock(b, nowMs).urgencyScore;
+      if (aDecay !== bDecay) return bDecay - aDecay;
+
+      return b.clientCreatedAt - a.clientCreatedAt;
+    });
 
   if (eligible.length === 0) {
     return summary;
@@ -513,4 +550,234 @@ export async function processSecondOpinions(
 
   await Promise.all(workers);
   return summary;
+}
+
+export function detectModelFamily(modelVersion: string | null | undefined): ModelFamily {
+  const lower = (modelVersion ?? "").trim().toLowerCase();
+  return lower.includes("apple-foundation-models") ? "apple-foundation-models" : "gemini-nano";
+}
+
+export function buildCalibrationSamplesForFamily(
+  cards: readonly CardDoc[],
+  reviewsByCardId: ReadonlyMap<string, ReviewDoc>,
+  modelFamily: ModelFamily,
+): { pairs: CalibrationPair[]; highLossSamples: HighLossReviewSample[] } {
+  const pairs: CalibrationPair[] = [];
+  const highLossSamples: HighLossReviewSample[] = [];
+
+  for (const card of cards) {
+    if (card.aiSource !== "on_device") continue;
+    if (detectModelFamily(card.modelVersion) !== modelFamily) continue;
+    const review = reviewsByCardId.get(card.id);
+    if (!review || review.state !== "done") continue;
+
+    const loss = computeTriageLoss(card, review);
+    if (loss === null) continue;
+
+    const score =
+      typeof card.conformalScore === "number" && Number.isFinite(card.conformalScore)
+        ? card.conformalScore
+        : computeNonConformityScore(card.rawText, [
+            {
+              kind: card.kind,
+              category: card.category,
+              urgency: card.urgency,
+              summary: card.summary,
+              peopleCount: card.peopleCount,
+              locationHint: card.locationHint,
+              street: card.street ?? null,
+              quote: card.summary.slice(0, 60),
+            },
+          ]).score;
+
+    const urgencyChange = review.changes.find((c) => c.field === "urgency");
+    const cloudKindChange = review.changes.find((c) => c.field === "kind");
+    const cloudCatChange = review.changes.find((c) => c.field === "category");
+    const cloudUrgency =
+      typeof urgencyChange?.cloud === "string" ? (urgencyChange.cloud as Urgency) : card.urgency;
+    const cloudKind =
+      typeof cloudKindChange?.cloud === "string" ? (cloudKindChange.cloud as Kind) : card.kind;
+    const cloudCategory =
+      typeof cloudCatChange?.cloud === "string"
+        ? (cloudCatChange.cloud as Category)
+        : card.category;
+
+    const isCriticalGroundTruth =
+      review.outcome === "dismissed"
+        ? card.urgency === "critical"
+        : cloudUrgency === "critical";
+
+    pairs.push({
+      score,
+      loss,
+      isCriticalGroundTruth,
+      predictedCritical: card.urgency === "critical",
+      reviewedAtMs: review.reviewedAt ?? card.clientCreatedAt,
+    });
+
+    if (loss >= DISTILLATION_HIGH_LOSS_THRESHOLD && review.outcome !== "dismissed") {
+      highLossSamples.push({
+        cardId: card.id,
+        modelFamily,
+        loss,
+        reviewedAtMs: review.reviewedAt ?? card.clientCreatedAt,
+        phoneKind: card.kind,
+        phoneCategory: card.category,
+        phoneUrgency: card.urgency,
+        cloudKind,
+        cloudCategory,
+        cloudUrgency,
+        verifiedQuotesFromReasons: review.changes
+          .map((c) => c.quote)
+          .filter((q) => typeof q === "string" && q.trim().length >= 3),
+      });
+    }
+  }
+
+  pairs.sort((a, b) => (a.reviewedAtMs ?? 0) - (b.reviewedAtMs ?? 0));
+  return { pairs, highLossSamples };
+}
+
+export interface CalibrationDistillationStore {
+  tryClaim(
+    boardId: string,
+    modelFamily: ModelFamily,
+    uid: string,
+    nowMs: number,
+    leaseMs: number,
+  ): Promise<boolean>;
+  completeClaim(
+    boardId: string,
+    modelFamily: ModelFamily,
+    uid: string,
+    state: "done" | "failed",
+  ): Promise<void>;
+  saveProfile(boardId: string, profile: CalibrationProfileDoc): Promise<void>;
+}
+
+export type CloudDistillationRunner = (
+  prompt: string,
+) => Promise<{ text: string; model: string; latencyMs: number }>;
+
+export interface RunCloudDistillationParams {
+  boardId: string;
+  modelFamily: ModelFamily;
+  cards: readonly CardDoc[];
+  reviewsByCardId: ReadonlyMap<string, ReviewDoc>;
+  currentProfile: CalibrationProfileDoc | null;
+  signerUid: string;
+  identity: Ed25519KeyIdentity;
+  targetAlpha?: number;
+  distillationEnabled?: boolean;
+  store: CalibrationDistillationStore;
+  runDistillBatch?: CloudDistillationRunner;
+  now?: () => number;
+}
+
+/**
+ * Updates finite-sample CRC + ACI thresholds and triggers Cloud Gemini blind-spot distillation
+ * when >= 3 high-loss reviews have accumulated, publishing a signed CalibrationProfileDoc.
+ */
+export async function runCloudDistillation(
+  params: RunCloudDistillationParams,
+): Promise<CalibrationProfileDoc | null> {
+  const {
+    boardId,
+    modelFamily,
+    cards,
+    reviewsByCardId,
+    currentProfile,
+    signerUid,
+    identity,
+    targetAlpha = DEFAULT_TARGET_ALPHA,
+    distillationEnabled = true,
+    store,
+    runDistillBatch,
+    now = () => Date.now(),
+  } = params;
+
+  const { pairs, highLossSamples } = buildCalibrationSamplesForFamily(
+    cards,
+    reviewsByCardId,
+    modelFamily,
+  );
+  if (pairs.length === 0) return null;
+
+  const shouldDistill =
+    distillationEnabled && shouldTriggerDistillation(highLossSamples, currentProfile);
+  const sampleCountChanged =
+    !currentProfile || pairs.length > currentProfile.sampleCount;
+
+  if (!shouldDistill && !sampleCountChanged) {
+    return null;
+  }
+
+  const nowMs = now();
+  const claimed = await store.tryClaim(
+    boardId,
+    modelFamily,
+    signerUid,
+    nowMs,
+    DISTILLATION_LEASE_MS,
+  );
+  if (!claimed) {
+    return null;
+  }
+
+  try {
+    const calibrated = calibrateConformalThreshold(pairs, {
+      targetAlpha,
+      prevThreshold: currentProfile?.threshold,
+    });
+
+    let nextPatches = currentProfile?.patches ?? [];
+    if (shouldDistill) {
+      const runner: CloudDistillationRunner =
+        runDistillBatch ??
+        (async (prompt) => {
+          const { runCloudDistillationBatch } = await import("./structurer");
+          return runCloudDistillationBatch(prompt);
+        });
+      const prompt = buildDistillationPrompt(highLossSamples);
+      const res = await runner(prompt);
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(res.text);
+      } catch {
+        parsed = null;
+      }
+      const authorNames = Array.from(
+        new Set(cards.map((c) => c.authorName).filter((n) => n.trim().length >= 3)),
+      );
+      const rawTexts = cards.map((c) => c.rawText);
+      const cleanPatches = scrubAndValidatePatches(parsed, authorNames, rawTexts);
+      if (cleanPatches.length > 0) {
+        nextPatches = cleanPatches;
+      }
+    }
+
+    const nextVersion = (currentProfile?.version ?? 0) + 1;
+    const unsignedProfile: Omit<CalibrationProfileDoc, "signerKey" | "sig"> = {
+      modelFamily,
+      version: nextVersion,
+      targetAlpha,
+      threshold: calibrated.threshold,
+      sampleCount: calibrated.sampleCount,
+      isWarmStart: calibrated.isWarmStart,
+      empiricalRisk: calibrated.empiricalRisk,
+      onDeviceCoverage: calibrated.onDeviceCoverage,
+      criticalRecall: calibrated.criticalRecall,
+      patches: nextPatches,
+      updatedAtMs: now(),
+      signerUid,
+    };
+
+    const signedProfile = await signCalibrationProfile(unsignedProfile, identity);
+    await store.saveProfile(boardId, signedProfile);
+    await store.completeClaim(boardId, modelFamily, signerUid, "done");
+    return signedProfile;
+  } catch {
+    await store.completeClaim(boardId, modelFamily, signerUid, "failed").catch(() => undefined);
+    return null;
+  }
 }

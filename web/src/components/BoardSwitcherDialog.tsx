@@ -54,9 +54,9 @@ export function BoardSwitcherDialog({
   return (
     <dialog ref={dialogRef} className="sheet-dialog" aria-labelledby={titleId}>
       <div className="dialog-header">
-        <h2 id={titleId} className="firstrun-heading">
+        <h1 id={titleId} className="firstrun-heading">
           Boards
-        </h2>
+        </h1>
         <button type="button" className="btn-text" onClick={handleClose}>
           Close
         </button>

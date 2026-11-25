@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildChainOfHands,
   computeBoardTally,
   formatCarriedBy,
+  formatDisplayPlaceLabel,
+  formatDisplayRawText,
   formatPlace,
   computeBrief,
   computeMapHeaderStatus,
@@ -15,6 +18,7 @@ import {
   groupByStreet,
   humanizeRouteCode,
   NO_STREET_LABEL,
+  selectRowFootnote,
   streetOf,
 } from "./display";
 import type { CardDoc, PostDoc } from "./types";
@@ -640,5 +644,105 @@ describe("neighbor compute lending provenance & route labels", () => {
   it("humanizes neighbor_device and remote_config_force_cloud route codes", () => {
     expect(humanizeRouteCode("neighbor_device")).toContain("nearby device");
     expect(humanizeRouteCode("remote_config_force_cloud")).toContain("Remote Config");
+  });
+});
+
+describe("R4, R6 & R9 display helpers", () => {
+  it("strips zero-radio packet prefix in formatDisplayRawText without mutating content", () => {
+    expect(
+      formatDisplayRawText("[Synced via zero-radio packet] Need insulin cooler on Bee Tree Rd"),
+    ).toBe("Need insulin cooler on Bee Tree Rd");
+    expect(formatDisplayRawText("Plain neighborhood note")).toBe("Plain neighborhood note");
+  });
+
+  it("removes GPS acronyms in formatDisplayPlaceLabel while preserving formatPlaceLabel", () => {
+    const place = { street: null, locationHint: null };
+    const gpsPlacement = { kind: "house", buildingId: "b-2", precision: "gps" } as const;
+    expect(formatPlaceLabel(place, gpsPlacement, "Bee Tree Rd")).toBe("Near Bee Tree Rd (GPS)");
+    expect(formatDisplayPlaceLabel(place, gpsPlacement, "Bee Tree Rd")).toBe("Near Bee Tree Rd");
+    expect(formatDisplayPlaceLabel(place, gpsPlacement, null)).toBe("Phone location");
+  });
+
+  it("prioritizes Clock > Hazard > Second look > Provenance in selectRowFootnote and appends Not sent yet", () => {
+    const nowMs = 1_764_000_000_000;
+    const deadlineAndHazard = makeCard({
+      id: "c-prio",
+      aiSource: "on_device",
+      needsSecondCheck: true,
+      deadline: {
+        hoursRemaining: 1.25,
+        deadlineAtMs: nowMs + 75 * 60_000,
+        resourceLabel: "oxygen",
+        quote: "75 mins left of oxygen",
+      },
+      hazard: { blockage: "impassable_all", quote: "Bridge out" },
+      hasPendingWrites: true,
+    });
+    const rClock = selectRowFootnote(deadlineAndHazard, { viewerUid: "u1", nowMs });
+    expect(rClock.hasPendingSuffix).toBe(true);
+    expect(rClock.text).toContain("oxygen");
+    expect(rClock.text).toContain("Not sent yet");
+    expect(rClock.tone).toBe("critical");
+
+    const hazardCard = makeCard({
+      id: "c-haz",
+      aiSource: "on_device",
+      needsSecondCheck: true,
+      hazard: { blockage: "live_wire_avoid", quote: "Live wire across road" },
+    });
+    const rHaz = selectRowFootnote(hazardCard, { viewerUid: "u1", nowMs });
+    expect(rHaz.text).toBe("Keep clear · live wire");
+    expect(rHaz.tone).toBe("critical");
+
+    const deferredCard = makeCard({
+      id: "c-def",
+      aiSource: "on_device",
+      deferredFromOnDevice: true,
+      hasPendingWrites: true,
+    });
+    const rDef = selectRowFootnote(deferredCard, { viewerUid: "u1", nowMs });
+    expect(rDef.text).toBe("Phone unsure · asked the cloud · Not sent yet");
+    expect(rDef.tone).toBe("cloud");
+  });
+
+  it("builds honest Chain of hands steps and flags invalid signatures", () => {
+    const nowMs = 1_764_000_000_000;
+    const routineCard = makeCard({
+      id: "c-routine",
+      authorName: "Ana",
+      aiSource: "cloud",
+      clientCreatedAt: nowMs - 120_000,
+      hasPendingWrites: false,
+    });
+    const routineChain = buildChainOfHands(routineCard, { viewerUid: "u2", nowMs });
+    expect(routineChain.compact).toBe(true);
+    expect(routineChain.hasFailure).toBe(false);
+    expect(routineChain.steps).toHaveLength(2);
+
+    const relayedInvalid = makeCard({
+      id: "c-bad",
+      authorName: "Ana",
+      authorUid: "u-ana",
+      relayedBy: "u-ray",
+      relayedByName: "Ray",
+      relayHops: 2,
+      aiSource: "on_device",
+      sortedByName: "Ray's iPad",
+      clientCreatedAt: nowMs - 300_000,
+    });
+    const badChain = buildChainOfHands(relayedInvalid, {
+      viewerUid: "u-me",
+      nowMs,
+      sigStatus: {
+        author: "invalid",
+        sorter: "verified",
+        summary: "invalid",
+        hasFailure: true,
+      },
+    });
+    expect(badChain.compact).toBe(false);
+    expect(badChain.hasFailure).toBe(true);
+    expect(badChain.steps.some((s) => s.id === "carried" && s.detail.includes("2 hops"))).toBe(true);
+    expect(badChain.steps[0]?.tone).toBe("invalid");
   });
 });

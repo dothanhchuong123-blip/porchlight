@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FirstRunView: View {
     @Bindable var store: AppStore
+    var onDone: (() -> Void)? = nil
 
     @State private var nameInput: String = ""
     @State private var boardInput: String = DisplayHelpers.defaultBoardId
@@ -139,6 +140,7 @@ struct FirstRunView: View {
         Task {
             await store.completeFirstRun(displayName: cleaned, boardId: boardInput)
             isSaving = false
+            onDone?()
         }
     }
 }

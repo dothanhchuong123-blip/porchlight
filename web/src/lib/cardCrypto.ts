@@ -1,4 +1,20 @@
-import type { CardDoc } from "./types";
+import type { CalibrationProfileDoc, CardDoc } from "./types";
+import {
+  bytesToBase64,
+  generateEd25519Identity,
+  importEd25519Seed,
+  signCardSortAttestation as signCardSortAttestationWithIdentity,
+  signEd25519Raw,
+  signRawNotePayload,
+  signSortReceiptPayload,
+  verifyCardSortAttestation as verifyCardSortAttestationSig,
+  verifyRawNotePayload,
+  verifySortReceiptPayload,
+  type Ed25519KeyIdentity,
+  type SignedCardSortAttestationInput,
+  type SignedRawNotePayload,
+  type SignedSortReceiptPayload,
+} from "./zeroRadioLending";
 
 export type SigState = "verified" | "invalid" | "none" | "unsupported";
 
@@ -162,10 +178,51 @@ export async function verifyEd25519Signature(
   }
 }
 
+const signatureVerifyCache = new Map<string, CardSignatureStatus>();
+const MAX_SIG_CACHE_ENTRIES = 500;
+
+function signatureCacheKey(
+  card: CanonicalPayloadInput &
+    Pick<CardDoc, "authorKey" | "sig" | "modelVersion" | "sortedByKey" | "sortedBySig">,
+): string {
+  return JSON.stringify([
+    card.id,
+    card.postId,
+    card.rawText,
+    card.kind,
+    card.category,
+    card.urgency,
+    card.summary,
+    card.peopleCount ?? null,
+    card.street ?? null,
+    card.authorUid,
+    card.authorName,
+    card.clientCreatedAt,
+    card.authorKey ?? null,
+    card.sig ?? null,
+    card.modelVersion ?? null,
+    card.sortedByKey ?? null,
+    card.sortedBySig ?? null,
+  ]);
+}
+
+export function getCachedCardSignatureStatus(
+  card: CanonicalPayloadInput &
+    Pick<CardDoc, "authorKey" | "sig" | "modelVersion" | "sortedByKey" | "sortedBySig">,
+): CardSignatureStatus | null {
+  return signatureVerifyCache.get(signatureCacheKey(card)) ?? null;
+}
+
 export async function verifyCardSignatures(
   card: CanonicalPayloadInput &
     Pick<CardDoc, "authorKey" | "sig" | "modelVersion" | "sortedByKey" | "sortedBySig">,
 ): Promise<CardSignatureStatus> {
+  const key = signatureCacheKey(card);
+  const cached = signatureVerifyCache.get(key);
+  if (cached) {
+    return cached;
+  }
+
   const authorKey = card.authorKey?.trim() ?? "";
   const authorSig = card.sig?.trim() ?? "";
   let author: SigState = "none";
@@ -209,5 +266,210 @@ export async function verifyCardSignatures(
     summary = "Unsigned";
   }
 
-  return { author, sorter, summary, hasFailure };
+  const status: CardSignatureStatus = { author, sorter, summary, hasFailure };
+  if (signatureVerifyCache.size >= MAX_SIG_CACHE_ENTRIES) {
+    signatureVerifyCache.clear();
+  }
+  signatureVerifyCache.set(key, status);
+  return status;
+}
+
+const IDENTITY_DB_NAME = "porchlight-crypto";
+const IDENTITY_STORE_NAME = "keys";
+const IDENTITY_KEY_NAME = "device-ed25519-seed";
+const WIRE_DOMAIN_PREFIX = "porchlight:wire:v1:";
+
+let cachedIdentityPromise: Promise<Ed25519KeyIdentity> | null = null;
+
+function readSeedFromIndexedDB(): Promise<Uint8Array | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = indexedDB.open(IDENTITY_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDENTITY_STORE_NAME)) {
+          db.createObjectStore(IDENTITY_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const tx = db.transaction(IDENTITY_STORE_NAME, "readonly");
+          const getReq = tx.objectStore(IDENTITY_STORE_NAME).get(IDENTITY_KEY_NAME);
+          getReq.onsuccess = () => {
+            const val = getReq.result;
+            db.close();
+            if (val instanceof Uint8Array && val.length === 32) {
+              resolve(val);
+            } else {
+              resolve(null);
+            }
+          };
+          getReq.onerror = () => {
+            db.close();
+            resolve(null);
+          };
+        } catch {
+          db.close();
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function writeSeedToIndexedDB(seed: Uint8Array): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") {
+      resolve();
+      return;
+    }
+    try {
+      const req = indexedDB.open(IDENTITY_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDENTITY_STORE_NAME)) {
+          db.createObjectStore(IDENTITY_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          const tx = db.transaction(IDENTITY_STORE_NAME, "readwrite");
+          tx.objectStore(IDENTITY_STORE_NAME).put(new Uint8Array(seed), IDENTITY_KEY_NAME);
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => {
+            db.close();
+            resolve();
+          };
+        } catch {
+          db.close();
+          resolve();
+        }
+      };
+      req.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Loads or creates this browser's persistent Ed25519 device signing identity in IndexedDB
+ * (matching Swift `CardSigner` Keychain storage). Falls back cleanly to in-memory keys in Node/tests.
+ */
+export async function getOrCreateDeviceEd25519Identity(): Promise<Ed25519KeyIdentity> {
+  if (cachedIdentityPromise) {
+    return cachedIdentityPromise;
+  }
+  cachedIdentityPromise = (async () => {
+    const storedSeed = await readSeedFromIndexedDB();
+    if (storedSeed) {
+      try {
+        return await importEd25519Seed(storedSeed);
+      } catch {
+        // Regenerate if stored seed is corrupted.
+      }
+    }
+    const created = await generateEd25519Identity();
+    await writeSeedToIndexedDB(created.seed);
+    return created;
+  })();
+  return cachedIdentityPromise;
+}
+
+export async function signCardPayload(
+  card: CanonicalPayloadInput,
+  identity: Ed25519KeyIdentity,
+): Promise<{ authorKey: string; sig: string }> {
+  const sig = await signEd25519Raw(canonicalCardPayloadJSON(card), identity.privateKey);
+  return { authorKey: identity.publicKeyBase64, sig: bytesToBase64(sig) };
+}
+
+export async function signRawNote(
+  payload: SignedRawNotePayload,
+  identity: Ed25519KeyIdentity,
+): Promise<{ authorKey: string; sig: string }> {
+  return signRawNotePayload(payload, identity);
+}
+
+export async function verifyRawNote(
+  payload: SignedRawNotePayload,
+  authorKeyBase64: string,
+  sigBase64: string,
+): Promise<boolean> {
+  return verifyRawNotePayload(payload, authorKeyBase64, sigBase64);
+}
+
+export async function signCardSortAttestation(
+  payload: SignedCardSortAttestationInput,
+  identity: Ed25519KeyIdentity,
+): Promise<{ sorterKey: string; sig: string }> {
+  return signCardSortAttestationWithIdentity(payload, identity);
+}
+
+export async function verifyCardSortAttestation(
+  payload: SignedCardSortAttestationInput,
+  sorterKeyBase64: string,
+  sigBase64: string,
+): Promise<boolean> {
+  return verifyCardSortAttestationSig(payload, sorterKeyBase64, sigBase64);
+}
+
+export async function signSortReceipt(
+  payload: SignedSortReceiptPayload,
+  identity: Ed25519KeyIdentity,
+): Promise<{ sorterKey: string; sig: string }> {
+  return signSortReceiptPayload(payload, identity);
+}
+
+export async function verifySortReceipt(
+  payload: SignedSortReceiptPayload,
+  sorterKeyBase64: string,
+  sigBase64: string,
+): Promise<boolean> {
+  return verifySortReceiptPayload(payload, sorterKeyBase64, sigBase64);
+}
+
+/**
+ * Signs raw PorchWirePacket header+payload bytes with `"porchlight:wire:v1:"` domain prefix.
+ */
+export async function signWirePacket(
+  headerPlusPayload: Uint8Array,
+  identity: Ed25519KeyIdentity,
+): Promise<{ senderPubKey: Uint8Array<ArrayBuffer>; sig: Uint8Array<ArrayBuffer> }> {
+  const prefix = new TextEncoder().encode(WIRE_DOMAIN_PREFIX);
+  const message = new Uint8Array(new ArrayBuffer(prefix.length + headerPlusPayload.length));
+  message.set(prefix, 0);
+  message.set(headerPlusPayload, prefix.length);
+  const sig = await signEd25519Raw(message, identity.privateKey);
+  return { senderPubKey: identity.publicKey, sig };
+}
+
+/**
+ * Signs a CalibrationProfileDoc with `"porchlight:cal:v1:"` domain-separated canonical JSON
+ * matching Swift `CardSigner.signCalibrationProfile` byte-for-byte.
+ */
+export async function signCalibrationProfile(
+  profile: Omit<CalibrationProfileDoc, "signerKey" | "sig">,
+  identity: Ed25519KeyIdentity,
+): Promise<CalibrationProfileDoc> {
+  const { canonicalCalibrationPayloadJSON } = await import("./conformal");
+  const canonical = canonicalCalibrationPayloadJSON(profile);
+  const sigBytes = await signEd25519Raw(canonical, identity.privateKey);
+  return {
+    ...profile,
+    signerKey: identity.publicKeyBase64,
+    sig: bytesToBase64(sigBytes),
+  };
 }

@@ -3,6 +3,7 @@ import SwiftUI
 struct CardRowView: View {
     let card: CardDoc
     let viewerUid: String?
+    var review: ReviewDoc? = nil
     let onTap: () -> Void
 
     private var badge: (word: String, tone: MarginTone) {
@@ -24,14 +25,13 @@ struct CardRowView: View {
                     }
                 }
 
-                Text("“\(card.rawText)”")
+                Text("“\(DisplayHelpers.formatDisplayRawText(card.rawText.isEmpty ? card.summary : card.rawText))”")
                     .font(PorchlightFont.quote)
                     .lineSpacing(3)
                     .lineLimit(3)
                     .foregroundStyle(PorchlightColor.ink)
 
-                metadata
-                    .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
+                footnoteLine
                     .padding(.top, 2)
             }
             .padding(.leading, 16)
@@ -62,17 +62,21 @@ struct CardRowView: View {
             .foregroundStyle(PorchlightColor.ink3)
     }
 
-    private var metadata: Text {
-        let author = card.authorUid == viewerUid ? "You" : card.authorName
-        let provenance = DisplayHelpers.getCardProvenance(card: card, viewerUid: viewerUid)
-        let info = [card.status == .matched ? "Matched" : nil,
-                    card.hasPendingWrites ? "Not sent yet, will send when there's signal" : nil]
-            .compactMap { $0 }
-        let name = Text(author).foregroundColor(PorchlightColor.ink2)
-        let engine = Text(provenance).foregroundColor(PorchlightColor.engine(card.aiSource))
-        let rest = Text(info.isEmpty ? "" : " · " + info.joined(separator: " · "))
-            .foregroundColor(PorchlightColor.ink2)
-        return Text("\(name) · \(engine)\(rest)")
+    private var footnoteLine: some View {
+        let foot = DisplayHelpers.selectRowFootnote(card: card, viewerUid: viewerUid, review: review)
+        let color: Color
+        switch foot.tone {
+        case .critical: color = PorchlightColor.critical
+        case .device: color = PorchlightColor.lampInk
+        case .cloud: color = PorchlightColor.cloudInk
+        case .ink2: color = PorchlightColor.ink2
+        case .muted: color = PorchlightColor.ink3
+        }
+        return Text(foot.text)
+            .font(PorchlightFont.sans(13.5, weight: foot.tone == .critical ? .semibold : .regular, relativeTo: .footnote).monospacedDigit())
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }
 
@@ -84,21 +88,18 @@ struct PendingPostRowView: View {
             Text("Waiting for a signal to sort")
                 .font(PorchlightFont.urgency)
                 .foregroundStyle(PorchlightColor.ink2)
-            Text("“\(post.rawText)”")
+            Text("“\(DisplayHelpers.formatDisplayRawText(post.rawText))”")
                 .font(PorchlightFont.quote)
                 .lineSpacing(3)
                 .lineLimit(3)
                 .foregroundStyle(PorchlightColor.ink)
             let time = DisplayHelpers.formatRelativeTime(timestampMs: post.clientCreatedAt)
-            Text("\(post.authorName) · \(time)")
-                .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
-                .foregroundStyle(PorchlightColor.ink3)
-            if post.hasPendingWrites {
-                Text("Not sent yet, will send when there's signal")
-                    .font(PorchlightFont.sans(13.5, weight: .medium, relativeTo: .footnote))
-                    .foregroundStyle(PorchlightColor.ink2)
-                    .accessibilityLabel("Waiting to sync. Not sent yet, will send when there's signal")
-            }
+            Text(post.hasPendingWrites
+                 ? "\(post.authorName) · \(time) · Not sent yet"
+                 : "\(post.authorName) · \(time)")
+                .font(PorchlightFont.sans(13.5, relativeTo: .footnote).monospacedDigit())
+                .foregroundStyle(PorchlightColor.ink2)
+                .lineLimit(1)
         }
         .padding(.leading, 16)
         .padding(.vertical, 16)

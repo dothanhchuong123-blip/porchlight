@@ -108,6 +108,171 @@ final class BoardRepository {
         }
     }
 
+    func loadBoardMap(boardId: String, isOffline: Bool) async -> DecodedNeighborhoodMap? {
+        let ref = db.collection("boards").document(boardId).collection("map").document("v1")
+        let snapshot: DocumentSnapshot?
+        if isOffline {
+            snapshot = try? await ref.getDocument(source: .cache)
+        } else if let live = try? await ref.getDocument(source: .default), live.exists {
+            snapshot = live
+        } else {
+            snapshot = try? await ref.getDocument(source: .cache)
+        }
+        guard let snapshot, snapshot.exists, let raw = snapshot.data() else {
+            return nil
+        }
+        let sanitized = Self.sanitizeJSONValue(raw)
+        guard JSONSerialization.isValidJSONObject(sanitized),
+              let data = try? JSONSerialization.data(withJSONObject: sanitized, options: []) else {
+            return nil
+        }
+        return try? HazardGraph.decodeMapV1(data: data)
+    }
+
+    func subscribeCalibrationProfiles(
+        boardId: String,
+        onProfiles: @escaping @MainActor ([ModelFamily: CalibrationProfileDoc]) -> Void
+    ) -> ListenerRegistration {
+        let col = db.collection("boards").document(boardId).collection("calibration")
+        return col.addSnapshotListener { snapshot, error in
+            if let error {
+                self.logger.debug("Calibration listener warning: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            guard let snapshot else { return }
+            var profiles: [ModelFamily: CalibrationProfileDoc] = [:]
+            for doc in snapshot.documents {
+                guard let profile = Self.parseCalibrationProfileDoc(id: doc.documentID, data: doc.data()),
+                      ConformalCalibrator.verifyCalibrationProfileSignature(profile) else {
+                    continue
+                }
+                if let existing = profiles[profile.modelFamily], existing.version >= profile.version {
+                    continue
+                }
+                profiles[profile.modelFamily] = profile
+            }
+            Task { @MainActor in
+                onProfiles(profiles)
+            }
+        }
+    }
+
+    func subscribeLatestBrief(
+        boardId: String,
+        onBrief: @escaping @MainActor (BriefDoc?) -> Void
+    ) -> ListenerRegistration {
+        let query = db.collection("boards").document(boardId).collection("briefs")
+            .order(by: "clientCreatedAt", descending: true)
+            .limit(to: 1)
+        return query.addSnapshotListener { snapshot, error in
+            if let error {
+                self.logger.debug("Brief listener warning: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            let first = snapshot?.documents.first
+            let brief = first.flatMap { Self.parseBriefDoc(id: $0.documentID, data: $0.data()) }
+            Task { @MainActor in
+                onBrief(brief)
+            }
+        }
+    }
+
+    func subscribeMatches(
+        boardId: String,
+        onMatches: @escaping @MainActor ([MatchDoc]) -> Void
+    ) -> ListenerRegistration {
+        let query = db.collection("boards").document(boardId).collection("matches")
+            .order(by: "clientCreatedAt", descending: true)
+            .limit(to: 40)
+        return query.addSnapshotListener { snapshot, error in
+            if let error {
+                self.logger.debug("Matches listener warning: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            let docs = snapshot?.documents.compactMap {
+                Self.parseMatchDoc(id: $0.documentID, data: $0.data())
+            } ?? []
+            Task { @MainActor in
+                onMatches(docs)
+            }
+        }
+    }
+
+    func subscribeReviews(
+        boardId: String,
+        onReviews: @escaping @MainActor ([String: ReviewDoc]) -> Void
+    ) -> ListenerRegistration {
+        let col = db.collection("boards").document(boardId).collection("reviews")
+        return col.addSnapshotListener { snapshot, error in
+            if let error {
+                self.logger.debug("Reviews listener warning: \(error.localizedDescription, privacy: .public)")
+                return
+            }
+            var map: [String: ReviewDoc] = [:]
+            for doc in snapshot?.documents ?? [] {
+                map[doc.documentID] = Self.parseReviewDoc(id: doc.documentID, data: doc.data())
+            }
+            Task { @MainActor in
+                onReviews(map)
+            }
+        }
+    }
+
+    func saveCalibrationProfile(
+        boardId: String,
+        profile: CalibrationProfileDoc,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        guard ConformalCalibrator.verifyCalibrationProfileSignature(profile) else {
+            throw NSError(
+                domain: "com.porchlight.app",
+                code: 4001,
+                userInfo: [NSLocalizedDescriptionKey: "Cannot save calibration profile with invalid signature"]
+            )
+        }
+        let docRef = db.collection("boards")
+            .document(boardId)
+            .collection("calibration")
+            .document(profile.modelFamily.rawValue)
+
+        let patchPayloads: [[String: Any]] = profile.patches.prefix(3).map { patch in
+            [
+                "patternLabel": patch.patternLabel,
+                "syntheticExampleInput": patch.syntheticExampleInput,
+                "expectedKind": patch.expectedKind.rawValue,
+                "expectedCategory": patch.expectedCategory.rawValue,
+                "expectedUrgency": patch.expectedUrgency.rawValue,
+                "rationale": patch.rationale,
+            ]
+        }
+        var data: [String: Any] = [
+            "modelFamily": profile.modelFamily.rawValue,
+            "version": profile.version,
+            "targetAlpha": profile.targetAlpha,
+            "threshold": profile.threshold,
+            "sampleCount": profile.sampleCount,
+            "isWarmStart": profile.isWarmStart,
+            "empiricalRisk": profile.empiricalRisk,
+            "onDeviceCoverage": profile.onDeviceCoverage,
+            "patches": patchPayloads,
+            "updatedAtMs": profile.updatedAtMs,
+            "signerUid": profile.signerUid,
+            "signerKey": profile.signerKey,
+            "sig": profile.sig,
+        ]
+        if let criticalRecall = profile.criticalRecall, criticalRecall.isFinite {
+            data["criticalRecall"] = criticalRecall
+        } else {
+            data["criticalRecall"] = NSNull()
+        }
+
+        let payload = data
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await docRef.setData(payload, merge: false)
+        }
+    }
+
     func createPostWithCards(
         boardId: String,
         rawText: String,
@@ -205,7 +370,15 @@ final class BoardRepository {
                 authorName: boundedAuthorName,
                 clientCreatedAt: cardClientCreatedAt,
                 authorKey: signature.authorKey,
-                sig: signature.sig
+                sig: signature.sig,
+                conformalScore: item.conformalScore,
+                conformalThreshold: item.conformalThreshold,
+                needsSecondCheck: item.needsSecondCheck,
+                deferredFromOnDevice: item.deferredFromOnDevice,
+                calibrationProfileVersion: item.calibrationProfileVersion,
+                hazard: item.hazard,
+                deadline: item.deadline,
+                supplyCapability: item.supplyCapability
             )
             cardData["createdAt"] = FieldValue.serverTimestamp()
             batch.setData(cardData, forDocument: cardRef)
@@ -316,6 +489,35 @@ final class BoardRepository {
         }
     }
 
+    func updateMatchStatus(
+        boardId: String,
+        matchId: String,
+        status: MatchStatus,
+        cardsToMatch: (needId: String, offerId: String)? = nil,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        let boardRef = db.collection("boards").document(boardId)
+        let matchRef = boardRef.collection("matches").document(matchId)
+        let batch = db.batch()
+        batch.updateData(["status": status.rawValue], forDocument: matchRef)
+        if status == .accepted, let pair = cardsToMatch {
+            let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            let cardsCol = boardRef.collection("cards")
+            batch.updateData([
+                "status": CardStatus.matched.rawValue,
+                "statusUpdatedAt": nowMs,
+            ], forDocument: cardsCol.document(pair.needId))
+            batch.updateData([
+                "status": CardStatus.matched.rawValue,
+                "statusUpdatedAt": nowMs,
+            ], forDocument: cardsCol.document(pair.offerId))
+        }
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await batch.commit()
+        }
+    }
+
     func upsertRelayedCards(
         boardId: String,
         cards: [RelayCard],
@@ -391,7 +593,15 @@ final class BoardRepository {
                     sig: card.sig,
                     sortedByName: card.sortedByName,
                     sortedByKey: card.sortedByKey,
-                    sortedBySig: card.sortedBySig
+                    sortedBySig: card.sortedBySig,
+                    conformalScore: card.conformalScore,
+                    conformalThreshold: card.conformalThreshold,
+                    needsSecondCheck: card.needsSecondCheck ?? false,
+                    deferredFromOnDevice: card.deferredFromOnDevice ?? false,
+                    calibrationProfileVersion: card.calibrationProfileVersion,
+                    hazard: card.hazard,
+                    deadline: card.deadline,
+                    supplyCapability: card.supplyCapability
                 )
                 if card.authorUid != localUid {
                     cardData["relayedBy"] = localUid
@@ -551,7 +761,15 @@ final class BoardRepository {
                 authorName: post.authorName,
                 clientCreatedAt: cardClientCreatedAt,
                 authorKey: signature.authorKey,
-                sig: signature.sig
+                sig: signature.sig,
+                conformalScore: item.conformalScore,
+                conformalThreshold: item.conformalThreshold,
+                needsSecondCheck: item.needsSecondCheck,
+                deferredFromOnDevice: item.deferredFromOnDevice,
+                calibrationProfileVersion: item.calibrationProfileVersion,
+                hazard: item.hazard,
+                deadline: item.deadline,
+                supplyCapability: item.supplyCapability
             )
             cardData["createdAt"] = FieldValue.serverTimestamp()
             batch.setData(cardData, forDocument: cardRef)
@@ -829,7 +1047,15 @@ final class BoardRepository {
         sig: String,
         sortedByName: String? = nil,
         sortedByKey: String? = nil,
-        sortedBySig: String? = nil
+        sortedBySig: String? = nil,
+        conformalScore: Double? = nil,
+        conformalThreshold: Double? = nil,
+        needsSecondCheck: Bool = false,
+        deferredFromOnDevice: Bool = false,
+        calibrationProfileVersion: Int? = nil,
+        hazard: CardHazard? = nil,
+        deadline: CardDeadline? = nil,
+        supplyCapability: CardSupplyCapability? = nil
     ) -> [String: Any] {
         let geoValue: Any = geo.map { ["lat": $0.lat, "lng": $0.lng, "accuracyM": $0.accuracyM] } ?? NSNull()
         var dict: [String: Any] = [
@@ -869,7 +1095,222 @@ final class BoardRepository {
         if let sortedBySig, !sortedBySig.isEmpty {
             dict["sortedBySig"] = sortedBySig
         }
+        if let conformalScore, conformalScore.isFinite {
+            dict["conformalScore"] = conformalScore
+        }
+        if let conformalThreshold, conformalThreshold.isFinite {
+            dict["conformalThreshold"] = conformalThreshold
+        }
+        if needsSecondCheck {
+            dict["needsSecondCheck"] = true
+        }
+        if deferredFromOnDevice {
+            dict["deferredFromOnDevice"] = true
+        }
+        if let calibrationProfileVersion {
+            dict["calibrationProfileVersion"] = calibrationProfileVersion
+        }
+        if let hazard {
+            dict["hazard"] = [
+                "blockage": hazard.blockage.rawValue,
+                "quote": hazard.quote,
+            ]
+        }
+        if let deadline {
+            dict["deadline"] = [
+                "hoursRemaining": deadline.hoursRemaining,
+                "deadlineAtMs": deadline.deadlineAtMs,
+                "resourceLabel": deadline.resourceLabel,
+                "quote": deadline.quote,
+            ]
+        }
+        if let supplyCapability {
+            dict["supplyCapability"] = [
+                "item": supplyCapability.item,
+                "capacityCount": supplyCapability.capacityCount,
+                "quote": supplyCapability.quote,
+            ]
+        }
         return dict
+    }
+
+    static func parseCalibrationProfileDoc(id: String, data: [String: Any]) -> CalibrationProfileDoc? {
+        guard let rawFamily = data["modelFamily"] as? String,
+              rawFamily == id,
+              let modelFamily = ModelFamily(rawValue: rawFamily),
+              let version = asInt(data["version"]),
+              version >= 1,
+              let targetAlpha = asDouble(data["targetAlpha"]),
+              targetAlpha >= 0.01, targetAlpha <= 0.5,
+              let threshold = asDouble(data["threshold"]),
+              threshold >= 0.0, threshold <= 1.0,
+              let sampleCount = asInt(data["sampleCount"]),
+              sampleCount >= 0,
+              let isWarmStart = data["isWarmStart"] as? Bool,
+              let empiricalRisk = asDouble(data["empiricalRisk"]),
+              empiricalRisk >= 0.0, empiricalRisk <= 1.0,
+              let onDeviceCoverage = asDouble(data["onDeviceCoverage"]),
+              onDeviceCoverage >= 0.0, onDeviceCoverage <= 1.0,
+              let updatedAtMs = asInt64(data["updatedAtMs"]),
+              updatedAtMs >= 0,
+              let signerUid = asNonEmptyString(data["signerUid"]),
+              let signerKey = asNonEmptyString(data["signerKey"]),
+              let sig = asNonEmptyString(data["sig"]) else {
+            return nil
+        }
+
+        let criticalRecall = asDouble(data["criticalRecall"])
+        let rawPatches = (data["patches"] as? [[String: Any]]) ?? []
+        guard rawPatches.count <= 3 else { return nil }
+        var patches: [DistilledPatch] = []
+        patches.reserveCapacity(rawPatches.count)
+        for p in rawPatches {
+            guard let patternLabel = asNonEmptyString(p["patternLabel"]),
+                  let syntheticExampleInput = asNonEmptyString(p["syntheticExampleInput"]),
+                  let rawKind = p["expectedKind"] as? String,
+                  let expectedKind = CardKind(rawValue: rawKind),
+                  let rawCat = p["expectedCategory"] as? String,
+                  let expectedCategory = CardCategory(rawValue: rawCat),
+                  let rawUrg = p["expectedUrgency"] as? String,
+                  let expectedUrgency = CardUrgency(rawValue: rawUrg),
+                  let rationale = asNonEmptyString(p["rationale"]) else {
+                return nil
+            }
+            patches.append(DistilledPatch(
+                patternLabel: patternLabel,
+                syntheticExampleInput: syntheticExampleInput,
+                expectedKind: expectedKind,
+                expectedCategory: expectedCategory,
+                expectedUrgency: expectedUrgency,
+                rationale: rationale
+            ))
+        }
+
+        return CalibrationProfileDoc(
+            modelFamily: modelFamily,
+            version: version,
+            targetAlpha: targetAlpha,
+            threshold: threshold,
+            sampleCount: sampleCount,
+            isWarmStart: isWarmStart,
+            empiricalRisk: empiricalRisk,
+            onDeviceCoverage: onDeviceCoverage,
+            criticalRecall: criticalRecall,
+            patches: patches,
+            updatedAtMs: updatedAtMs,
+            signerUid: signerUid,
+            signerKey: signerKey,
+            sig: sig
+        )
+    }
+
+    private static func sanitizeJSONValue(_ value: Any) -> Any {
+        if let ts = value as? Timestamp {
+            return Int64(ts.dateValue().timeIntervalSince1970 * 1000)
+        }
+        if let dict = value as? [String: Any] {
+            var out: [String: Any] = [:]
+            out.reserveCapacity(dict.count)
+            for (k, v) in dict {
+                out[k] = sanitizeJSONValue(v)
+            }
+            return out
+        }
+        if let arr = value as? [Any] {
+            return arr.map(sanitizeJSONValue)
+        }
+        return value
+    }
+
+    static func parseBriefDoc(id: String, data: [String: Any]) -> BriefDoc? {
+        guard let headline = asNonEmptyString(data["headline"]),
+              let text = asNonEmptyString(data["text"]) else {
+            return nil
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        return BriefDoc(
+            id: id,
+            headline: headline,
+            text: text,
+            postCount: max(0, asInt(data["postCount"]) ?? 0),
+            model: (data["model"] as? String) ?? "",
+            latencyMs: max(0, asInt(data["latencyMs"]) ?? 0),
+            createdAtMs: asInt64(data["clientCreatedAt"]) ?? readTimestampMs(data["createdAt"], fallback: nowMs),
+            createdBy: (data["createdBy"] as? String) ?? ""
+        )
+    }
+
+    static func parseMatchDoc(id: String, data: [String: Any]) -> MatchDoc? {
+        guard let needId = asNonEmptyString(data["needId"]),
+              let offerId = asNonEmptyString(data["offerId"]),
+              let reason = asNonEmptyString(data["reason"]) else {
+            return nil
+        }
+        return MatchDoc(
+            id: id,
+            briefId: (data["briefId"] as? String) ?? "",
+            needId: needId,
+            offerId: offerId,
+            needQuote: (data["quoteNeed"] as? String) ?? "",
+            offerQuote: (data["quoteOffer"] as? String) ?? "",
+            reason: reason,
+            distanceM: asDouble(data["distanceM"]),
+            status: MatchStatus(rawValue: (data["status"] as? String) ?? "") ?? .suggested
+        )
+    }
+
+    static func parseReviewDoc(id: String, data: [String: Any]) -> ReviewDoc {
+        let state = ReviewState(rawValue: (data["state"] as? String) ?? "") ?? .claimed
+        let agreed = (data["agreed"] as? [Any])?
+            .compactMap { ($0 as? String).flatMap(ReviewField.init(rawValue:)) } ?? []
+
+        var changes: [ReviewChange] = []
+        if let rawList = data["changes"] as? [[String: Any]] {
+            for item in rawList {
+                guard let fieldRaw = item["field"] as? String,
+                      let field = ReviewField(rawValue: fieldRaw),
+                      let quote = asNonEmptyString(item["quote"]),
+                      quote.count >= 3 else {
+                    continue
+                }
+                let phoneText: String
+                if let s = item["phone"] as? String {
+                    phoneText = s
+                } else if let n = asInt(item["phone"]) {
+                    phoneText = String(n)
+                } else {
+                    phoneText = ""
+                }
+                let cloudText: String
+                if let s = item["cloud"] as? String {
+                    cloudText = s
+                } else if let n = asInt(item["cloud"]) {
+                    cloudText = String(n)
+                } else {
+                    cloudText = ""
+                }
+                changes.append(
+                    ReviewChange(
+                        field: field,
+                        phoneText: phoneText,
+                        cloudText: cloudText,
+                        quote: quote
+                    )
+                )
+            }
+        }
+
+        return ReviewDoc(
+            id: id,
+            cardId: id,
+            state: state,
+            agreed: agreed,
+            changes: changes,
+            model: asNonEmptyString(data["model"]),
+            reviewedAtMs: asInt64(data["reviewedAt"]),
+            outcome: (data["outcome"] as? String).flatMap(ReviewOutcome.init(rawValue:)),
+            outcomeAtMs: asInt64(data["outcomeAt"])
+        )
     }
 
     private static func parseGeo(_ value: Any?) -> CardGeoPoint? {

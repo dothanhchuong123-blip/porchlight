@@ -241,3 +241,99 @@ describe("verifyStreet abbreviations", () => {
     expect(verifyStreet("Oak St", streets)).toBeNull();
   });
 });
+
+describe("Wave 2 physics & conformal integration in validator", () => {
+  it("extracts grounded hazard, deadline, and supplyCapability in validateStructuredOutput and drops ungrounded quotes", () => {
+    const rawNote =
+      "Bridge washed out on Bee Tree Road! Oxygen tank has 4 hours left for grandpa. Generator can power 3 fridges.";
+    const nowMs = 1_732_500_000_000;
+    const json = JSON.stringify({
+      items: [
+        {
+          kind: "need",
+          category: "medical",
+          urgency: "critical",
+          summary: "Needs oxygen support",
+          quote: "Oxygen tank has 4 hours left",
+          street: "Bee Tree Road",
+          hazard: {
+            blockage: "impassable_all",
+            quote: "Bridge washed out on Bee Tree Road",
+          },
+          deadline: {
+            hoursRemaining: 4,
+            resourceLabel: "oxygen tank",
+            quote: "Oxygen tank has 4 hours left",
+          },
+        },
+        {
+          kind: "offer",
+          category: "power",
+          urgency: "normal",
+          summary: "Generator power available",
+          quote: "Generator can power 3 fridges",
+          supplyCapability: {
+            item: "generator power",
+            capacityCount: 3,
+            quote: "Generator can power 3 fridges",
+          },
+          hazard: {
+            blockage: "impassable_all",
+            quote: "completely invented blockage quote not in note",
+          },
+        },
+      ],
+    });
+
+    const res = validateStructuredOutput(json, rawNote, ["Bee Tree Road"], nowMs);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.items[0]?.hazard).toEqual({
+      blockage: "impassable_all",
+      quote: "Bridge washed out on Bee Tree Road",
+    });
+    expect(res.items[0]?.deadline).toEqual({
+      hoursRemaining: 4,
+      deadlineAtMs: nowMs + 4 * 3_600_000,
+      resourceLabel: "oxygen tank",
+      quote: "Oxygen tank has 4 hours left",
+    });
+    expect(res.items[1]?.supplyCapability).toEqual({
+      item: "generator power",
+      capacityCount: 3,
+      quote: "Generator can power 3 fridges",
+    });
+    // Ungrounded hazard quote should be dropped with a warning.
+    expect(res.items[1]?.hazard).toBeUndefined();
+  });
+
+  it("preserves conformal telemetry and physics predicates in clampCardDraft", () => {
+    const draft = clampCardDraft({
+      kind: "need",
+      category: "medical",
+      urgency: "critical",
+      summary: "Needs insulin power",
+      peopleCount: 1,
+      locationHint: "Elm Rd",
+      quote: "insulin needs fridge",
+      conformalScore: 0.72,
+      conformalThreshold: 0.45,
+      needsSecondCheck: true,
+      deferredFromOnDevice: false,
+      calibrationProfileVersion: 4,
+      hazard: { blockage: "live_wire_avoid", quote: "downed wire outside" },
+      deadline: {
+        hoursRemaining: 6,
+        deadlineAtMs: 1_732_521_600_000,
+        resourceLabel: "cooler",
+        quote: "6 hours left",
+      },
+    });
+    expect(draft.conformalScore).toBe(0.72);
+    expect(draft.conformalThreshold).toBe(0.45);
+    expect(draft.needsSecondCheck).toBe(true);
+    expect(draft.calibrationProfileVersion).toBe(4);
+    expect(draft.hazard?.blockage).toBe("live_wire_avoid");
+    expect(draft.deadline?.deadlineAtMs).toBe(1_732_521_600_000);
+  });
+});

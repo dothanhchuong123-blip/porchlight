@@ -132,6 +132,7 @@ enum BoardFilter: String, CaseIterable, Identifiable, Sendable {
     case all
     case need
     case offer
+    case info
     case critical
 
     var id: String { rawValue }
@@ -140,10 +141,79 @@ enum BoardFilter: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .all: return "All"
         case .need: return "Needs"
-        case .offer: return "Offers"
-        case .critical: return "Critical"
+        case .offer: return "Can share"
+        case .info: return "Updates"
+        case .critical: return "Urgent"
         }
     }
+}
+
+enum MatchStatus: String, CaseIterable, Codable, Sendable {
+    case suggested
+    case accepted
+    case dismissed
+}
+
+struct BriefDoc: Identifiable, Equatable, Sendable {
+    let id: String
+    let headline: String
+    let text: String
+    let postCount: Int
+    let model: String
+    let latencyMs: Int
+    let createdAtMs: Int64
+    let createdBy: String
+}
+
+struct MatchDoc: Identifiable, Equatable, Sendable {
+    let id: String
+    let briefId: String
+    let needId: String
+    let offerId: String
+    let needQuote: String
+    let offerQuote: String
+    let reason: String
+    let distanceM: Double?
+    let status: MatchStatus
+}
+
+enum ReviewState: String, CaseIterable, Codable, Sendable {
+    case claimed
+    case done
+    case failed
+}
+
+enum ReviewOutcome: String, CaseIterable, Codable, Sendable {
+    case pending
+    case accepted
+    case dismissed
+}
+
+enum ReviewField: String, CaseIterable, Codable, Sendable {
+    case kind
+    case category
+    case urgency
+    case peopleCount
+    case street
+}
+
+struct ReviewChange: Equatable, Codable, Sendable {
+    let field: ReviewField
+    let phoneText: String
+    let cloudText: String
+    let quote: String?
+}
+
+struct ReviewDoc: Identifiable, Equatable, Sendable {
+    let id: String
+    let cardId: String
+    let state: ReviewState
+    let agreed: [ReviewField]
+    let changes: [ReviewChange]
+    let model: String?
+    let reviewedAtMs: Int64?
+    let outcome: ReviewOutcome?
+    let outcomeAtMs: Int64?
 }
 
 struct BoardMeta: Equatable, Sendable {

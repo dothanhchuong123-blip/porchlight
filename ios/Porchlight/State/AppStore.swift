@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import os
@@ -20,6 +21,10 @@ final class AppStore {
     private var boardMetaListener: ListenerRegistration?
     private var cardsListener: ListenerRegistration?
     private var postsListener: ListenerRegistration?
+    private var calibrationListener: ListenerRegistration?
+    private var briefListener: ListenerRegistration?
+    private var matchesListener: ListenerRegistration?
+    private var reviewsListener: ListenerRegistration?
     private var started = false
     private var dismissedSuggestionIds: Set<String> = []
     private var pendingMergeCardIds: Set<String> = []
@@ -27,6 +32,9 @@ final class AppStore {
     private(set) var boardMeta: BoardMeta
     private(set) var cards: [CardDoc] = []
     private(set) var posts: [PostDoc] = []
+    private(set) var latestBrief: BriefDoc? = nil
+    private(set) var boardMatches: [MatchDoc] = []
+    private(set) var reviewsByCardId: [String: ReviewDoc] = [:]
     private(set) var isLoadingBoard: Bool = true
     private(set) var isFromCache: Bool = false
     private(set) var onDeviceStatus: OnDeviceStatus = .unavailable
@@ -35,11 +43,61 @@ final class AppStore {
     private(set) var isCheckingMerges: Bool = false
     private(set) var lastMergeSource: AiSource?
     private(set) var mergeNote: String?
+    private(set) var calibrationProfilesByFamily: [ModelFamily: CalibrationProfileDoc] = [:]
+    private(set) var calibrationOriginByFamily: [ModelFamily: CalibrationPatchOrigin] = [:]
+    private(set) var latestNoteSignalPreview: LatestNoteSignalPreview? = nil
+    private(set) var neighborhoodMap: DecodedNeighborhoodMap? = nil
+    private(set) var streetLastHeardMs: [String: Int64] = [:]
+    private var baseAttributedGraph: AttributedStreetGraph? = nil
+    private(set) var placedHazardCards: [PlacedHazardCard] = []
+    private(set) var attributedStreetGraph: AttributedStreetGraph? = nil
+    private(set) var topologyAnalysis: TopologyAnalysis? = nil
 
     var simulatedOffline: Bool = false
     var demoForceNoModel: Bool = false
     var activeFilter: BoardFilter = .all
+    var pinnedRoundCardIds: Set<String> = []
+    var focusedIsland: IsolatedIsland? = nil
+    var focusedDeadlineIds: Set<String>? = nil
+    var activeWalkingTour: OrienteeringResult? = nil
     var errorMessage: String?
+
+    var calibrationProfilesList: [CalibrationProfileDoc] {
+        calibrationProfilesByFamily.values.sorted { $0.modelFamily.rawValue < $1.modelFamily.rawValue }
+    }
+
+    private func recomputeMapPhysics(rebuildBaseGraph: Bool) {
+        guard let map = neighborhoodMap else {
+            baseAttributedGraph = nil
+            placedHazardCards = []
+            attributedStreetGraph = nil
+            topologyAnalysis = nil
+            return
+        }
+        if rebuildBaseGraph || baseAttributedGraph == nil {
+            baseAttributedGraph = HazardGraph.buildAttributedStreetGraph(map: map)
+        }
+        let placed = cards.map { card in
+            PlacedHazardCard(card: card, placement: HazardGraph.placeCard(card, map: map))
+        }
+        placedHazardCards = placed
+        if let base = baseAttributedGraph {
+            let applied = HazardGraph.applyHazardsToGraph(baseGraph: base, map: map, placedCards: placed).graph
+            attributedStreetGraph = applied
+            topologyAnalysis = HazardGraph.analyzeTopology(graph: applied, map: map, placedCards: placed)
+        } else {
+            attributedStreetGraph = nil
+            topologyAnalysis = nil
+        }
+    }
+
+    var walkingRoundStartNodeIdx: Int {
+        guard let graph = attributedStreetGraph, !graph.nodes.isEmpty else { return 0 }
+        if let hub = topologyAnalysis?.hubNodeIdx, hub >= 0 {
+            return hub
+        }
+        return 0
+    }
 
     var isEffectivelyOffline: Bool {
         simulatedOffline || !networkMonitor.isOnline
@@ -53,13 +111,13 @@ final class AppStore {
     var topStatusLine: String {
         switch (isEffectivelyOffline, effectiveOnDeviceStatus == .available) {
         case (true, true):
-            return "Offline · notes will be sorted on this phone"
+            return "No signal · sorting on this phone"
         case (true, false):
-            return "Offline"
+            return "No signal"
         case (false, true):
-            return "On-device model ready"
+            return "This phone is ready to sort notes"
         case (false, false):
-            return "On-device model not available on this iPhone"
+            return "The cloud can sort notes"
         }
     }
 
@@ -71,7 +129,14 @@ final class AppStore {
 
     var filteredCards: [CardDoc] {
         let sorted = DisplayHelpers.sortCards(cards)
+        let islandIds = focusedIsland.map { Set($0.cardIds) }
         return sorted.filter { card in
+            if let islandIds, !islandIds.contains(card.id) {
+                return false
+            }
+            if let deadlineIds = focusedDeadlineIds, !deadlineIds.contains(card.id) {
+                return false
+            }
             switch activeFilter {
             case .all:
                 return true
@@ -79,6 +144,8 @@ final class AppStore {
                 return card.kind == .need
             case .offer:
                 return card.kind == .offer
+            case .info:
+                return card.kind == .info
             case .critical:
                 return card.urgency == .critical
             }
@@ -90,8 +157,17 @@ final class AppStore {
             .all: cards.count,
             .need: cards.filter { $0.kind == .need }.count,
             .offer: cards.filter { $0.kind == .offer }.count,
+            .info: cards.filter { $0.kind == .info }.count,
             .critical: cards.filter { $0.urgency == .critical }.count,
         ]
+    }
+
+    func togglePinToRound(_ cardId: String) {
+        if pinnedRoundCardIds.contains(cardId) {
+            pinnedRoundCardIds.remove(cardId)
+        } else {
+            pinnedRoundCardIds.insert(cardId)
+        }
     }
 
     init() {
@@ -118,9 +194,7 @@ final class AppStore {
         networkMonitor.start()
         remoteConfig.start()
         refreshOnDeviceAvailability()
-        if authService.uid != nil || isEffectivelyOffline {
-            subscribeToActiveBoard()
-        }
+        subscribeToActiveBoard()
         authService.start { [weak self] _ in
             guard let self else { return }
             self.subscribeToActiveBoard()
@@ -182,20 +256,58 @@ final class AppStore {
         boardMetaListener?.remove()
         cardsListener?.remove()
         postsListener?.remove()
+        calibrationListener?.remove()
+        briefListener?.remove()
+        matchesListener?.remove()
+        reviewsListener?.remove()
 
         let boardId = authService.boardId
         boardMeta = BoardMeta.empty(boardId: boardId)
         cards = []
         posts = []
+        latestBrief = nil
+        boardMatches = []
+        reviewsByCardId = [:]
+        calibrationProfilesByFamily = [:]
+        calibrationOriginByFamily = [:]
+        neighborhoodMap = nil
+        recomputeMapPhysics(rebuildBaseGraph: true)
+        streetLastHeardMs = [:]
         isLoadingBoard = true
         errorMessage = nil
 
         Task {
             await repository.ensureBoardDoc(boardId: boardId, isOffline: isEffectivelyOffline)
+            let loadedMap = await repository.loadBoardMap(boardId: boardId, isOffline: isEffectivelyOffline)
+            self.neighborhoodMap = loadedMap
+            self.recomputeMapPhysics(rebuildBaseGraph: true)
         }
 
         boardMetaListener = repository.subscribeBoardMeta(boardId: boardId) { [weak self] meta in
             self?.boardMeta = meta
+        }
+
+        calibrationListener = repository.subscribeCalibrationProfiles(boardId: boardId) { [weak self] profiles in
+            guard let self else { return }
+            for (family, profile) in profiles {
+                if let existing = self.calibrationProfilesByFamily[family], existing.version > profile.version {
+                    continue
+                }
+                self.calibrationProfilesByFamily[family] = profile
+                self.calibrationOriginByFamily[family] = .coordinator
+            }
+        }
+
+        briefListener = repository.subscribeLatestBrief(boardId: boardId) { [weak self] brief in
+            self?.latestBrief = brief
+        }
+
+        matchesListener = repository.subscribeMatches(boardId: boardId) { [weak self] matches in
+            self?.boardMatches = matches
+        }
+
+        reviewsListener = repository.subscribeReviews(boardId: boardId) { [weak self] reviews in
+            self?.reviewsByCardId = reviews
         }
 
         cardsListener = repository.subscribeCards(
@@ -203,8 +315,13 @@ final class AppStore {
             onData: { [weak self] cards, fromCache in
                 guard let self else { return }
                 self.cards = cards
+                self.recomputeMapPhysics(rebuildBaseGraph: false)
                 self.isFromCache = fromCache
                 self.isLoadingBoard = false
+                if !fromCache {
+                    let heardNow = Int64(Date().timeIntervalSince1970 * 1000)
+                    self.recordStreetTelemetry(for: cards, heardAtMs: heardNow)
+                }
                 self.pruneStaleSuggestions(against: cards)
                 if self.relayService.isRunning {
                     self.relayService.notifyLocalCardsChanged()
@@ -287,13 +404,28 @@ final class AppStore {
         )
     }
 
-    func structureNote(_ rawText: String, decision: RouteDecision) async -> StructureResult {
-        await structurer.structureNote(
+    func structureNote(
+        _ rawText: String,
+        decision: RouteDecision,
+        onConformalDeferral: (@MainActor (NonConformityResult) -> Void)? = nil
+    ) async -> StructureResult {
+        let profile = calibrationProfilesByFamily[.appleFoundationModels]
+        return await structurer.structureNote(
             rawText: rawText,
             decision: decision,
             allowCloudFallback: !isEffectivelyOffline,
             knownStreets: boardMeta.streetNames,
-            cloudModelName: remoteConfig.cloudModelName
+            cloudModelName: remoteConfig.cloudModelName,
+            calibrationProfile: profile,
+            conformalEnabled: remoteConfig.conformalEnabled,
+            onNonConformity: { [weak self] result in
+                self?.latestNoteSignalPreview = LatestNoteSignalPreview(
+                    rawText: rawText,
+                    modelFamily: .appleFoundationModels,
+                    result: result
+                )
+            },
+            onConformalDeferral: onConformalDeferral
         )
     }
 
@@ -327,7 +459,7 @@ final class AppStore {
                 modelVersion: modelVersion,
                 isOffline: isEffectivelyOffline,
                 onDeferredError: { [weak self] error in
-                    self?.errorMessage = "Saved note failed to sync: \(error.localizedDescription)"
+                    self?.errorMessage = "Couldn't send saved note yet: \(error.localizedDescription)"
                 }
             )
             return true
@@ -359,7 +491,7 @@ final class AppStore {
                 fallbackReason: fallbackReason,
                 isOffline: isEffectivelyOffline,
                 onDeferredError: { [weak self] error in
-                    self?.errorMessage = "Pending note failed to sync: \(error.localizedDescription)"
+                    self?.errorMessage = "Couldn't send pending note yet: \(error.localizedDescription)"
                 }
             )
             return true
@@ -377,11 +509,61 @@ final class AppStore {
                 status: status,
                 isOffline: isEffectivelyOffline,
                 onDeferredError: { [weak self] error in
-                    self?.errorMessage = "Status update failed to sync: \(error.localizedDescription)"
+                    self?.errorMessage = "Couldn't send status change yet: \(error.localizedDescription)"
                 }
             )
         } catch {
             errorMessage = "Could not update status: \(error.localizedDescription)"
+        }
+    }
+
+    func acceptMatch(_ match: MatchDoc) async {
+        do {
+            try await repository.updateMatchStatus(
+                boardId: authService.boardId,
+                matchId: match.id,
+                status: .accepted,
+                cardsToMatch: (needId: match.needId, offerId: match.offerId),
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Couldn't save match yet: \(error.localizedDescription)"
+                }
+            )
+        } catch {
+            errorMessage = "Could not mark those notices as matched right now."
+        }
+    }
+
+    func dismissMatch(_ match: MatchDoc) async {
+        do {
+            try await repository.updateMatchStatus(
+                boardId: authService.boardId,
+                matchId: match.id,
+                status: .dismissed,
+                cardsToMatch: nil,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Couldn't dismiss match yet: \(error.localizedDescription)"
+                }
+            )
+        } catch {
+            errorMessage = "Could not dismiss that suggestion right now."
+        }
+    }
+
+    func markMatchedPair(needId: String, offerId: String) async {
+        do {
+            try await repository.markMatchedPair(
+                boardId: authService.boardId,
+                cardAId: needId,
+                cardBId: offerId,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Couldn't save match yet: \(error.localizedDescription)"
+                }
+            )
+        } catch {
+            errorMessage = "Could not mark those notices as matched right now."
         }
     }
 
@@ -433,9 +615,36 @@ final class AppStore {
                         existingCardsById: existingMap,
                         isOffline: self.isEffectivelyOffline,
                         onDeferredError: { [weak self] error in
-                            self?.errorMessage = "Relayed notice failed to sync: \(error.localizedDescription)"
+                            self?.errorMessage = "Couldn't send relayed notice yet: \(error.localizedDescription)"
                         }
                     )
+                    // Synergy 12+13: Record per-street radio/relay telemetry for DTN orienteering.
+                    let heardNow = Int64(Date().timeIntervalSince1970 * 1000)
+                    let docsForTelemetry = verifiedCards.map { rc in
+                        CardDoc(
+                            id: rc.id,
+                            postId: rc.postId,
+                            rawText: rc.rawText,
+                            kind: rc.kind,
+                            category: rc.category,
+                            urgency: rc.urgency,
+                            summary: rc.summary,
+                            peopleCount: rc.peopleCount,
+                            locationHint: rc.locationHint,
+                            street: rc.street,
+                            status: rc.status,
+                            aiSource: rc.aiSource,
+                            routeCode: rc.routeCode,
+                            routeReason: rc.routeReason,
+                            authorUid: rc.authorUid,
+                            authorName: rc.authorName,
+                            clientCreatedAt: rc.clientCreatedAt,
+                            hazard: rc.hazard,
+                            deadline: rc.deadline,
+                            supplyCapability: rc.supplyCapability
+                        )
+                    }
+                    self.recordStreetTelemetry(for: docsForTelemetry, heardAtMs: heardNow)
                     if !result.insertedIds.isEmpty {
                         let insertedSet = Set(result.insertedIds)
                         let currentIds = Set(self.cards.map(\.id))
@@ -463,6 +672,18 @@ final class AppStore {
             onSortResponse: { [weak self] response, peerName in
                 guard let self else { return false }
                 return await self.handleIncomingSortResponse(response, peerName: peerName)
+            },
+            calibrationProfilesProvider: { [weak self] in
+                self?.calibrationProfilesByFamily ?? [:]
+            },
+            onCalibrationProfile: { [weak self] profile, _ in
+                await self?.importCalibrationProfile(profile, origin: .relay)
+            },
+            onQuorumCheckRequest: { [weak self] request in
+                await self?.handleQuorumCheckRequest(request)
+            },
+            onQuorumCheckResponse: { [weak self] response, peerName in
+                self?.handleQuorumCheckResponse(response, peerName: peerName)
             }
         )
     }
@@ -485,7 +706,8 @@ final class AppStore {
 
         let result = await structurer.structureNoteOnDeviceOnly(
             rawText: request.rawText,
-            knownStreets: request.knownStreets
+            knownStreets: request.knownStreets,
+            calibrationProfile: calibrationProfilesByFamily[.appleFoundationModels]
         )
         switch result {
         case let .structured(items, _, _, _, _, latencyMs, modelVersion, _):
@@ -564,7 +786,7 @@ final class AppStore {
                     latencyMs: latencyMs,
                     isOffline: isEffectivelyOffline,
                     onDeferredError: { [weak self] error in
-                        self?.errorMessage = "Neighbor-sorted notice failed to sync: \(error.localizedDescription)"
+                        self?.errorMessage = "Couldn't send neighbor-sorted notice yet: \(error.localizedDescription)"
                     }
                 )
                 return true
@@ -573,6 +795,180 @@ final class AppStore {
                 return false
             }
         }
+    }
+
+    // MARK: - Zero-Radio, Conformal Calibration & Street Telemetry Synergies
+
+    private func recordStreetTelemetry(for incomingCards: [CardDoc], heardAtMs: Int64) {
+        guard !incomingCards.isEmpty, let map = neighborhoodMap else { return }
+        for card in incomingCards {
+            let placement = HazardGraph.placeCard(card, map: map)
+            let streetId: String?
+            switch placement {
+            case let .street(stId, _, _):
+                streetId = stId
+            case let .house(buildingId, _):
+                streetId = map.buildingById[buildingId]?.streetId
+            case .unplaced:
+                streetId = nil
+            }
+            if let streetId {
+                let ts = max(heardAtMs, card.statusUpdatedAt ?? card.clientCreatedAt)
+                streetLastHeardMs[streetId] = max(streetLastHeardMs[streetId] ?? 0, ts)
+            }
+        }
+    }
+
+    func importZeroRadioCards(_ importedCards: [CardDoc]) async {
+        guard !importedCards.isEmpty else { return }
+        let heardNow = Int64(Date().timeIntervalSince1970 * 1000)
+        recordStreetTelemetry(for: importedCards, heardAtMs: heardNow)
+        let relayCards = importedCards.compactMap(RelayCard.init(card:))
+        guard !relayCards.isEmpty else { return }
+        let localUid = authService.uid ?? authService.clientId
+        let localName = authService.displayName.isEmpty ? "Neighbor" : authService.displayName
+        let existingMap = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        do {
+            _ = try await repository.upsertRelayedCards(
+                boardId: authService.boardId,
+                cards: relayCards,
+                localUid: localUid,
+                localDisplayName: localName,
+                existingCardsById: existingMap,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Couldn't send imported notice yet: \(error.localizedDescription)"
+                }
+            )
+            if relayService.isRunning {
+                relayService.notifyLocalCardsChanged()
+            }
+        } catch {
+            errorMessage = "Could not save imported notices: \(error.localizedDescription)"
+        }
+    }
+
+    func importCalibrationProfile(_ profile: CalibrationProfileDoc, origin: CalibrationPatchOrigin) async {
+        guard ConformalCalibrator.verifyCalibrationProfileSignature(profile) else { return }
+        if let existing = calibrationProfilesByFamily[profile.modelFamily], existing.version >= profile.version {
+            return
+        }
+        calibrationProfilesByFamily[profile.modelFamily] = profile
+        calibrationOriginByFamily[profile.modelFamily] = origin
+        if relayService.isRunning {
+            relayService.broadcastCalibrationProfile(profile)
+        }
+        if !isEffectivelyOffline, let uid = authService.uid, profile.signerUid == uid {
+            try? await repository.saveCalibrationProfile(
+                boardId: authService.boardId,
+                profile: profile,
+                isOffline: isEffectivelyOffline
+            )
+        }
+    }
+
+    func handleZeroRadioSortRequest(_ request: RelaySortRequest) async -> RelaySortResponse? {
+        if case let .sortResponse(response) = await handleIncomingSortRequest(request) {
+            return response
+        }
+        return nil
+    }
+
+    func handleZeroRadioSortResponse(_ response: RelaySortResponse) async {
+        _ = await handleIncomingSortResponse(response, peerName: response.sorterName)
+    }
+
+    private func handleQuorumCheckRequest(_ request: RelayQuorumCheckRequest) async -> RelayQuorumCheckResponse? {
+        refreshOnDeviceAvailability()
+        guard effectiveOnDeviceStatus == .available else { return nil }
+        let result = await structurer.structureNoteOnDeviceOnly(
+            rawText: request.rawText,
+            knownStreets: request.knownStreets,
+            calibrationProfile: calibrationProfilesByFamily[.appleFoundationModels]
+        )
+        guard case let .structured(items, _, _, _, _, latencyMs, modelVersion, _) = result else {
+            return nil
+        }
+        let rawTextHash = SHA256.hash(data: Data(request.rawText.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+        let responderUid = authService.uid ?? authService.clientId
+        let responderName = authService.displayName.isEmpty ? "Neighbor" : authService.displayName
+        guard let sig = try? signer.signQuorumResponse(
+            boardId: request.boardId,
+            cardId: request.cardId,
+            postId: request.postId,
+            rawTextHash: rawTextHash,
+            modelVersion: modelVersion
+        ) else {
+            return nil
+        }
+        let quorumItems = items.map { draft in
+            RelayQuorumDraftItem(
+                kind: draft.kind,
+                category: draft.category,
+                urgency: draft.urgency,
+                summary: draft.summary,
+                peopleCount: draft.peopleCount,
+                locationHint: draft.locationHint,
+                street: draft.street,
+                quote: draft.quote
+            )
+        }
+        return RelayQuorumCheckResponse(
+            boardId: request.boardId,
+            cardId: request.cardId,
+            postId: request.postId,
+            rawTextHash: rawTextHash,
+            items: quorumItems,
+            responderModelFamily: .appleFoundationModels,
+            modelVersion: modelVersion,
+            latencyMs: latencyMs,
+            responderUid: responderUid,
+            responderName: responderName,
+            responderKey: sig.responderKey,
+            responseSig: sig.sig
+        )
+    }
+
+    private func handleQuorumCheckResponse(_ response: RelayQuorumCheckResponse, peerName: String) {
+        guard let card = cards.first(where: { $0.id == response.cardId }) else { return }
+        let peerDrafts = response.items.map {
+            StructuredCardDraft(
+                kind: $0.kind,
+                category: $0.category,
+                urgency: $0.urgency,
+                summary: $0.summary,
+                peopleCount: $0.peopleCount,
+                locationHint: $0.locationHint,
+                street: $0.street,
+                quote: $0.quote
+            )
+        }
+        let localDraft = StructuredCardDraft(
+            kind: card.kind,
+            category: card.category,
+            urgency: card.urgency,
+            summary: card.summary,
+            peopleCount: card.peopleCount,
+            locationHint: card.locationHint,
+            street: card.street,
+            quote: nil
+        )
+        let threshold = calibrationProfilesByFamily[.appleFoundationModels]?.threshold ?? ConformalCalibrator.defaultPriorThreshold
+        let nc = ConformalCalibrator.computeNonConformityScore(
+            rawText: card.rawText,
+            drafts: [localDraft],
+            knownStreets: boardMeta.streetNames,
+            threshold: threshold,
+            peerQuorumDrafts: peerDrafts
+        )
+        latestNoteSignalPreview = LatestNoteSignalPreview(
+            rawText: card.rawText,
+            modelFamily: .appleFoundationModels,
+            result: nc
+        )
+        logger.info("Peer quorum response from \(peerName, privacy: .public) for \(card.id, privacy: .public): score=\(nc.score, format: .fixed(precision: 2))")
     }
 
     func stopRelay() {
@@ -659,7 +1055,7 @@ final class AppStore {
                 duplicateOfId: original.id,
                 isOffline: isEffectivelyOffline,
                 onDeferredError: { [weak self] error in
-                    self?.errorMessage = "Duplicate update failed to sync: \(error.localizedDescription)"
+                    self?.errorMessage = "Couldn't send duplicate update yet: \(error.localizedDescription)"
                 }
             )
             mergeSuggestions.removeAll { $0.id == suggestion.id }
@@ -676,7 +1072,7 @@ final class AppStore {
                 cardBId: suggestion.cardBId,
                 isOffline: isEffectivelyOffline,
                 onDeferredError: { [weak self] error in
-                    self?.errorMessage = "Match update failed to sync: \(error.localizedDescription)"
+                    self?.errorMessage = "Couldn't send match update yet: \(error.localizedDescription)"
                 }
             )
             mergeSuggestions.removeAll { $0.id == suggestion.id }

@@ -192,4 +192,107 @@ final class CardSignerTests: XCTestCase {
         XCTAssertTrue(CardSigner.verifyCardSortAttestation(attestation, sorterKeyBase64: sorterKey, sigBase64: fixedSortSig))
         XCTAssertTrue(CardSigner.verifyCardSortAttestation(attestation, sorterKeyBase64: sorterKey, sigBase64: freshSortSig))
     }
+
+    func testSignCalibrationProfileAndQuorumRequestsVerifyAndDetectTampering() throws {
+        let signer = CardSigner(privateKey: Curve25519.Signing.PrivateKey())
+        let unsigned = CalibrationProfileDoc(
+            modelFamily: .appleFoundationModels,
+            version: 3,
+            targetAlpha: 0.05,
+            threshold: 0.38,
+            sampleCount: 18,
+            isWarmStart: false,
+            empiricalRisk: 0.03,
+            onDeviceCoverage: 0.88,
+            criticalRecall: 0.95,
+            patches: [
+                DistilledPatch(
+                    patternLabel: "Medical battery loss is critical",
+                    syntheticExampleInput: "Medical device battery is nearly empty on Elm Road",
+                    expectedKind: .need,
+                    expectedCategory: .medical,
+                    expectedUrgency: .critical,
+                    rationale: "Running out of power for medical care needs urgent attention."
+                )
+            ],
+            updatedAtMs: 1_732_500_000_000,
+            signerUid: "u-coord",
+            signerKey: "",
+            sig: ""
+        )
+
+        let signedProfile = try signer.signCalibrationProfile(unsigned)
+        XCTAssertTrue(ConformalCalibrator.verifyCalibrationProfileSignature(signedProfile))
+
+        let tamperedProfile = CalibrationProfileDoc(
+            modelFamily: signedProfile.modelFamily,
+            version: signedProfile.version,
+            targetAlpha: signedProfile.targetAlpha,
+            threshold: 0.91,
+            sampleCount: signedProfile.sampleCount,
+            isWarmStart: signedProfile.isWarmStart,
+            empiricalRisk: signedProfile.empiricalRisk,
+            onDeviceCoverage: signedProfile.onDeviceCoverage,
+            criticalRecall: signedProfile.criticalRecall,
+            patches: signedProfile.patches,
+            updatedAtMs: signedProfile.updatedAtMs,
+            signerUid: signedProfile.signerUid,
+            signerKey: signedProfile.signerKey,
+            sig: signedProfile.sig
+        )
+        XCTAssertFalse(ConformalCalibrator.verifyCalibrationProfileSignature(tamperedProfile))
+
+        let reqSig = try signer.signQuorumRequest(
+            boardId: "swannanoa-demo",
+            cardId: "c-1",
+            postId: "p-1",
+            rawText: "Need water at 14 Elm Rd"
+        )
+        let req = RelayQuorumCheckRequest(
+            boardId: "swannanoa-demo",
+            cardId: "c-1",
+            postId: "p-1",
+            rawText: "Need water at 14 Elm Rd",
+            knownStreets: ["Elm Road"],
+            requesterModelFamily: .appleFoundationModels,
+            requesterKey: reqSig.requesterKey,
+            requestSig: reqSig.sig
+        )
+        XCTAssertTrue(CardSigner.verifyQuorumRequest(req))
+
+        let tamperedReq = RelayQuorumCheckRequest(
+            boardId: "swannanoa-demo",
+            cardId: "c-1",
+            postId: "p-1",
+            rawText: "Need water at 99 Oak St",
+            knownStreets: ["Elm Road"],
+            requesterModelFamily: .appleFoundationModels,
+            requesterKey: reqSig.requesterKey,
+            requestSig: reqSig.sig
+        )
+        XCTAssertFalse(CardSigner.verifyQuorumRequest(tamperedReq))
+
+        let respSig = try signer.signQuorumResponse(
+            boardId: "swannanoa-demo",
+            cardId: "c-1",
+            postId: "p-1",
+            rawTextHash: "abc123",
+            modelVersion: "apple-foundation-models-system-language-model"
+        )
+        let resp = RelayQuorumCheckResponse(
+            boardId: "swannanoa-demo",
+            cardId: "c-1",
+            postId: "p-1",
+            rawTextHash: "abc123",
+            items: [],
+            responderModelFamily: .appleFoundationModels,
+            modelVersion: "apple-foundation-models-system-language-model",
+            latencyMs: 320,
+            responderUid: "u-peer",
+            responderName: "Ray",
+            responderKey: respSig.responderKey,
+            responseSig: respSig.sig
+        )
+        XCTAssertTrue(CardSigner.verifyQuorumResponse(resp))
+    }
 }

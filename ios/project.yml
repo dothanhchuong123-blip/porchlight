@@ -42,6 +42,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: "Porchlight uses the local network to swap neighborhood notices with nearby phones when there is no cell service."
+        NSMicrophoneUsageDescription: "Porchlight uses the microphone to listen for neighborhood notices shared by sound or walkie-talkie when there is no cell service."
+        NSCameraUsageDescription: "Porchlight uses the camera to scan animated optical QR codes from nearby devices when there is no cell service."
         NSBonjourServices:
           - _porch-relay._tcp
           - _porch-relay._udp

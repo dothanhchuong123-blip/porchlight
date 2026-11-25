@@ -1,10 +1,10 @@
-import type { ReactNode } from "react";
 import {
   foldDuplicates,
   formatGroupCounts,
   groupByStreet,
   NO_STREET_LABEL,
 } from "../../lib/display";
+import type { IsolatedIsland } from "../map/hazardGraph";
 import type {
   BoardFilter,
   CardDoc,
@@ -39,7 +39,10 @@ export interface BoardViewProps {
   errorMessage: string | null;
   onRetry: () => void;
   currentUid: string | null;
-  situationBrief?: ReactNode;
+  focusedIsland?: IsolatedIsland | null;
+  onClearFocusedIsland?: () => void;
+  focusedDeadlineIds?: ReadonlySet<string> | null;
+  onClearFocusedDeadlines?: () => void;
 }
 
 const FILTER_TABS: Array<{ id: BoardFilter; label: string; emptyLabel: string }> = [
@@ -71,7 +74,10 @@ export function BoardView({
   errorMessage,
   onRetry,
   currentUid,
-  situationBrief,
+  focusedIsland = null,
+  onClearFocusedIsland,
+  focusedDeadlineIds = null,
+  onClearFocusedDeadlines,
 }: BoardViewProps) {
   const folded = foldDuplicates(cards);
   const visibleCards = folded.visible;
@@ -85,16 +91,20 @@ export function BoardView({
     critical: visibleCards.filter((c) => c.urgency === "critical").length,
   };
 
+  const islandCardIdSet = focusedIsland ? new Set(focusedIsland.cardIds) : null;
   const filteredCards = visibleCards.filter((card) => {
+    if (islandCardIdSet && !islandCardIdSet.has(card.id)) return false;
+    if (focusedDeadlineIds && !focusedDeadlineIds.has(card.id)) return false;
     if (filter === "all") return true;
     if (filter === "critical") return card.urgency === "critical";
     return card.kind === filter;
   });
 
-  const visiblePending = filter === "all" ? pendingPosts : [];
+  const visiblePending = filter === "all" && !focusedIsland && !focusedDeadlineIds ? pendingPosts : [];
   const groups = groupByStreet(filteredCards, visiblePending);
   const hasAnyItems = optimisticItems.length > 0 || groups.length > 0;
   const activeFilterMeta = FILTER_TABS.find((t) => t.id === filter);
+  const islandStreetLabel = focusedIsland?.streetNames[0] ?? "this";
 
   return (
     <section className="board-section" aria-label="Neighborhood notices">
@@ -117,7 +127,27 @@ export function BoardView({
         <p className="board-legend">Amber edge: sorted on a phone, no signal needed</p>
       )}
 
-      {situationBrief}
+      {focusedIsland && (
+        <div className="island-filter-bar" role="region" aria-label="Focused cut-off street">
+          <span>Showing {islandStreetLabel} cut-off area</span>
+          {onClearFocusedIsland && (
+            <button type="button" className="btn-text" onClick={onClearFocusedIsland}>
+              Show all
+            </button>
+          )}
+        </div>
+      )}
+
+      {focusedDeadlineIds && (
+        <div className="island-filter-bar" role="region" aria-label="Filtered deadline notices">
+          <span>Showing {focusedDeadlineIds.size} urgent deadlines</span>
+          {onClearFocusedDeadlines && (
+            <button type="button" className="btn-text" onClick={onClearFocusedDeadlines}>
+              Show all
+            </button>
+          )}
+        </div>
+      )}
 
       {loading && cards.length === 0 && pendingPosts.length === 0 && (
         <p className="board-status-line" aria-busy="true">

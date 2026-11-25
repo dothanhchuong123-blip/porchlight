@@ -1,0 +1,4 @@
+strategy,trials,critical_windows_saved_pct,needs_served_pct,hazard_collisions,hazard_collisions_avoided,mean_dtn_delay_min,mean_solver_runtime_ms,p95_solver_runtime_ms
+"Baseline A (Naive Euclidean)",30,66.1,69.9,395,0,90.9,0.07,0.17
+"Baseline B (Hazard-Aware Greedy)",30,64.9,65.5,0,395,95.7,0.77,2.22
+"Ours (Porchlight Physics)",30,72.5,74.8,0,395,33.5,1.76,2.93

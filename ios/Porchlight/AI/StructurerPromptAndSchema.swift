@@ -29,8 +29,41 @@ Output: {"items":[{"kind":"need","category":"medical","urgency":"critical","summ
 
 Input: "Bridge on the road by the creek is washed out, passable only on foot."
 Known streets: Bee Tree Road, Park Street, Whitson Avenue
-Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Bridge on the road by the creek washed out, foot traffic only","peopleCount":null,"locationHint":"the road by the creek","street":"Bee Tree Road","quote":"Bridge on the road by the creek is washed out"}]}
-"""#
+Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Bridge on the road by the creek washed out, foot traffic only","peopleCount":null,"locationHint":"the road by the creek","street":"Bee Tree Road","quote":"Bridge on the road by the creek is washed out","hazard":{"blockage":"vehicle_only","quote":"washed out, passable only on foot"},"deadline":null,"supplyCapability":null}]}
+"""# + "\n\n" + PhysicsValidator.promptFragment
+}
+
+@Generable
+struct CardHazardGenerationOutput: Sendable {
+    @Guide(description: "Road blockage severity", .anyOf(["vehicle_only", "impassable_all", "live_wire_avoid"]))
+    var blockage: String
+
+    @Guide(description: "Exact verbatim substring from the note describing the blockage")
+    var quote: String
+}
+
+@Generable
+struct CardDeadlineGenerationOutput: Sendable {
+    @Guide(description: "Explicit numeric hours remaining stated in the note")
+    var hoursRemaining: Double
+
+    @Guide(description: "Short label of expiring resource, max 40 chars")
+    var resourceLabel: String
+
+    @Guide(description: "Exact verbatim substring containing the duration")
+    var quote: String
+}
+
+@Generable
+struct CardSupplyCapabilityGenerationOutput: Sendable {
+    @Guide(description: "Short supply item label, max 40 chars")
+    var item: String
+
+    @Guide(description: "Integer capacity count >= 1")
+    var capacityCount: Int
+
+    @Guide(description: "Exact verbatim substring stating capacity")
+    var quote: String
 }
 
 /// Mirrors `cardItemSchema` in web/src/lib/structurer.ts for Firebase AI Logic `GenerativeModelSession`.
@@ -62,6 +95,15 @@ struct CardItemGenerationOutput: Sendable {
 
     @Guide(description: "Shortest exact phrase copied from the message that states this item, max 60 characters")
     var quote: String?
+
+    @Guide(description: "Optional road/bridge/wire blockage if explicitly stated, else null")
+    var hazard: CardHazardGenerationOutput?
+
+    @Guide(description: "Optional explicit remaining duration stated in the message, else null")
+    var deadline: CardDeadlineGenerationOutput?
+
+    @Guide(description: "Optional concrete offer capacity or bridge gear, else null")
+    var supplyCapability: CardSupplyCapabilityGenerationOutput?
 }
 
 /// Mirrors `multiCardSchema` in web/src/lib/structurer.ts (1 to 4 items).

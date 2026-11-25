@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./firebase", () => ({ db: {} }));
 
-import { parseCardDoc, parsePostDoc } from "./boardRepo";
+import { parseCalibrationProfileDoc, parseCardDoc, parsePostDoc } from "./boardRepo";
 
 describe("parsePostDoc", () => {
   const basePost = {
@@ -167,5 +167,76 @@ describe("parseCardDoc", () => {
       capacityCount: 3,
       quote: "can power 3 fridges",
     });
+  });
+});
+
+describe("parseCalibrationProfileDoc", () => {
+  it("accepts a valid calibration document with patches and criticalRecall", () => {
+    const parsed = parseCalibrationProfileDoc("gemini-nano", {
+      modelFamily: "gemini-nano",
+      version: 2,
+      targetAlpha: 0.05,
+      threshold: 0.44,
+      sampleCount: 15,
+      isWarmStart: false,
+      empiricalRisk: 0.04,
+      onDeviceCoverage: 0.87,
+      criticalRecall: 0.96,
+      patches: [
+        {
+          patternLabel: "Medical power outage is critical",
+          syntheticExampleInput: "Medical fridge lost battery power on Pine Ave",
+          expectedKind: "need",
+          expectedCategory: "medical",
+          expectedUrgency: "critical",
+          rationale: "Medicine refrigeration failure requires immediate priority.",
+        },
+      ],
+      updatedAtMs: 1_732_500_000_000,
+      signerUid: "u-coord",
+      signerKey: "abcKey==",
+      sig: "xyzSig==",
+    });
+
+    expect(parsed).not.toBeNull();
+    expect(parsed?.modelFamily).toBe("gemini-nano");
+    expect(parsed?.version).toBe(2);
+    expect(parsed?.criticalRecall).toBe(0.96);
+    expect(parsed?.patches).toHaveLength(1);
+  });
+
+  it("rejects malformed calibration docs with invalid version, modelFamily, or missing signature", () => {
+    expect(parseCalibrationProfileDoc("unknown-model", { version: 1 })).toBeNull();
+    expect(
+      parseCalibrationProfileDoc("gemini-nano", {
+        modelFamily: "gemini-nano",
+        version: 0,
+        targetAlpha: 0.05,
+        threshold: 0.5,
+        sampleCount: 5,
+        isWarmStart: true,
+        empiricalRisk: 0,
+        onDeviceCoverage: 1,
+        updatedAtMs: 1000,
+        signerUid: "u-1",
+        signerKey: "k",
+        sig: "s",
+      }),
+    ).toBeNull();
+    expect(
+      parseCalibrationProfileDoc("gemini-nano", {
+        modelFamily: "gemini-nano",
+        version: 1,
+        targetAlpha: 0.05,
+        threshold: 0.5,
+        sampleCount: 5,
+        isWarmStart: true,
+        empiricalRisk: 0,
+        onDeviceCoverage: 1,
+        updatedAtMs: 1000,
+        signerUid: "u-1",
+        signerKey: "k",
+      }),
+    ).toBeNull();
   });
 });

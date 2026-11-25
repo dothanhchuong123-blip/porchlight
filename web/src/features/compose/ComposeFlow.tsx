@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -10,6 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import type { NonConformityResult } from "../../lib/conformal";
 import { formatPlace, getMarginBadge, NO_STREET_LABEL, streetOf } from "../../lib/display";
 import { checkDuplicateForDraft, type DuplicateMatch } from "../../lib/duplicates";
 import {
@@ -38,6 +40,7 @@ import {
   CATEGORIES,
   KINDS,
   URGENCIES,
+  type CalibrationProfileDoc,
   type CardDoc,
   type Category,
   type GeoPoint,
@@ -204,6 +207,8 @@ export interface ComposeFlowProps {
   map?: MapWithOptionalCenter | null;
   displayName: string;
   onEditName: () => void;
+  onSaveName?: (name: string) => Promise<void> | void;
+  resetSignal?: number;
   draftText: string;
   onDraftTextChange: (next: string) => void;
   onDeviceStatus: OnDeviceStatus | null;
@@ -211,6 +216,9 @@ export interface ComposeFlowProps {
   isOnline: boolean;
   simulatedOffline: boolean;
   forceCloud?: boolean;
+  calibrationProfile?: CalibrationProfileDoc | null;
+  conformalEnabled?: boolean;
+  onLatestConformalResult?: (res: NonConformityResult | null, rawText: string) => void;
   authorReady: boolean;
   onStartOptimistic: (item: OptimisticStructuringItem) => void;
   onUpdateOptimistic: (tempId: string, patch: Partial<OptimisticStructuringItem>) => void;
@@ -232,6 +240,8 @@ export function ComposeFlow({
   map = null,
   displayName,
   onEditName,
+  onSaveName,
+  resetSignal = 0,
   draftText,
   onDraftTextChange,
   onDeviceStatus,
@@ -239,6 +249,9 @@ export function ComposeFlow({
   isOnline,
   simulatedOffline,
   forceCloud = false,
+  calibrationProfile = null,
+  conformalEnabled = true,
+  onLatestConformalResult,
   authorReady,
   onStartOptimistic,
   onUpdateOptimistic,
@@ -249,6 +262,7 @@ export function ComposeFlow({
   onStepChange,
 }: ComposeFlowProps) {
   const headingId = useId();
+  const nameInputId = useId();
   const textareaId = useId();
   const hintId = useId();
   const errorId = useId();
@@ -264,6 +278,7 @@ export function ComposeFlow({
   const lastPreparedPhotoRef = useRef<PreparedPhoto | null>(null);
   const photoPreviewUrlRef = useRef<string | null>(null);
 
+  const [optionalName, setOptionalName] = useState("");
   const [step, setStep] = useState<ComposeStep>("write");
   const [structuringText, setStructuringText] = useState("");
   const [structuringLabel, setStructuringLabel] = useState("Sorting in the cloud…");
@@ -333,7 +348,7 @@ export function ComposeFlow({
   const trimmed = draftText.trim();
   const charCount = draftText.length;
 
-  function clearPhotoState() {
+  const clearPhotoState = useCallback(() => {
     readAbortRef.current?.abort();
     readAbortRef.current = null;
     revokePhotoPreview(photoPreviewUrlRef.current);
@@ -346,7 +361,33 @@ export function ComposeFlow({
     setReadLatencyMs(null);
     setTranscriptNotes([]);
     setPhotoNotice(null);
-  }
+  }, []);
+
+  const resetComposeSession = useCallback(() => {
+    sortAttemptIdRef.current += 1;
+    reviewSessionIdRef.current += 1;
+    if (activeTempId) {
+      onClearOptimistic(activeTempId);
+      setActiveTempId(null);
+    }
+    clearPhotoState();
+    setReview(null);
+    setDuplicateByKey({});
+    setDismissedDuplicates({});
+    setEditingKeys([]);
+    setActiveItemKey(null);
+    setFormError(null);
+    setGpsDeniedNote(null);
+    setSortSource(null);
+    setStructuringText("");
+    setStep("write");
+  }, [activeTempId, clearPhotoState, onClearOptimistic]);
+
+  useEffect(() => {
+    if (resetSignal > 0) {
+      resetComposeSession();
+    }
+  }, [resetSignal, resetComposeSession]);
 
   async function runPhotoRead(prepared: PreparedPhoto) {
     readAbortRef.current?.abort();
@@ -538,6 +579,10 @@ export function ComposeFlow({
       return;
     }
 
+    if (!displayName.trim() && optionalName.trim()) {
+      void onSaveName?.(optionalName.trim());
+    }
+
     const decision = routeNote({
       text: trimmed,
       onDeviceStatus: effectiveStatus,
@@ -578,6 +623,10 @@ export function ComposeFlow({
       return;
     }
 
+    if (!displayName.trim() && optionalName.trim()) {
+      void onSaveName?.(optionalName.trim());
+    }
+
     const tempId = `opt-${Date.now()}`;
     const routeTarget: "on_device" | "cloud" =
       decision.route === "on_device" ? "on_device" : "cloud";
@@ -591,7 +640,7 @@ export function ComposeFlow({
     setActiveTempId(tempId);
     setStructuringText(trimmed);
     setStructuringLabel(statusText);
-    setSortSource(routeTarget === "on_device" && effectiveOnline ? null : routeTarget);
+    setSortSource(routeTarget);
     sortStartedAt.current = performance.now();
     setStep("structuring");
     sortAttemptIdRef.current += 1;
@@ -610,12 +659,25 @@ export function ComposeFlow({
         decision,
         allowCloudFallback: effectiveOnline,
         knownStreets,
+        calibrationProfile,
+        conformalEnabled,
+        onConformalDeferral: () => {
+          if (sortAttemptIdRef.current !== attemptId) return;
+          setSortSource("cloud");
+          setStructuringLabel("This phone wasn't sure — asking the cloud");
+        },
       }),
       gpsPromise,
     ]);
 
     if (sortAttemptIdRef.current !== attemptId) {
       return;
+    }
+
+    if (result.status === "structured") {
+      onLatestConformalResult?.(result.nonConformity ?? null, trimmed);
+    } else {
+      onLatestConformalResult?.(null, trimmed);
     }
 
     if (gpsResult.denied) {
@@ -697,6 +759,9 @@ export function ComposeFlow({
     if (!authorReady) {
       setFormError("Still connecting to the board. Try again in a moment.");
       return;
+    }
+    if (!displayName.trim() && optionalName.trim()) {
+      void onSaveName?.(optionalName.trim());
     }
 
     const decisions = confirmedNotes.map((noteText) =>
@@ -807,6 +872,13 @@ export function ComposeFlow({
           decision: d,
           allowCloudFallback: effectiveOnline,
           knownStreets,
+          calibrationProfile,
+          conformalEnabled,
+          onConformalDeferral: () => {
+            if (sortAttemptIdRef.current !== attemptId) return;
+            setSortSource("cloud");
+            setStructuringLabel("This phone wasn't sure — asking the cloud");
+          },
         });
         results.push(res);
       }
@@ -817,6 +889,8 @@ export function ComposeFlow({
             decision: decisions[i],
             allowCloudFallback: effectiveOnline,
             knownStreets,
+            calibrationProfile,
+            conformalEnabled,
           }),
         ),
       );
@@ -1126,9 +1200,25 @@ export function ComposeFlow({
           <div className="compose-engine" data-source={previewDecision.route}>
             {routePreviewText}
           </div>
-          <button type="button" className="compose-author-link" onClick={onEditName}>
-            {displayName || "Neighbor"} · change
-          </button>
+          {displayName.trim() ? (
+            <button type="button" className="compose-author-link" onClick={onEditName}>
+              {displayName} · change
+            </button>
+          ) : (
+            <div className="field-group">
+              <label htmlFor={nameInputId} className="field-label">
+                Your name (optional)
+              </label>
+              <input
+                id={nameInputId}
+                type="text"
+                maxLength={40}
+                value={optionalName}
+                onChange={(event) => setOptionalName(event.target.value)}
+                placeholder="Neighbor"
+              />
+            </div>
+          )}
           {isDragOver && (
             <p className="compose-photo-cue" role="status">
               Drop a photo to read it
@@ -1219,7 +1309,7 @@ export function ComposeFlow({
             ) : (
               <>
                 <span className="compose-gps-toggle__state">Add my location</span>
-                <span className="compose-gps-toggle__action">GPS works without signal</span>
+                <span className="compose-gps-toggle__action">Location works without signal</span>
               </>
             )}
           </button>
@@ -1421,7 +1511,7 @@ export function ComposeFlow({
                 ) : (
                   <>
                     <span className="compose-gps-toggle__state">Add my location</span>
-                    <span className="compose-gps-toggle__action">GPS works without signal</span>
+                    <span className="compose-gps-toggle__action">Location works without signal</span>
                   </>
                 )}
               </button>
@@ -1502,7 +1592,11 @@ export function ComposeFlow({
           {review.inputKind === "typed" && review.groups[0] && (
             <p className="compose-engine" data-source={review.groups[0].aiSource}>
               {review.groups[0].aiSource === "on_device"
-                ? "This phone sorted your note."
+                ? review.groups[0].items.some((i) => i.needsSecondCheck)
+                  ? !effectiveOnline
+                    ? "Posted from this phone. Marked for a second look."
+                    : "This phone sorted your note · marked for a second look."
+                  : "This phone sorted your note."
                 : "The cloud sorted your note."}
             </p>
           )}
@@ -1609,10 +1703,35 @@ export function ComposeFlow({
                         </div>
                         <p className="notice-row__summary">{item.quote ? `“${item.quote}”` : item.summary}</p>
                         <p className="review-item__meta">
-                          <b>{displayName || "Neighbor"}</b>
+                          <b>{displayName.trim() || optionalName.trim() || "Neighbor"}</b>
                           {formatPlace(item.locationHint, item.street) ? ` · ${formatPlace(item.locationHint, item.street)}` : ""}
                           {item.peopleCount ? ` · ${item.peopleCount} ${item.peopleCount === 1 ? "person" : "people"}` : ""}
                         </p>
+                        {(() => {
+                          const lines: Array<{ prefix: string; quote: string }> = [];
+                          if (item.hazard) {
+                            lines.push({ prefix: "Road", quote: item.hazard.quote });
+                          }
+                          if (item.deadline) {
+                            const h = Math.max(0.1, item.deadline.hoursRemaining);
+                            const hStr = h.toFixed(1).replace(/\.0$/, "");
+                            lines.push({
+                              prefix: `Clock · ~${hStr}h left (${item.deadline.resourceLabel})`,
+                              quote: item.deadline.quote,
+                            });
+                          }
+                          if (item.supplyCapability && lines.length < 2) {
+                            lines.push({
+                              prefix: `Can share · ${item.supplyCapability.capacityCount}× ${item.supplyCapability.item}`,
+                              quote: item.supplyCapability.quote,
+                            });
+                          }
+                          return lines.slice(0, 2).map((line, lineIdx) => (
+                            <p key={lineIdx} className="review-item__physics">
+                              {line.prefix} · <q>{line.quote}</q>
+                            </p>
+                          ));
+                        })()}
 
                         {dupMatch && !isDupDismissed && (
                           <div

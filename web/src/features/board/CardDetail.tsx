@@ -1,33 +1,41 @@
-import { useEffect, useId, useState } from "react";
-import { verifyCardSignatures, type CardSignatureStatus } from "../../lib/cardCrypto";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
+  getCachedCardSignatureStatus,
+  verifyCardSignatures,
+  type CardSignatureStatus,
+} from "../../lib/cardCrypto";
+import {
+  buildChainOfHands,
   findPossibleMatch,
-  formatCarriedBy,
-  formatPlaceLabel,
+  formatDisplayPlaceLabel,
+  formatDisplayRawText,
   getKindVerb,
   getMarginBadge,
-  humanizeRouteCode,
   NO_STREET_LABEL,
   streetOf,
 } from "../../lib/display";
 import {
   CATEGORY_LABELS,
-  formatLatency,
   formatRelativeTime,
   KIND_LABELS,
   STATUS_LABELS,
+  URGENCY_LABELS,
 } from "../../lib/format";
 import { findMarks } from "../../lib/marks";
 import type { Placement } from "../../lib/placement";
+import { evaluateSurvivalClock } from "../../lib/survivalClock";
 import {
-  CARD_STATUSES,
   type CardDoc,
+  type CardHazardBlockage,
   type CardStatus,
   type PostDoc,
   type ReviewDoc,
 } from "../../lib/types";
-import type { SelectedItem } from "./BoardView";
 import { SecondOpinionBlock } from "./SecondOpinionBlock";
+
+export type SelectedItem =
+  | { type: "card"; card: CardDoc }
+  | { type: "pending"; post: PostDoc };
 
 export interface CardDetailProps {
   selected: SelectedItem;
@@ -38,14 +46,28 @@ export interface CardDetailProps {
   streetName?: string | null;
   matchDistanceM?: number | null;
   extraReports?: readonly CardDoc[];
-  review?: ReviewDoc | null;
+  review?: ReviewDoc;
   currentUid: string | null;
+  isPinnedToRound?: boolean;
+  onTogglePinToRound?: (cardId: string) => void;
   onSelectCard?: (card: CardDoc) => void;
-  onUpdateStatus: (card: CardDoc, nextStatus: CardStatus) => Promise<void>;
+  onUpdateStatus: (card: CardDoc, status: CardStatus) => Promise<void>;
   onAcceptReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onDismissReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
+  onOpenWalkingRound?: () => void;
   onClose: () => void;
   headingId?: string;
+}
+
+function hazardActionText(blockage: CardHazardBlockage): string {
+  switch (blockage) {
+    case "live_wire_avoid":
+      return "Keep clear · live wire";
+    case "impassable_all":
+      return "Road closed";
+    case "vehicle_only":
+      return "Foot only past here";
+  }
 }
 
 export function CardDetail({
@@ -59,6 +81,8 @@ export function CardDetail({
   extraReports,
   review,
   currentUid,
+  isPinnedToRound = false,
+  onTogglePinToRound,
   onSelectCard,
   onUpdateStatus,
   onAcceptReview,
@@ -66,21 +90,31 @@ export function CardDetail({
   onClose,
   headingId,
 }: CardDetailProps) {
-  const generatedHeadingId = useId();
-  const titleId = headingId ?? generatedHeadingId;
+  const generatedId = useId();
+  const titleId = headingId ?? generatedId;
+  const [sigResult, setSigResult] = useState<{ key: string; status: CardSignatureStatus } | null>(
+    null,
+  );
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const activeCard = selected.type === "card" ? selected.card : null;
-  const activeSigKey = activeCard
-    ? `${activeCard.id}|${activeCard.sig ?? ""}|${activeCard.sortedBySig ?? ""}|${activeCard.status}`
-    : null;
-  const [sigResult, setSigResult] = useState<{
-    key: string;
-    status: CardSignatureStatus;
-  } | null>(null);
 
   useEffect(() => {
-    if (!activeCard || !activeSigKey || (!activeCard.sig && !activeCard.sortedBySig)) {
-      return;
-    }
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, [activeCard?.id]);
+
+  const activeSigKey = activeCard
+    ? `${activeCard.id}:${activeCard.authorKey ?? ""}:${activeCard.sig ?? ""}:${activeCard.sortedByKey ?? ""}:${activeCard.sortedBySig ?? ""}`
+    : null;
+
+  const cachedSig = useMemo(
+    () => (activeCard ? getCachedCardSignatureStatus(activeCard) : null),
+    [activeCard],
+  );
+
+  useEffect(() => {
+    if (!activeCard || !activeSigKey || cachedSig) return;
     let cancelled = false;
     void verifyCardSignatures(activeCard).then((status) => {
       if (!cancelled) setSigResult({ key: activeSigKey, status });
@@ -88,25 +122,20 @@ export function CardDetail({
     return () => {
       cancelled = true;
     };
-  }, [activeCard, activeSigKey]);
+  }, [activeCard, activeSigKey, cachedSig]);
 
   const sigStatus =
-    activeSigKey && sigResult?.key === activeSigKey ? sigResult.status : null;
+    cachedSig ?? (activeSigKey && sigResult?.key === activeSigKey ? sigResult.status : null);
 
   if (selected.type === "pending") {
     const pendingPost: PostDoc = selected.post;
-    const isPendingAuthor = currentUid !== null && pendingPost.authorUid === currentUid;
     const isPhotoPending = pendingPost.inputKind === "photo";
-    const pendingReadBy =
-      pendingPost.readBy === "on_device"
-        ? `${isPendingAuthor ? "This phone" : `${pendingPost.authorName}'s phone`}`
-        : "The cloud";
     return (
       <div className="detail-stack">
         <div className="detail-top">
           <div className="detail-meta-head">
             <span className="notice-row__margin margin--calm">Saved note</span>
-            <span className="notice-row__kind">Waiting to be sorted</span>
+            <span className="notice-row__kind">Waiting for a signal</span>
           </div>
           <button type="button" className="btn-text" onClick={onClose}>
             Close
@@ -118,67 +147,54 @@ export function CardDetail({
         </h2>
 
         <p className="detail-author">
-          Posted by {pendingPost.authorName} · {formatRelativeTime(pendingPost.clientCreatedAt)}
+          Posted by {pendingPost.authorName} · {formatRelativeTime(pendingPost.clientCreatedAt, nowMs)}
         </p>
 
         <div className="quoted-note quoted-note--strong">
           <span className="quoted-note__label">
-            {isPhotoPending ? "From a photo of a paper note" : "What they wrote"}
+            {isPhotoPending ? "From a photo of a paper note" : "Their words"}
           </span>
-          <p>{pendingPost.rawText}</p>
+          <p>{formatDisplayRawText(pendingPost.rawText)}</p>
         </div>
 
-        <details className="detail-details">
-          <summary>How this was processed</summary>
-          <dl className="detail-dl">
-            {isPhotoPending && pendingPost.readBy && (
-              <>
-                <dt>Read by</dt>
-                <dd>{pendingReadBy}</dd>
-              </>
-            )}
-            <dt>Sorted by</dt>
-            <dd>Waiting for signal (cloud)</dd>
-            <dt>Why</dt>
-            <dd>{humanizeRouteCode(pendingPost.routeCode)}</dd>
-            <dt>Sync</dt>
-            <dd>
-              {pendingPost.hasPendingWrites ? "Not sent yet, no signal" : "Sent to the board"}
+        <dl className="kv-list">
+          <div className="kv-row">
+            <dt className="kv-k">Board</dt>
+            <dd className="kv-v">
+              {pendingPost.hasPendingWrites ? "Waiting on this phone to send" : "On shared board"}
             </dd>
-          </dl>
-        </details>
+          </div>
+        </dl>
       </div>
     );
   }
 
   const card: CardDoc = selected.card;
   const isAuthor = currentUid !== null && card.authorUid === currentUid;
-  const carriedBy = formatCarriedBy(card);
   const badge = getMarginBadge(card);
   const verb = getKindVerb(card.kind);
   const categoryWord = CATEGORY_LABELS[card.category].toLowerCase();
-  const placeLabel = formatPlaceLabel(card, placement ?? null, streetName);
+  const placeLabel = formatDisplayPlaceLabel(card, placement ?? null, streetName);
   const match = allCards ? findPossibleMatch(card, allCards) : null;
   const matchPlace = match
     ? match.locationHint ??
       (streetOf(match.locationHint) !== NO_STREET_LABEL ? streetOf(match.locationHint) : null)
     : null;
-  const segments = findMarks(card.rawText, [{ quote: null, locationHint: card.locationHint }]);
+  const displayRaw = formatDisplayRawText(card.rawText);
+  const segments = findMarks(displayRaw, [{ quote: null, locationHint: card.locationHint }]);
   const placeClass =
     card.aiSource === "on_device" ? "quoted-note__place--device" : "quoted-note__place--cloud";
-  const formattedLatency = formatLatency(card.latencyMs);
-  const sortedBy =
-    card.aiSource === "on_device"
-      ? card.sortedByName?.trim()
-        ? `${card.sortedByName.trim()} (nearby device)`
-        : `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
-      : card.modelVersion ? `The cloud (${card.modelVersion})` : "The cloud";
-
   const isPhoto = post?.inputKind === "photo";
-  const readByLabel =
-    post?.readBy === "on_device"
-      ? `${isAuthor ? "This phone" : `${card.authorName}'s phone`}`
-      : "The cloud";
+  const survival = card.status === "resolved" ? null : evaluateSurvivalClock(card, nowMs);
+  const isUrgentClock = survival?.state === "imminent" || survival?.state === "overdue";
+
+  const chain = buildChainOfHands(card, {
+    post,
+    review,
+    sigStatus,
+    viewerUid: currentUid,
+    nowMs,
+  });
 
   return (
     <div className="detail-stack" data-source={card.aiSource}>
@@ -203,9 +219,6 @@ export function CardDetail({
           <span className={`notice-row__margin margin--${badge.tone}`}>{badge.word}</span>
           <span className="notice-row__kind">
             <strong>{verb}</strong> {categoryWord}
-            {card.peopleCount !== null && card.peopleCount > 1
-              ? ` · ${card.peopleCount} people`
-              : ""}
           </span>
         </div>
         <button type="button" className="btn-text" onClick={onClose}>
@@ -218,20 +231,12 @@ export function CardDetail({
       </h2>
 
       <p className="detail-place">
-        {placeLabel}
-        {card.peopleCount !== null
-          ? ` · ${card.peopleCount} ${card.peopleCount === 1 ? "person" : "people"}`
-          : ""}
-      </p>
-
-      <p className="detail-author">
-        Posted by {card.authorName} · {formatRelativeTime(card.clientCreatedAt)}
-        {carriedBy ? ` · ${carriedBy}` : ""}
+        {placeLabel} · {formatRelativeTime(card.clientCreatedAt, nowMs)}
       </p>
 
       <div className="quoted-note quoted-note--strong">
         <span className="quoted-note__label">
-          {isPhoto ? `Copied from a paper note by ${card.authorName}` : "What they wrote"}
+          {isPhoto ? `Copied from a paper note by ${card.authorName}` : "Their words"}
         </span>
         <p>
           {segments.map((seg, i) =>
@@ -244,6 +249,74 @@ export function CardDetail({
             ),
           )}
         </p>
+      </div>
+
+      {sigStatus?.hasFailure && (
+        <p className="detail-sig--invalid" role="alert">
+          Signature check did not match — check with the neighbor in person before acting.
+        </p>
+      )}
+
+      <div className="field-group">
+        <h3 className="walking-round-subhead">What this phone read</h3>
+        <dl className="kv-list">
+          <div className="kv-row">
+            <dt className="kv-k">Kind</dt>
+            <dd className="kv-v">
+              {KIND_LABELS[card.kind]} · {CATEGORY_LABELS[card.category]}
+            </dd>
+          </div>
+          <div className="kv-row">
+            <dt className="kv-k">Urgency</dt>
+            <dd className={`kv-v${card.urgency === "critical" ? " crit" : ""}`}>
+              {URGENCY_LABELS[card.urgency]} · {STATUS_LABELS[card.status]}
+            </dd>
+          </div>
+          {card.peopleCount !== null && (
+            <div className="kv-row">
+              <dt className="kv-k">People</dt>
+              <dd className="kv-v">
+                {card.peopleCount} {card.peopleCount === 1 ? "person" : "people"}
+              </dd>
+            </div>
+          )}
+          <div className="kv-row">
+            <dt className="kv-k">Street</dt>
+            <dd className="kv-v">
+              {placeLabel}
+              {card.locationHint && card.locationHint !== placeLabel ? (
+                <span className="kv-quote"> · “{card.locationHint}”</span>
+              ) : null}
+            </dd>
+          </div>
+          {survival && survival.state !== "none" && survival.label && (
+            <div className="kv-row">
+              <dt className="kv-k">Clock</dt>
+              <dd className={`kv-v${isUrgentClock ? " crit" : ""}`}>
+                {survival.label}
+                {card.deadline?.quote ? <span className="kv-quote"> · “{card.deadline.quote}”</span> : null}
+              </dd>
+            </div>
+          )}
+          {card.hazard && card.status !== "resolved" && (
+            <div className="kv-row">
+              <dt className="kv-k">Road</dt>
+              <dd className={`kv-v${card.hazard.blockage !== "vehicle_only" ? " crit" : ""}`}>
+                {hazardActionText(card.hazard.blockage)}
+                <span className="kv-quote"> · “{card.hazard.quote}”</span>
+              </dd>
+            </div>
+          )}
+          {card.supplyCapability && (
+            <div className="kv-row">
+              <dt className="kv-k">Can share</dt>
+              <dd className="kv-v">
+                {card.supplyCapability.capacityCount}× {card.supplyCapability.item}
+                <span className="kv-quote"> · “{card.supplyCapability.quote}”</span>
+              </dd>
+            </div>
+          )}
+        </dl>
       </div>
 
       {match && onSelectCard && (
@@ -272,12 +345,37 @@ export function CardDetail({
           <ul className="extra-reports__list" role="list">
             {extraReports.map((report) => (
               <li key={report.id} className="extra-reports__item">
-                {report.authorName} · {formatRelativeTime(report.clientCreatedAt)}: "{report.rawText}"
+                {report.authorName} · {formatRelativeTime(report.clientCreatedAt, nowMs)}: “
+                {formatDisplayRawText(report.rawText)}”
               </li>
             ))}
           </ul>
         </div>
       )}
+
+      <div className="field-group">
+        <h3 className="walking-round-subhead">Chain of hands</h3>
+        {chain.hasFailure && (
+          <p className="detail-sig--invalid" role="alert">
+            Signature check did not match — check with the neighbor in person before acting.
+          </p>
+        )}
+        {chain.compact ? (
+          <div className="chain-summary">
+            {chain.steps.map((s) => (
+              <p key={s.id}>{s.detail}</p>
+            ))}
+          </div>
+        ) : (
+          <ol className="chain" role="list">
+            {chain.steps.map((s) => (
+              <li key={s.id} className={s.tone !== "neutral" ? s.tone : undefined}>
+                {s.detail}
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
 
       <SecondOpinionBlock
         card={card}
@@ -287,87 +385,56 @@ export function CardDetail({
         onDismissReview={onDismissReview}
       />
 
-      {isAuthor ? (
+      {Boolean(card.needsSecondCheck) && (!review || review.state !== "done") && (
+        <p className="detail-author">Marked for a second look when online.</p>
+      )}
+
+      {currentUid !== null ? (
         <div className="field-group">
           <span className="field-label">Status</span>
           <div className="segmented" role="group" aria-label="Notice status">
-            {CARD_STATUSES.map((statusOption) => (
+            {card.status !== "open" && (
               <button
-                key={statusOption}
                 type="button"
                 className="segmented__btn"
-                aria-pressed={card.status === statusOption}
-                onClick={() => void onUpdateStatus(card, statusOption)}
+                onClick={() => void onUpdateStatus(card, "open")}
               >
-                {STATUS_LABELS[statusOption]}
+                Reopen
               </button>
-            ))}
+            )}
+            <button
+              type="button"
+              className="segmented__btn"
+              aria-pressed={card.status === "matched"}
+              onClick={() => void onUpdateStatus(card, "matched")}
+            >
+              Mark matched
+            </button>
+            <button
+              type="button"
+              className="segmented__btn"
+              aria-pressed={card.status === "resolved"}
+              onClick={() => void onUpdateStatus(card, "resolved")}
+            >
+              Mark resolved
+            </button>
           </div>
         </div>
       ) : (
         <p className="detail-author">Status: {STATUS_LABELS[card.status]}</p>
       )}
 
-      <details className="detail-details">
-        <summary>How this was processed</summary>
-        <dl className="detail-dl">
-          {isPhoto && post?.readBy && (
-            <>
-              <dt>Read by</dt>
-              <dd>{readByLabel}</dd>
-            </>
-          )}
-          <dt>Sorted by</dt>
-          <dd>{sortedBy}</dd>
-          <dt>Why</dt>
-          <dd>{humanizeRouteCode(card.routeCode)}</dd>
-          <dt>Time</dt>
-          <dd className="tabular">{formattedLatency ?? "n/a"}</dd>
-          <dt>Fallback</dt>
-          <dd>
-            {card.routeCode === "cloud_retry_invalid_output"
-              ? "Phone's answer didn't check out, so we asked the cloud"
-              : card.fallbackReason ?? "none"}
-          </dd>
-          <dt>Sync</dt>
-          <dd>{card.hasPendingWrites ? "Not sent yet, no signal" : "Sent to the board"}</dd>
-          {carriedBy && (
-            <>
-              <dt>Carried by</dt>
-              <dd>{carriedBy}</dd>
-            </>
-          )}
-          {card.street && (
-            <>
-              <dt>Street</dt>
-              <dd>
-                Street matched: {card.street}
-                {card.locationHint ? ` (from '${card.locationHint}')` : ""}
-              </dd>
-            </>
-          )}
-          {card.modelVersion && (
-            <>
-              <dt>Model</dt>
-              <dd>{card.modelVersion}</dd>
-            </>
-          )}
-          {review?.model && (
-            <>
-              <dt>Review</dt>
-              <dd>{review.model}</dd>
-            </>
-          )}
-          {sigStatus && sigStatus.summary !== "Unsigned" && (
-            <>
-              <dt>Signatures</dt>
-              <dd className={sigStatus.hasFailure ? "detail-sig--invalid" : undefined}>
-                {sigStatus.summary}
-              </dd>
-            </>
-          )}
-        </dl>
-      </details>
+      {onTogglePinToRound && card.status !== "resolved" && (
+        <button
+          type="button"
+          className="callout-row"
+          aria-pressed={isPinnedToRound}
+          onClick={() => onTogglePinToRound(card.id)}
+        >
+          <span>{isPinnedToRound ? "In your round" : "Add to my round"}</span>
+          <span>{isPinnedToRound ? "Tap to remove" : "Priority stop"}</span>
+        </button>
+      )}
     </div>
   );
 }

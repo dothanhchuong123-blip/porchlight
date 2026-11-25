@@ -83,8 +83,10 @@ function getSystemPrefersDark(): boolean {
 
 export interface ThemePreferenceState {
   resolvedScheme: ColorScheme;
+  themeOverride: ColorScheme | null;
   isOverridden: boolean;
   lockedByUrl: boolean;
+  setThemeOverride: (next: ColorScheme | null) => void;
   toggleTheme: () => void;
 }
 
@@ -125,6 +127,16 @@ export function useThemePreference(urlThemeOverride: ColorScheme | null): ThemeP
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  const setThemeOverride = useCallback(
+    (nextOverride: ColorScheme | null) => {
+      if (urlThemeOverride !== null) return;
+      writeStoredThemeOverride(nextOverride);
+      setStoredOverride(nextOverride);
+      applyThemeToDocument(nextOverride);
+    },
+    [urlThemeOverride],
+  );
+
   const toggleTheme = useCallback(() => {
     if (urlThemeOverride !== null) return;
     const nextOverride = computeNextThemeOverride(storedOverride, systemPrefersDark);
@@ -138,8 +150,10 @@ export function useThemePreference(urlThemeOverride: ColorScheme | null): ThemeP
 
   return {
     resolvedScheme,
+    themeOverride: effectiveOverride,
     isOverridden: effectiveOverride !== null,
     lockedByUrl,
+    setThemeOverride,
     toggleTheme,
   };
 }

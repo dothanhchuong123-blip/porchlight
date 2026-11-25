@@ -17,17 +17,26 @@ import {
   writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
+import { signCardPayload } from "./cardCrypto";
+import { verifyCalibrationProfileSignature } from "./conformal";
+import { canClaimDistillationLease } from "./distiller";
 import { db } from "./firebase";
 import { formatBoardName } from "./format";
 import { decodeMapV1, type DecodedMap, type EncodedMapV1 } from "./mapdata";
 import type { PendingQueueStore } from "./pendingQueue";
-import { canClaimReview, type ReviewStore } from "./review";
+import {
+  canClaimReview,
+  type CalibrationDistillationStore,
+  type ReviewStore,
+} from "./review";
 import {
   AI_SOURCES,
+  CALIBRATION_CLAIM_STATES,
   CARD_HAZARD_BLOCKAGES,
   CARD_STATUSES,
   CATEGORIES,
   KINDS,
+  MODEL_FAMILIES,
   REVIEW_FIELDS,
   REVIEW_OUTCOMES,
   REVIEW_STATES,
@@ -35,6 +44,9 @@ import {
   type AiSource,
   type BoardMeta,
   type BriefDoc,
+  type CalibrationClaimDoc,
+  type CalibrationClaimState,
+  type CalibrationProfileDoc,
   type CardDeadline,
   type CardDoc,
   type CardHazard,
@@ -42,11 +54,13 @@ import {
   type CardStatus,
   type CardSupplyCapability,
   type Category,
+  type DistilledPatch,
   type GeoPoint,
   type InputKind,
   type Kind,
   type MatchDoc,
   type MatchStatus,
+  type ModelFamily,
   type PostDoc,
   type ReadBy,
   type ReviewChange,
@@ -58,6 +72,7 @@ import {
   type StructuredCardDraft,
   type Urgency,
 } from "./types";
+import type { Ed25519KeyIdentity } from "./zeroRadioLending";
 
 const ONLINE_ACK_TIMEOUT_MS = 4000;
 
@@ -608,8 +623,76 @@ export interface CreatePostWithCardsInput {
   inputKind?: InputKind;
   readBy?: ReadBy;
   geo?: GeoPoint | null;
+  signingIdentity?: Ed25519KeyIdentity | null;
   isOffline: boolean;
   onDeferredError?: (err: unknown) => void;
+}
+
+function optionalFrontierCardFields(
+  item: Pick<
+    StructuredCardDraft,
+    | "conformalScore"
+    | "conformalThreshold"
+    | "needsSecondCheck"
+    | "deferredFromOnDevice"
+    | "calibrationProfileVersion"
+    | "hazard"
+    | "deadline"
+    | "supplyCapability"
+  >,
+): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  if (
+    typeof item.conformalScore === "number" &&
+    Number.isFinite(item.conformalScore) &&
+    item.conformalScore >= 0 &&
+    item.conformalScore <= 1
+  ) {
+    fields.conformalScore = item.conformalScore;
+  }
+  if (
+    typeof item.conformalThreshold === "number" &&
+    Number.isFinite(item.conformalThreshold) &&
+    item.conformalThreshold >= 0 &&
+    item.conformalThreshold <= 1
+  ) {
+    fields.conformalThreshold = item.conformalThreshold;
+  }
+  if (item.needsSecondCheck === true) {
+    fields.needsSecondCheck = true;
+  }
+  if (item.deferredFromOnDevice === true) {
+    fields.deferredFromOnDevice = true;
+  }
+  if (
+    typeof item.calibrationProfileVersion === "number" &&
+    Number.isInteger(item.calibrationProfileVersion) &&
+    item.calibrationProfileVersion >= 0
+  ) {
+    fields.calibrationProfileVersion = item.calibrationProfileVersion;
+  }
+  if (item.hazard) {
+    fields.hazard = {
+      blockage: item.hazard.blockage,
+      quote: item.hazard.quote,
+    };
+  }
+  if (item.deadline) {
+    fields.deadline = {
+      hoursRemaining: item.deadline.hoursRemaining,
+      deadlineAtMs: Math.trunc(item.deadline.deadlineAtMs),
+      resourceLabel: item.deadline.resourceLabel,
+      quote: item.deadline.quote,
+    };
+  }
+  if (item.supplyCapability) {
+    fields.supplyCapability = {
+      item: item.supplyCapability.item,
+      capacityCount: Math.trunc(item.supplyCapability.capacityCount),
+      quote: item.supplyCapability.quote,
+    };
+  }
+  return fields;
 }
 
 export async function createPostWithCards(input: CreatePostWithCardsInput): Promise<string> {
@@ -639,8 +722,31 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
     createdAt: serverTimestamp(),
   });
 
-  input.items.forEach((item, index) => {
-    const cardRef = doc(db, "boards", input.boardId, "cards", `${postId}_${index}`);
+  for (let index = 0; index < input.items.length; index += 1) {
+    const item = input.items[index];
+    const cardId = `${postId}_${index}`;
+    const cardClientCreatedAt = now + index;
+    const cardRef = doc(db, "boards", input.boardId, "cards", cardId);
+    const sigFields = input.signingIdentity
+      ? await signCardPayload(
+          {
+            id: cardId,
+            postId,
+            rawText: input.rawText,
+            kind: item.kind,
+            category: item.category,
+            urgency: item.urgency,
+            summary: item.summary,
+            peopleCount: item.peopleCount ?? null,
+            street: item.street ?? null,
+            authorUid: input.authorUid,
+            authorName: input.authorName,
+            clientCreatedAt: cardClientCreatedAt,
+          },
+          input.signingIdentity,
+        )
+      : null;
+
     batch.set(cardRef, {
       postId,
       rawText: input.rawText,
@@ -654,6 +760,7 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
       ...(item.duplicateOf ? { duplicateOf: item.duplicateOf } : {}),
       geo: input.geo ?? null,
       status: "open",
+      statusUpdatedAt: cardClientCreatedAt,
       aiSource: input.aiSource,
       routeCode: input.routeCode,
       routeReason: input.routeReason,
@@ -662,10 +769,12 @@ export async function createPostWithCards(input: CreatePostWithCardsInput): Prom
       modelVersion: input.modelVersion,
       authorUid: input.authorUid,
       authorName: input.authorName,
-      clientCreatedAt: now + index,
+      clientCreatedAt: cardClientCreatedAt,
+      ...(sigFields ? { authorKey: sigFields.authorKey, sig: sigFields.sig } : {}),
+      ...optionalFrontierCardFields(item),
       createdAt: serverTimestamp(),
     });
-  });
+  }
 
   await commitOfflineSafe(batch.commit(), input.isOffline, input.onDeferredError);
   return postId;
@@ -805,6 +914,7 @@ export function createFirestorePendingQueueStore(): PendingQueueStore {
           authorUid: post.authorUid,
           authorName: post.authorName,
           clientCreatedAt: post.clientCreatedAt + index,
+          ...optionalFrontierCardFields(item),
           createdAt: serverTimestamp(),
         });
       });
@@ -1212,4 +1322,274 @@ export async function updateMatchStatus(
   }
 
   await commitOfflineSafe(batch.commit(), isOffline, onDeferredError);
+}
+
+function asModelFamily(value: unknown): ModelFamily | null {
+  return typeof value === "string" && (MODEL_FAMILIES as readonly string[]).includes(value)
+    ? (value as ModelFamily)
+    : null;
+}
+
+function asCalibrationClaimState(value: unknown): CalibrationClaimState {
+  return typeof value === "string" &&
+    (CALIBRATION_CLAIM_STATES as readonly string[]).includes(value)
+    ? (value as CalibrationClaimState)
+    : "claimed";
+}
+
+function parseDistilledPatches(raw: unknown): DistilledPatch[] {
+  if (!Array.isArray(raw)) return [];
+  const patches: DistilledPatch[] = [];
+  for (const entry of raw.slice(0, 3)) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const p = entry as Record<string, unknown>;
+    if (
+      typeof p.patternLabel !== "string" ||
+      typeof p.syntheticExampleInput !== "string" ||
+      typeof p.rationale !== "string" ||
+      typeof p.expectedKind !== "string" ||
+      typeof p.expectedCategory !== "string" ||
+      typeof p.expectedUrgency !== "string"
+    ) {
+      continue;
+    }
+    if (
+      !(KINDS as readonly string[]).includes(p.expectedKind) ||
+      !(CATEGORIES as readonly string[]).includes(p.expectedCategory) ||
+      !(URGENCIES as readonly string[]).includes(p.expectedUrgency)
+    ) {
+      continue;
+    }
+    patches.push({
+      patternLabel: p.patternLabel,
+      syntheticExampleInput: p.syntheticExampleInput,
+      expectedKind: p.expectedKind as Kind,
+      expectedCategory: p.expectedCategory as Category,
+      expectedUrgency: p.expectedUrgency as Urgency,
+      rationale: p.rationale,
+    });
+  }
+  return patches;
+}
+
+export function parseCalibrationProfileDoc(
+  docId: string,
+  data: Record<string, unknown>,
+): CalibrationProfileDoc | null {
+  const modelFamily = asModelFamily(data.modelFamily ?? docId);
+  if (!modelFamily) return null;
+  if (
+    typeof data.version !== "number" ||
+    !Number.isInteger(data.version) ||
+    data.version < 1 ||
+    typeof data.targetAlpha !== "number" ||
+    !Number.isFinite(data.targetAlpha) ||
+    typeof data.threshold !== "number" ||
+    !Number.isFinite(data.threshold) ||
+    typeof data.sampleCount !== "number" ||
+    !Number.isInteger(data.sampleCount) ||
+    typeof data.isWarmStart !== "boolean" ||
+    typeof data.empiricalRisk !== "number" ||
+    !Number.isFinite(data.empiricalRisk) ||
+    typeof data.onDeviceCoverage !== "number" ||
+    !Number.isFinite(data.onDeviceCoverage) ||
+    typeof data.updatedAtMs !== "number" ||
+    !Number.isFinite(data.updatedAtMs) ||
+    typeof data.signerUid !== "string" ||
+    typeof data.signerKey !== "string" ||
+    typeof data.sig !== "string"
+  ) {
+    return null;
+  }
+
+  return {
+    modelFamily,
+    version: data.version,
+    targetAlpha: data.targetAlpha,
+    threshold: data.threshold,
+    sampleCount: data.sampleCount,
+    isWarmStart: data.isWarmStart,
+    empiricalRisk: data.empiricalRisk,
+    onDeviceCoverage: data.onDeviceCoverage,
+    criticalRecall: parseUnitIntervalNumber(data.criticalRecall),
+    patches: parseDistilledPatches(data.patches),
+    updatedAtMs: data.updatedAtMs,
+    signerUid: data.signerUid,
+    signerKey: data.signerKey,
+    sig: data.sig,
+  };
+}
+
+export function subscribeCalibrationProfiles(
+  boardId: string,
+  onProfiles: (profiles: CalibrationProfileDoc[]) => void,
+  onError?: (err: unknown) => void,
+): Unsubscribe {
+  const col = collection(db, "boards", boardId, "calibration");
+  return onSnapshot(
+    col,
+    (snapshot) => {
+      const parsed = snapshot.docs
+        .map((docSnap) => parseCalibrationProfileDoc(docSnap.id, docSnap.data()))
+        .filter((p): p is CalibrationProfileDoc => p !== null);
+
+      void Promise.all(
+        parsed.map(async (profile) => {
+          const sigState = await verifyCalibrationProfileSignature(profile);
+          return sigState === "verified" ? profile : null;
+        }),
+      ).then((verified) => {
+        onProfiles(verified.filter((p): p is CalibrationProfileDoc => p !== null));
+      });
+    },
+    (err) => onError?.(err),
+  );
+}
+
+export function createFirestoreCalibrationStore(): CalibrationDistillationStore {
+  return {
+    async tryClaim(boardId, modelFamily, uid, nowMs, leaseMs) {
+      const claimRef = doc(db, "boards", boardId, "calibrationClaims", modelFamily);
+      return runTransaction(db, async (tx) => {
+        const snap = await tx.get(claimRef);
+        if (!snap.exists()) {
+          tx.set(claimRef, {
+            claimedBy: uid,
+            claimedAt: nowMs,
+            state: "claimed",
+          });
+          return true;
+        }
+        const raw = snap.data();
+        const existing: CalibrationClaimDoc = {
+          modelFamily,
+          claimedBy: asString(raw.claimedBy),
+          claimedAt: typeof raw.claimedAt === "number" ? raw.claimedAt : 0,
+          state: asCalibrationClaimState(raw.state),
+        };
+        if (!canClaimDistillationLease(existing, nowMs, leaseMs)) {
+          return false;
+        }
+        tx.set(claimRef, {
+          claimedBy: uid,
+          claimedAt: nowMs,
+          state: "claimed",
+        });
+        return true;
+      });
+    },
+
+    async completeClaim(boardId, modelFamily, uid, state) {
+      const claimRef = doc(db, "boards", boardId, "calibrationClaims", modelFamily);
+      await updateDoc(claimRef, {
+        claimedBy: uid,
+        state,
+      });
+    },
+
+    async saveProfile(boardId, profile) {
+      const ref = doc(db, "boards", boardId, "calibration", profile.modelFamily);
+      await setDoc(ref, {
+        modelFamily: profile.modelFamily,
+        version: Math.trunc(profile.version),
+        targetAlpha: profile.targetAlpha,
+        threshold: profile.threshold,
+        sampleCount: Math.trunc(profile.sampleCount),
+        isWarmStart: profile.isWarmStart,
+        empiricalRisk: profile.empiricalRisk,
+        onDeviceCoverage: profile.onDeviceCoverage,
+        criticalRecall: profile.criticalRecall,
+        patches: profile.patches.slice(0, 3),
+        updatedAtMs: Math.trunc(profile.updatedAtMs),
+        signerUid: profile.signerUid,
+        signerKey: profile.signerKey,
+        sig: profile.sig,
+      });
+    },
+  };
+}
+
+/**
+ * Persists verified cards imported over Zero-Radio (Optical QR or Acoustic Modem) into Firestore/IndexedDB.
+ */
+export async function upsertZeroRadioCards(input: {
+  boardId: string;
+  cards: readonly CardDoc[];
+  localUid: string;
+  localDisplayName: string;
+  existingCardsById: ReadonlyMap<string, CardDoc>;
+  isOffline: boolean;
+  onDeferredError?: (err: unknown) => void;
+}): Promise<{ insertedIds: string[]; updatedIds: string[] }> {
+  const { boardId, cards, localUid, localDisplayName, existingCardsById, isOffline, onDeferredError } =
+    input;
+  if (cards.length === 0) return { insertedIds: [], updatedIds: [] };
+
+  const batch = writeBatch(db);
+  const insertedIds: string[] = [];
+  const updatedIds: string[] = [];
+  const safeRelayerName = localDisplayName.trim().slice(0, 60) || "Neighbor";
+
+  for (const card of cards) {
+    const cardRef = doc(db, "boards", boardId, "cards", card.id);
+    const existing = existingCardsById.get(card.id);
+    if (existing) {
+      const existingUpdated = existing.statusUpdatedAt ?? existing.clientCreatedAt;
+      const incomingUpdated = card.statusUpdatedAt ?? card.clientCreatedAt;
+      if (incomingUpdated > existingUpdated && card.status !== existing.status) {
+        batch.update(cardRef, {
+          status: card.status,
+          statusUpdatedAt: incomingUpdated,
+        });
+        updatedIds.push(card.id);
+      }
+      continue;
+    }
+
+    const authorKey = card.authorKey?.trim() ?? "";
+    const sig = card.sig?.trim() ?? "";
+    if (!authorKey || !sig) {
+      continue;
+    }
+
+    const relayHops = Math.min(8, Math.max(1, card.relayHops ?? 1));
+    batch.set(
+      cardRef,
+      {
+        postId: card.postId,
+        rawText: card.rawText.slice(0, 2000),
+        kind: card.kind,
+        category: card.category,
+        urgency: card.urgency,
+        summary: card.summary.slice(0, 80) || "Neighborhood update",
+        peopleCount: card.peopleCount,
+        locationHint: card.locationHint,
+        street: card.street ?? null,
+        status: card.status,
+        statusUpdatedAt: card.statusUpdatedAt ?? card.clientCreatedAt,
+        aiSource: card.aiSource,
+        routeCode: card.routeCode,
+        routeReason: card.routeReason.slice(0, 160),
+        fallbackReason: card.fallbackReason,
+        latencyMs: card.latencyMs,
+        modelVersion: card.modelVersion,
+        authorUid: card.authorUid || localUid,
+        authorName: card.authorName.slice(0, 60) || "Neighbor",
+        clientCreatedAt: card.clientCreatedAt,
+        authorKey,
+        sig,
+        relayedBy: localUid,
+        relayedByName: safeRelayerName,
+        relayHops,
+        ...optionalFrontierCardFields(card),
+      },
+      { merge: true },
+    );
+    insertedIds.push(card.id);
+  }
+
+  if (insertedIds.length > 0 || updatedIds.length > 0) {
+    await commitOfflineSafe(batch.commit(), isOffline, onDeferredError);
+  }
+  return { insertedIds, updatedIds };
 }

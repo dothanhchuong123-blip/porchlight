@@ -62,9 +62,9 @@ export function FirstRunDialog({
   return (
     <dialog ref={dialogRef} className="sheet-dialog" aria-labelledby={titleId}>
       <div className="dialog-header">
-        <h2 id={titleId} className="firstrun-heading">
-          {isFirstRun ? "Before you post" : "Your name on the board"}
-        </h2>
+        <h1 id={titleId} className="firstrun-heading">
+          Your name on the board
+        </h1>
         <button type="button" className="btn-text" onClick={onClose}>
           Close
         </button>
@@ -112,7 +112,7 @@ export function FirstRunDialog({
 
         <div className="compose-actions">
           <button type="submit" className="btn-primary">
-            {isFirstRun ? (continueToCompose ? "Continue to post" : "Go to the board") : "Save name"}
+            {continueToCompose ? "Continue to post" : "Save name"}
           </button>
         </div>
       </form>

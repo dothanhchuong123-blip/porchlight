@@ -1,0 +1,260 @@
+.calibration-dialog .dialog-header {
+  padding: 18px var(--gutter);
+}
+
+.calibration-dialog .dialog-body {
+  padding: 20px var(--gutter) 28px;
+  gap: 20px;
+}
+
+.calibration-subtitle {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+
+.calibration-section {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 0 18px 16px;
+  border-top: 1.5px solid var(--ink);
+}
+
+.calibration-section[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset: 16px auto 18px 0;
+  width: 3px;
+  border-radius: 2px;
+  background-color: var(--lamp-edge);
+}
+
+.calibration-section__heading {
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.calibration-section[data-active="true"] .calibration-section__heading {
+  color: var(--lamp-ink);
+}
+
+.calibration-headline {
+  font-family: var(--font-display);
+  font-size: 1.1875rem;
+  font-weight: 400;
+  line-height: 1.32;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.calibration-warmup-note {
+  font-size: 0.84375rem;
+  line-height: 1.4;
+  color: var(--lamp-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.calibration-metrics {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+}
+
+.calibration-metric-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.calibration-metric-row dt {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.calibration-metric-row dd {
+  color: var(--ink);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.calibration-metric-row dd.is-device {
+  color: var(--lamp-ink);
+}
+
+.calibration-metric-row dd.is-critical {
+  color: var(--critical);
+}
+
+.calibration-metric-row dd.is-muted {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.calibration-lessons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.calibration-subhead {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.calibration-lesson-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--rule);
+}
+
+.calibration-lesson-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.calibration-lesson-item__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.calibration-lesson-item__rationale {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+.calibration-lesson-item__provenance {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--cloud-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.calibration-lesson-item__provenance[data-relay="true"] {
+  color: var(--lamp-ink);
+}
+
+.calibration-empty {
+  font-size: 0.875rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.calibration-probe-toggle {
+  align-self: flex-start;
+  padding-inline: 0;
+  min-height: var(--tap-min);
+}
+
+.calibration-probe-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+.calibration-probe-quote {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.calibration-probe-verdict {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--lamp-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.calibration-probe-verdict[data-deferred="true"] {
+  color: var(--cloud-ink);
+}
+
+/* Unified Ledger additions */
+.ledger-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ledger-sparkline-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.ledger-sparkline {
+  width: 100%;
+  height: 52px;
+  display: block;
+  overflow: visible;
+}
+
+.ledger-sparkline__ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78125rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ledger-bridges {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ledger-bridge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+
+.ledger-tech-details {
+  border-top: 1px solid var(--rule);
+  padding-top: 6px;
+}
+
+.ledger-tech-details summary {
+  min-height: var(--tap-min);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calibration-dialog,
+  .calibration-probe-toggle {
+    transition: none;
+    animation: none;
+  }
+}

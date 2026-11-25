@@ -36,8 +36,12 @@
 		<string>_porch-relay._tcp</string>
 		<string>_porch-relay._udp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Porchlight uses the camera to scan animated optical QR codes from nearby devices when there is no cell service.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Porchlight uses the local network to swap neighborhood notices with nearby phones when there is no cell service.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Porchlight uses the microphone to listen for neighborhood notices shared by sound or walkie-talkie when there is no cell service.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>AtkinsonHyperlegibleNext-Regular.ttf</string>

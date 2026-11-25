@@ -1,4 +1,8 @@
-import { formatCarriedBy, formatReviewListLine, getCardProvenanceParts, getMarginBadge } from "../../lib/display";
+import {
+  formatDisplayRawText,
+  getMarginBadge,
+  selectRowFootnote,
+} from "../../lib/display";
 import { formatRelativeTime } from "../../lib/format";
 import type { CardDoc, PostDoc, ReviewDoc } from "../../lib/types";
 
@@ -12,16 +16,30 @@ export interface CardItemProps {
   onHover?: (cardId: string | null) => void;
   onSelect: (card: CardDoc) => void;
   currentUid: string | null;
+  nowMs?: number;
 }
 
 export function CardItem({
-  card, post = null, extraReports, review, selected, hovered = false, onHover, onSelect, currentUid,
+  card, post = null, extraReports, review, selected, hovered = false, onHover, onSelect, currentUid, nowMs = Date.now(),
 }: CardItemProps) {
   const label = getMarginBadge(card);
-  const provenance = getCardProvenanceParts(card, currentUid, review?.outcome ?? null, post);
-  const secondOpinion = card.aiSource === "on_device" ? formatReviewListLine(review) : null;
-  const onDevice = card.aiSource === "on_device";
-  const carriedBy = formatCarriedBy(card);
+  const displayRaw = formatDisplayRawText(card.rawText || card.summary);
+  const footnote = selectRowFootnote(card, {
+    viewerUid: currentUid,
+    post,
+    extraReports,
+    review,
+    nowMs,
+  });
+  const footnoteColorClass =
+    footnote.tone === "critical"
+      ? " notice-row__footnote--critical"
+      : footnote.tone === "device"
+        ? " provenance--device"
+        : footnote.tone === "cloud"
+          ? " provenance--cloud"
+          : "";
+
   return (
     <li
       className="notice-row"
@@ -43,39 +61,11 @@ export function CardItem({
               {formatRelativeTime(card.clientCreatedAt)}
             </span>
           </span>
-          <span className="notice-row__summary">“{card.rawText || card.summary}”</span>
+          <span className="notice-row__summary">“{displayRaw}”</span>
         </button>
-        {card.hasPendingWrites ? (
-          <p className="notice-row__footnote">
-            Not sent yet, will send when there’s signal
-            {carriedBy ? ` · ${carriedBy}` : ""}
-          </p>
-        ) : secondOpinion ? (
-          <p className="notice-row__footnote notice-row__second">
-            {secondOpinion.text}{secondOpinion.quote && <> <q>{secondOpinion.quote}</q></>}
-            {carriedBy ? ` · ${carriedBy}` : ""}
-          </p>
-        ) : extraReports?.length ? (
-          <p className="notice-row__footnote">
-            Reported by {1 + extraReports.length} neighbors
-            {carriedBy ? ` · ${carriedBy}` : ""}
-          </p>
-        ) : post?.inputKind === "photo" ? (
-          <p className="notice-row__footnote">
-            Copied from a paper note by <b>{card.authorName}</b>
-            {carriedBy ? ` · ${carriedBy}` : ""}
-          </p>
-        ) : (
-          <p className="notice-row__footnote">
-            <b>{card.authorName}</b>
-            {(!onDevice || review?.outcome === "accepted" || Boolean(card.sortedByName)) && (
-              <> · {provenance.map((part, index) => (
-                <span key={index} className={part.onDevice ? "provenance--device" : "provenance--cloud"}>{part.text}</span>
-              ))}</>
-            )}
-            {carriedBy ? ` · ${carriedBy}` : ""}
-          </p>
-        )}
+        <p className={`notice-row__footnote${footnoteColorClass}`}>
+          {footnote.text}
+        </p>
       </article>
     </li>
   );
@@ -96,11 +86,11 @@ export function PendingPostItem({ post, selected, onSelect }: PendingPostItemPro
             <span className="notice-row__margin margin--calm">Saved note</span>
             <span className="notice-row__where">{formatRelativeTime(post.clientCreatedAt)}</span>
           </span>
-          <span className="notice-row__summary">“{post.rawText}”</span>
+          <span className="notice-row__summary">“{formatDisplayRawText(post.rawText)}”</span>
         </button>
         <p className="notice-row__footnote">
           <b>{post.authorName}</b> · {post.hasPendingWrites
-            ? "Not sent yet, will send when there’s signal"
+            ? "Not sent yet · saved on this phone"
             : "Waiting for a signal to sort"}
         </p>
       </article>

@@ -26,13 +26,22 @@ A dark night map where homes asking for help are lit, with a warm paper list of 
 | `--lamp-ink` | `#8a5300` | amber text on paper ("This phone", timer) |
 | `--lamp-mark` | `rgba(240,173,72,.38)` | quote highlight for on-device sorting |
 | `--paper` / `--paper-2` | `#f6f2ea` / `#efe9de` | sheets, a selected row |
-| `--ink` / `--ink-2` / `--ink-3` | `#1a1814` / `#514b43` / `#857d72` | text |
+| `--ink` / `--ink-2` / `--muted` | `#1a1814` / `#514b43` / `#6d655a` | text (`--muted` is AA-safe on light paper; `--ink-3` `#857d72` is reserved for decorative use only) |
 | `--rule` | `#e3dccf` | dividers between notes |
-| `--critical` | `#bf3418` | "Needs help now" |
+| `--critical` | `#bf3418` | "Needs help now" and hazards |
 | `--share-ink` | `#2c6a4f` | "Can share" |
 | `--cloud-ink` / `--cloud-mark` | `#3b5878` / `rgba(59,88,120,.16)` | anything the cloud did |
+| `--map-hazard` / `--map-hatch` / `--map-wire-band` | `--critical` (`#ff6b3d`) / 35% / 50% | Ordnance Survey hazard strokes, wire exclusion band, cut-off island house hatch |
+| `--map-foot` / `--map-stale` / `--map-round` | `--map-text-2` / `--map-text-2` / `--map-text` | foot-only centerline, stale street labels, Vignelli walking round |
 
-Dark mode: the map is always dark. For the paper sheet in dark mode, use `#1c1a17` paper, `#efeae0` ink, `#c9c2b5` ink-2, `#9d968a` ink-3, and `#34312c` rules. Keep amber and critical at the same lightness so they read on dark (critical `#ff8a70`, lamp-ink `#f0b45a`, cloud-ink `#8fb0d4`).
+Dark mode: the map is always dark. For the paper sheet in dark mode, use `#1c1a17` paper, `#efeae0` ink, `#c9c2b5` ink-2, `#9d968a` ink-3 / muted, and `#34312c` rules. Keep amber and critical at the same lightness so they read on dark (critical `#ff8a70`, lamp-ink `#f0b45a`, cloud-ink `#8fb0d4`).
+
+## Porch & Round Additions (R1–R12)
+- **Header & Menu:** Top-left `{Board} · Menu` (`>= 44px`, `1px` bottom hairline) opens a compact Menu (`Boards`, `Ledger`, `Your name`, `Theme`, and optional Demo offline toggle).
+- **2-Button Bottom Dock:** Primary `Post a note · works without signal` beside secondary `Carry · {N} · walk or share` (stacking vertically below `360px` or `>=150%` text zoom). Desktop top bar holds `Post a note`, `Carry · {N}`, and `Ledger`.
+- **56px Marey Clock Strip:** Renders below Night Header status only when at least 1 unresolved notice has a verified deadline; plots `past`, `Now` to `+12h`, and `+12h+`, switching to a vertical ruled list below `360px` / XXL Dynamic Type.
+- **Cartography & Colorblind Safety:** Ordnance Survey hazard strokes (`impassable_all` dashed cut bars, `live_wire_avoid` zigzag + 45° hatch band, `vehicle_only` dotted centerline), diagonal hatched cut-off islands, double-bordered critical lit houses (solid `--fire` + inner `--night` + outer `--map-text` ring), and Vignelli `18×18px` flat paper numbered stop squares. All map interactive targets measure `>= 44×44px`.
+- **Chain of hands & Copy Discipline:** Detail views render a ruled field form with honest `Chain of hands` steps derived strictly from stored fields. Primary UI (Tell, Look, Carry, Board Menu, top-level Ledger) bans technical terms (`AI`, `smart`, `magic`, `sync`/`synced`, `conformal`, `DTN`, `fountain`, `Ed25519`, `calibration`, `droplet`, `Base45`, `fps`, `bps`, `DSP`, `Reed-Solomon`, `distilled`, `empirical`, `threshold`, `model family`, `λ`, `GPS`, raw model IDs); those belong strictly inside collapsed `Ledger → Show technical details`.
 
 ## Type
 **One family: Atkinson Hyperlegible Next** (Google Fonts, OFL), designed by the Braille Institute for low-vision readers. The user chose it on Nov 23 over the earlier Newsreader + Instrument Sans pairing, because this app is used by older people under stress. Every easily confused letter is drawn differently. Zero is always slashed, and the font has no plain-zero alternate, so accept "1Ø0".

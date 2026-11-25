@@ -3,9 +3,18 @@ import UIKit
 
 enum PorchlightColor {
     static let night = color(0x0C0F13)
+    static let mapRoad = color(0x181D24)
+    static let mapHouse = color(0x1C2229)
+    static let mapHouseEdge = color(0x262D36)
+    static let mapLabel = color(0x67717C)
     static let mapText = color(0xECE6DA)
     static let mapText2 = color(0x9AA2AB)
     static let nightCritical = color(0xFF9A76)
+    static let mapHazard = color(0xFF6B3D)
+    static let mapOffer = color(0x8FC9B4)
+    static let mapFoot = mapText2
+    static let mapRound = mapText
+    static let mapStale = mapText2
     static let dockText = adaptive(0xB9B1A4, 0x514B43)
 
     static let paper = adaptive(0xF6F2EA, 0x1C1A17)

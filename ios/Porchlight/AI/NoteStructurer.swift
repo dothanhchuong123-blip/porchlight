@@ -46,12 +46,31 @@ final class NoteStructurer {
         return .cloud
     }
 
+    private static func effectiveSystemPrompt(for calibrationProfile: CalibrationProfileDoc?) -> String {
+        guard let profile = calibrationProfile, !profile.patches.isEmpty else {
+            return StructurerSpec.systemPrompt
+        }
+        if !profile.sig.isEmpty && !ConformalCalibrator.verifyCalibrationProfileSignature(profile) {
+            return StructurerSpec.systemPrompt
+        }
+        let block = ConformalCalibrator.formatDistilledPromptBlock(profile.patches)
+        guard !block.isEmpty else {
+            return StructurerSpec.systemPrompt
+        }
+        return StructurerSpec.systemPrompt + "\n\n" + block
+    }
+
     func structureNote(
         rawText: String,
         decision: RouteDecision,
         allowCloudFallback: Bool,
         knownStreets: [String] = [],
-        cloudModelName: String = StructurerSpec.cloudModelName
+        cloudModelName: String = StructurerSpec.cloudModelName,
+        calibrationProfile: CalibrationProfileDoc? = nil,
+        conformalEnabled: Bool = true,
+        enableSelfProbe: Bool = false,
+        onNonConformity: (@MainActor (NonConformityResult) -> Void)? = nil,
+        onConformalDeferral: (@MainActor (NonConformityResult) -> Void)? = nil
     ) async -> StructureResult {
         if decision.route == .queue {
             return .queued(
@@ -71,6 +90,7 @@ final class NoteStructurer {
         let streetBlock = streetList.isEmpty ? "" : "\nKnown streets: \(streetList.joined(separator: ", "))"
         let prompt = "Message: \"\"\"\(String(rawText.prefix(2000)))\"\"\"\(streetBlock)"
         let startedAt = CFAbsoluteTimeGetCurrent()
+        let instructions = Self.effectiveSystemPrompt(for: calibrationProfile)
 
         if decision.route == .cloud {
             return await runCloudStructuring(
@@ -81,7 +101,8 @@ final class NoteStructurer {
                 routeReason: decision.reason,
                 fallbackReason: nil,
                 startedAt: startedAt,
-                cloudModelName: cloudModelName
+                cloudModelName: cloudModelName,
+                instructions: instructions
             )
         }
 
@@ -93,13 +114,13 @@ final class NoteStructurer {
             let systemModel = FirebaseAI.SystemLanguageModel.default
             session = ai.generativeModelSession(
                 model: HybridModel(primary: systemModel, secondary: cloudModel),
-                instructions: StructurerSpec.systemPrompt
+                instructions: instructions
             )
         } else {
             let systemModel = FirebaseAI.SystemLanguageModel.default
             session = ai.generativeModelSession(
                 model: systemModel,
-                instructions: StructurerSpec.systemPrompt
+                instructions: instructions
             )
         }
 
@@ -122,6 +143,107 @@ final class NoteStructurer {
             switch validated {
             case let .success(items, warnings):
                 let sdkFellBackToCloud = actualSource == .cloud
+                if !sdkFellBackToCloud && conformalEnabled {
+                    let threshold = calibrationProfile?.threshold ?? ConformalCalibrator.defaultPriorThreshold
+                    let profileVersion: Int? = (calibrationProfile?.version ?? 0) > 0 ? calibrationProfile?.version : nil
+                    var nc = ConformalCalibrator.computeNonConformityScore(
+                        rawText: rawText,
+                        drafts: items,
+                        knownStreets: streetList,
+                        threshold: threshold
+                    )
+
+                    if enableSelfProbe && ConformalCalibrator.shouldRunSelfProbe(
+                        fastScore: nc.score,
+                        knownStreetsCount: streetList.count
+                    ) {
+                        let reversedStreets = Array(streetList.reversed())
+                        let probePrompt = "Message: \"\"\"\(String(rawText.prefix(2000)))\"\"\"\nKnown streets: \(reversedStreets.joined(separator: ", "))"
+                        let probeSession = ai.generativeModelSession(
+                            model: FirebaseAI.SystemLanguageModel.default,
+                            instructions: instructions
+                        )
+                        if let probeResp = try? await probeSession.respond(to: probePrompt, generating: MultiCardGenerationOutput.self),
+                           case let .success(probeItems, _) = Validator.validateStructuredOutput(
+                               probeResp.rawContent.jsonString,
+                               rawText: rawText,
+                               knownStreets: streetList
+                           ) {
+                            nc = ConformalCalibrator.computeNonConformityScore(
+                                rawText: rawText,
+                                drafts: items,
+                                knownStreets: streetList,
+                                threshold: threshold,
+                                selfProbeDrafts: probeItems
+                            )
+                        }
+                    }
+
+                    if let onNonConformity {
+                        await onNonConformity(nc)
+                    }
+
+                    if nc.exceeded && allowCloudFallback {
+                        await onConformalDeferral?(nc)
+                        let deferred = await runCloudStructuring(
+                            prompt: prompt,
+                            rawText: rawText,
+                            knownStreets: streetList,
+                            routeCode: .conformalDeferral,
+                            routeReason: "On-device confidence below safety bar — checked in cloud",
+                            fallbackReason: String(
+                                format: "Conformal score %.2f exceeded threshold %.2f",
+                                nc.score,
+                                nc.threshold
+                            ),
+                            startedAt: startedAt,
+                            cloudModelName: cloudModelName,
+                            instructions: instructions
+                        )
+                        if case let .structured(cloudItems, cloudSource, cCode, cReason, cFallback, cLatency, cModel, cWarnings) = deferred {
+                            let stampedCloud = cloudItems.map { draft in
+                                var copy = draft
+                                copy.conformalScore = nc.score
+                                copy.conformalThreshold = nc.threshold
+                                copy.needsSecondCheck = false
+                                copy.deferredFromOnDevice = true
+                                copy.calibrationProfileVersion = profileVersion
+                                return copy
+                            }
+                            return .structured(
+                                items: stampedCloud,
+                                aiSource: cloudSource,
+                                routeCode: cCode,
+                                routeReason: cReason,
+                                fallbackReason: cFallback,
+                                latencyMs: cLatency,
+                                modelVersion: cModel,
+                                warnings: cWarnings
+                            )
+                        }
+                    }
+
+                    let stampedLocal = items.map { draft in
+                        var copy = draft
+                        copy.conformalScore = nc.score
+                        copy.conformalThreshold = nc.threshold
+                        copy.needsSecondCheck = nc.exceeded
+                        copy.deferredFromOnDevice = false
+                        copy.calibrationProfileVersion = profileVersion
+                        return copy
+                    }
+                    return .structured(
+                        items: stampedLocal,
+                        aiSource: actualSource,
+                        routeCode: decision.code,
+                        routeReason: decision.reason,
+                        fallbackReason: nil,
+                        latencyMs: latencyMs,
+                        modelVersion: rawModelVersion,
+                        warnings: warnings
+                    )
+                }
+
                 return .structured(
                     items: items,
                     aiSource: actualSource,
@@ -143,7 +265,8 @@ final class NoteStructurer {
                         routeReason: "On-device output invalid — retried in cloud",
                         fallbackReason: "On-device output failed validation: \(reason)",
                         startedAt: startedAt,
-                        cloudModelName: cloudModelName
+                        cloudModelName: cloudModelName,
+                        instructions: instructions
                     )
                 }
 
@@ -169,7 +292,8 @@ final class NoteStructurer {
                     routeReason: "On-device error — retried in cloud",
                     fallbackReason: "On-device inference error: \(message)",
                     startedAt: startedAt,
-                    cloudModelName: cloudModelName
+                    cloudModelName: cloudModelName,
+                    instructions: instructions
                 )
             }
 
@@ -184,7 +308,11 @@ final class NoteStructurer {
     }
 
     /// Strictly on-device structuring for Neighbor Compute Lending. Never calls the cloud.
-    func structureNoteOnDeviceOnly(rawText: String, knownStreets: [String] = []) async -> StructureResult {
+    func structureNoteOnDeviceOnly(
+        rawText: String,
+        knownStreets: [String] = [],
+        calibrationProfile: CalibrationProfileDoc? = nil
+    ) async -> StructureResult {
         guard currentOnDeviceStatus() == .available else {
             return .queued(
                 routeCode: .onDeviceUnavailable,
@@ -207,7 +335,7 @@ final class NoteStructurer {
         let systemModel = FirebaseAI.SystemLanguageModel.default
         let session = ai.generativeModelSession(
             model: systemModel,
-            instructions: StructurerSpec.systemPrompt
+            instructions: Self.effectiveSystemPrompt(for: calibrationProfile)
         )
 
         do {
@@ -292,7 +420,8 @@ final class NoteStructurer {
         routeReason: String,
         fallbackReason: String?,
         startedAt: CFAbsoluteTime,
-        cloudModelName: String = StructurerSpec.cloudModelName
+        cloudModelName: String = StructurerSpec.cloudModelName,
+        instructions: String = StructurerSpec.systemPrompt
     ) async -> StructureResult {
         let resolvedModelName = cloudModelName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? StructurerSpec.cloudModelName
@@ -300,7 +429,7 @@ final class NoteStructurer {
         let cloudModel = ai.geminiModel(name: resolvedModelName)
         let session = ai.generativeModelSession(
             model: cloudModel,
-            instructions: StructurerSpec.systemPrompt
+            instructions: instructions
         )
 
         do {

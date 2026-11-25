@@ -144,7 +144,15 @@ enum Validator {
             peopleCount: normalizePeopleCount(draft.peopleCount),
             locationHint: normalizeLocationHint(draft.locationHint),
             street: street,
-            quote: draft.quote
+            quote: draft.quote,
+            conformalScore: draft.conformalScore,
+            conformalThreshold: draft.conformalThreshold,
+            needsSecondCheck: draft.needsSecondCheck,
+            deferredFromOnDevice: draft.deferredFromOnDevice,
+            calibrationProfileVersion: draft.calibrationProfileVersion,
+            hazard: draft.hazard,
+            deadline: draft.deadline,
+            supplyCapability: draft.supplyCapability
         )
     }
 
@@ -157,7 +165,8 @@ enum Validator {
     static func validateStructuredOutput(
         _ rawJsonText: String,
         rawText: String? = nil,
-        knownStreets: [String]? = nil
+        knownStreets: [String]? = nil,
+        cardClientCreatedAtMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
     ) -> ValidationResult {
         let trimmed = rawJsonText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -236,6 +245,15 @@ enum Validator {
                 }
             }
 
+            let physics = PhysicsValidator.extractValidatedPhysics(
+                rawItem: rawItem,
+                rawText: rawText,
+                cardClientCreatedAtMs: cardClientCreatedAtMs
+            )
+            if !physics.warnings.isEmpty {
+                warnings.append(contentsOf: physics.warnings)
+            }
+
             validItems.append(
                 StructuredCardDraft(
                     kind: kind,
@@ -245,7 +263,10 @@ enum Validator {
                     peopleCount: normalizePeopleCount(rawItem["peopleCount"]),
                     locationHint: normalizeLocationHint(rawItem["locationHint"]),
                     street: verifyStreet(rawItem["street"], knownStreets: knownStreets),
-                    quote: verifyQuote(rawItem["quote"], rawText: rawText)
+                    quote: verifyQuote(rawItem["quote"], rawText: rawText),
+                    hazard: physics.hazard,
+                    deadline: physics.deadline,
+                    supplyCapability: physics.supplyCapability
                 )
             )
         }

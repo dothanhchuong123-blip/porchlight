@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   canonicalCardPayloadJSON,
   canonicalCardSortAttestationJSON,
+  getOrCreateDeviceEd25519Identity,
+  signCalibrationProfile,
   verifyCardSignatures,
 } from "./cardCrypto";
-import type { CardDoc } from "./types";
+import { verifyCalibrationProfileSignature } from "./conformal";
+import type { CalibrationProfileDoc, CardDoc } from "./types";
+import { generateEd25519Identity } from "./zeroRadioLending";
 
 const BASE_VECTOR_CARD: CardDoc = {
   id: "post-ana_0",
@@ -110,5 +114,44 @@ describe("cardCrypto canonical JSON & Ed25519 WebCrypto verification", () => {
       summary: "Unsigned",
       hasFailure: false,
     });
+  });
+
+  it("signs CalibrationProfileDoc and detects tampered thresholds via verifyCalibrationProfileSignature", async () => {
+    const identity = await generateEd25519Identity();
+    const unsigned: Omit<CalibrationProfileDoc, "signerKey" | "sig"> = {
+      modelFamily: "gemini-nano",
+      version: 2,
+      targetAlpha: 0.05,
+      threshold: 0.42,
+      sampleCount: 16,
+      isWarmStart: false,
+      empiricalRisk: 0.04,
+      onDeviceCoverage: 0.85,
+      criticalRecall: 0.96,
+      patches: [
+        {
+          patternLabel: "Medical battery loss is critical",
+          syntheticExampleInput: "Medical device battery is nearly depleted on Elm Road",
+          expectedKind: "need",
+          expectedCategory: "medical",
+          expectedUrgency: "critical",
+          rationale: "Battery depletion for life support devices requires urgent help.",
+        },
+      ],
+      updatedAtMs: 1_732_500_000_000,
+      signerUid: "u-coord",
+    };
+
+    const signed = await signCalibrationProfile(unsigned, identity);
+    expect(await verifyCalibrationProfileSignature(signed)).toBe("verified");
+    expect(
+      await verifyCalibrationProfileSignature({ ...signed, threshold: 0.95 }),
+    ).toBe("invalid");
+  });
+
+  it("generates persistent 32-byte Ed25519 identity via getOrCreateDeviceEd25519Identity", async () => {
+    const identity = await getOrCreateDeviceEd25519Identity();
+    expect(identity.publicKey.length).toBe(32);
+    expect(identity.publicKeyBase64.length).toBeGreaterThan(30);
   });
 });

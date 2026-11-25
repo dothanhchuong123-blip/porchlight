@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 
 struct ComposeSheet: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .footnote) private var editButtonWidth = 105
     @FocusState private var editingNote: Bool
 
@@ -23,6 +25,8 @@ struct ComposeSheet: View {
     }
 
     @State private var noteText = ""
+    @State private var optionalName = ""
+    @State private var conformalDeferred = false
     @State private var step: Step = .edit
     @State private var isPosting = false
     @State private var localError: String?
@@ -54,11 +58,15 @@ struct ComposeSheet: View {
                         noteBlock { plainNote }
                         sortingReadout(route: route, phoneOnly: phoneOnly)
                     case let .review(items, source, _, _, _, latency, _):
+                        let effectiveAuthor = store.authService.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? (optionalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Neighbor" : optionalName.trimmingCharacters(in: .whitespacesAndNewlines))
+                            : store.authService.displayName
                         ComposeReview(
                             note: trimmedText,
-                            author: store.authService.displayName,
+                            author: effectiveAuthor,
                             items: items,
                             source: source,
+                            isOffline: store.isEffectivelyOffline,
                             latency: latency,
                             isPosting: isPosting,
                             remove: removeDraft
@@ -114,8 +122,26 @@ struct ComposeSheet: View {
     }
 
     private func noteBlock<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ComposeAuthor(name: store.authService.displayName)
+        let hasStoredName = !store.authService.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return VStack(alignment: .leading, spacing: 8) {
+            if case .edit = step, !hasStoredName {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your name (optional)")
+                        .font(PorchlightFont.sans(12.5, weight: .semibold, relativeTo: .caption))
+                        .foregroundStyle(PorchlightColor.ink2)
+                    TextField("Neighbor", text: $optionalName)
+                        .font(PorchlightFont.sans(15, relativeTo: .body))
+                        .foregroundStyle(PorchlightColor.ink)
+                        .padding(.vertical, 6)
+                    HairlineDivider()
+                }
+                .padding(.bottom, 4)
+            } else {
+                let effectiveAuthor = hasStoredName
+                    ? store.authService.displayName
+                    : (optionalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Neighbor" : optionalName.trimmingCharacters(in: .whitespacesAndNewlines))
+                ComposeAuthor(name: effectiveAuthor)
+            }
             content()
         }
         .padding(.leading, 16)
@@ -165,10 +191,10 @@ struct ComposeSheet: View {
     }
 
     private func sortingReadout(route: RouteTarget, phoneOnly: Bool) -> some View {
-        // A preferred phone route can fall back within the SDK. Until it returns,
-        // only the cloud-only route and offline phone-only route have a known target.
-        let color = route == .cloud ? PorchlightColor.cloudInk : PorchlightColor.ink2
-        let label = phoneOnly ? "Sorting on this phone" : (route == .cloud ? "Sorting in the cloud" : "Sorting your note")
+        let color = (route == .cloud || conformalDeferred) ? PorchlightColor.cloudInk : PorchlightColor.lampEdge
+        let label = conformalDeferred
+            ? "This phone wasn't sure — asking the cloud"
+            : (phoneOnly ? "Sorting on this phone" : (route == .cloud ? "Sorting in the cloud" : "Sorting your note"))
         return VStack(alignment: .leading, spacing: 10) {
             Text(label)
                 .font(PorchlightFont.sans(15, weight: .semibold))
@@ -188,12 +214,13 @@ struct ComposeSheet: View {
             }
             .accessibilityHidden(true)
             ProgressRuleView(color: color)
-            if phoneOnly {
+            if phoneOnly && !conformalDeferred {
                 Text("No signal needed. Your words stay on this phone while it sorts.")
                     .font(PorchlightFont.sans(13, relativeTo: .footnote))
                     .foregroundStyle(PorchlightColor.ink3)
             }
         }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: conformalDeferred)
         .padding(.top, 4)
     }
 
@@ -233,11 +260,11 @@ struct ComposeSheet: View {
         .padding(.horizontal, 20)
         .padding(.top, 16)
         .padding(.bottom, 4)
-        .background(alignment: .bottom) {
-            LinearGradient(stops: [.init(color: PorchlightColor.paper.opacity(0), location: 0),
-                                   .init(color: PorchlightColor.paper, location: 0.28)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .bottom)
+        .background(alignment: .top) {
+            VStack(spacing: 0) {
+                HairlineDivider()
+                PorchlightColor.paper.ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 
@@ -270,6 +297,20 @@ struct ComposeSheet: View {
         guard !text.isEmpty else { return }
         localError = nil
         editingNote = false
+        conformalDeferred = false
+
+        if store.authService.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let cleanName = optionalName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanName.isEmpty {
+                Task {
+                    _ = await store.authService.saveIdentity(
+                        rawName: cleanName,
+                        rawBoardId: nil,
+                        isOffline: store.isEffectivelyOffline
+                    )
+                }
+            }
+        }
 
         let decision = store.routeForNote(text)
         if decision.route == .queue {
@@ -287,7 +328,15 @@ struct ComposeSheet: View {
             phoneOnly: decision.route == .onDevice && store.isEffectivelyOffline
         )
         Task {
-            let result = await store.structureNote(text, decision: decision)
+            let result = await store.structureNote(text, decision: decision) { _ in
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+                    conformalDeferred = true
+                }
+                UIAccessibility.post(
+                    notification: .announcement,
+                    argument: "This phone wasn't sure — asking the cloud"
+                )
+            }
             switch result {
             case let .structured(items, aiSource, routeCode, routeReason, fallbackReason, latencyMs, modelVersion, _):
                 reviewID = UUID()
@@ -387,6 +436,7 @@ private struct ComposeReview: View {
     let author: String
     let items: [StructuredCardDraft]
     let source: AiSource
+    let isOffline: Bool
     let latency: Int
     let isPosting: Bool
     let remove: (UUID) -> Void
@@ -509,6 +559,20 @@ private struct ComposeReview: View {
                         .foregroundStyle(PorchlightColor.ink3)
                         .padding(.top, 2)
                 }
+                ForEach(Array(groundedLines(for: draft).prefix(2).enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(PorchlightFont.sans(13, relativeTo: .footnote).monospacedDigit())
+                        .foregroundStyle(PorchlightColor.ink2)
+                }
+                if draft.needsSecondCheck && source == .onDevice {
+                    Text(
+                        isOffline
+                        ? "Posted from this phone. Marked for a second look."
+                        : "Sorted on this phone · marked for a second look"
+                    )
+                    .font(PorchlightFont.sans(12.5, weight: .medium, relativeTo: .caption))
+                    .foregroundStyle(PorchlightColor.lampInk)
+                }
             }
             .padding(.leading, 16)
             .padding(.top, items.count > 1 ? 4 : 16)
@@ -521,6 +585,21 @@ private struct ComposeReview: View {
             HairlineDivider()
         }
         .modifier(DraftArrival(index: index, reduceMotion: reduceMotion))
+    }
+
+    private func groundedLines(for draft: StructuredCardDraft) -> [String] {
+        var out: [String] = []
+        if let hazard = draft.hazard {
+            out.append("Road · “\(hazard.quote)”")
+        }
+        if let deadline = draft.deadline {
+            let hStr = String(format: "%.1f", max(0.1, deadline.hoursRemaining)).replacingOccurrences(of: ".0", with: "")
+            out.append("Clock · ~\(hStr)h left (\(deadline.resourceLabel)) · “\(deadline.quote)”")
+        }
+        if let supply = draft.supplyCapability, out.count < 2 {
+            out.append("Can share · \(supply.capacityCount)× \(supply.item) · “\(supply.quote)”")
+        }
+        return out
     }
 
     private func markedText() -> Text {

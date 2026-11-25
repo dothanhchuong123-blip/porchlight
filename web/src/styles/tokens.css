@@ -8,8 +8,8 @@
   --surface-bg: var(--paper);
   --ink: #1a1814;
   --ink-2: #514b43;
+  /* Deprecated for readable text on light paper; reserve strictly for decorative chrome. */
   --ink-3: #857d72;
-  /* The reference's muted ink is reserved for decoration. */
   --muted: #6d655a;
   --rule: #e3dccf;
   --rule-strong: var(--ink);
@@ -33,6 +33,12 @@
   --map-text: #ece6da;
   --map-text-2: #9aa2ab;
   --map-crit: #ff6b3d;
+  --map-hazard: var(--map-crit);
+  --map-hatch: rgb(255 107 61 / .35);
+  --map-wire-band: rgb(255 107 61 / .50);
+  --map-foot: var(--map-text-2);
+  --map-round: var(--map-text);
+  --map-stale: var(--map-text-2);
   --map-offer: #8fc9b4;
   --map-cloud: #8fb0d4;
   --map-update: var(--map-text-2);

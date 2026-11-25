@@ -1,0 +1,506 @@
+{
+  "version": 1,
+  "porchDict": {
+    "entries": [
+      "drinking water",
+      "available to share",
+      "foot traffic only",
+      "extension cord",
+      "road blocked",
+      "downed line",
+      "power out",
+      "washed out",
+      "hours left",
+      "wheelchair",
+      "medication",
+      "generator",
+      "live wire",
+      "need water",
+      "bottled water",
+      "oxygen tank",
+      "concentrator",
+      "refrigerat",
+      "insulin",
+      "elderly",
+      "battery",
+      "shelter",
+      "formula",
+      "trapped",
+      "medical",
+      "oxygen",
+      "bridge ",
+      "bridge",
+      "people",
+      "family",
+      "water ",
+      "needs ",
+      "water",
+      "need ",
+      "power ",
+      "power",
+      "blocked",
+      "flooded",
+      "propane",
+      "blanket",
+      "diapers",
+      "charg",
+      "phone",
+      "house",
+      "street",
+      "road ",
+      "tree ",
+      "down ",
+      "help ",
+      "food ",
+      "fuel ",
+      "can share",
+      "have ",
+      "with ",
+      "from ",
+      "near ",
+      "only ",
+      "left",
+      "out ",
+      "and ",
+      "for ",
+      "the ",
+      " at ",
+      " on "
+    ],
+    "cases": [
+      {
+        "text": "",
+        "compressedHex": ""
+      },
+      {
+        "text": "Needs drinking water for 4 people on Elm Road, power out",
+        "compressedHex": "4e65656473208020bc34209cbf456c6d20526f61642c2086"
+      },
+      {
+        "text": "Bridge on road blocked, foot traffic only, downed line near house",
+        "compressedHex": "427269646765bf842c20822c208520b7ab"
+      },
+      {
+        "text": "Oxygen tank 2 hours left; insulin needs refrigeration",
+        "compressedHex": "4f787967656e2074616e6b203220883b2092209f91696f6e"
+      },
+      {
+        "text": "Señor Alvarez needs bottled water & formula — urgent!",
+        "compressedHex": "5365ff02c3b16f7220416c766172657a209f8e2026209620ff03e2809420757267656e7421"
+      }
+    ]
+  },
+  "crc16": {
+    "cases": [
+      {
+        "inputHex": "313233343536373839",
+        "crc16Hex": "29b1"
+      },
+      {
+        "inputHex": "504c010164656d6f",
+        "crc16Hex": "99ab"
+      },
+      {
+        "inputHex": "",
+        "crc16Hex": "ffff"
+      }
+    ]
+  },
+  "streetDict": {
+    "rawStreets": [
+      "  Whitson Ave. ",
+      "Elm Road",
+      "whitson avenue",
+      "Bee Tree Rd",
+      "Oak Street",
+      "bee tree road",
+      "Pine Ln"
+    ],
+    "expectedEntries": [
+      {
+        "index": 0,
+        "name": "Bee Tree Rd",
+        "normalizedKey": "bee tree road"
+      },
+      {
+        "index": 1,
+        "name": "Elm Road",
+        "normalizedKey": "elm road"
+      },
+      {
+        "index": 2,
+        "name": "Oak Street",
+        "normalizedKey": "oak street"
+      },
+      {
+        "index": 3,
+        "name": "Pine Ln",
+        "normalizedKey": "pine lane"
+      },
+      {
+        "index": 4,
+        "name": "Whitson Ave.",
+        "normalizedKey": "whitson avenue"
+      }
+    ]
+  },
+  "houseNumbers": [
+    {
+      "locationHint": "14 Elm Rd",
+      "expectedNumber": 14
+    },
+    {
+      "locationHint": "#204 Oak St",
+      "expectedNumber": 204
+    },
+    {
+      "locationHint": "at No. 88B Pine Lane",
+      "expectedNumber": 88
+    },
+    {
+      "locationHint": "3rd Street",
+      "expectedNumber": null
+    },
+    {
+      "locationHint": "corner of Oak and Elm",
+      "expectedNumber": null
+    },
+    {
+      "locationHint": "70000 Big Rd",
+      "expectedNumber": null
+    },
+    {
+      "locationHint": null,
+      "expectedNumber": null
+    }
+  ],
+  "reedSolomon": {
+    "primitivePoly": 285,
+    "blocks": [
+      {
+        "dataLen": 4,
+        "parityLen": 12,
+        "dataHex": "14395e83",
+        "encodedHex": "14395e83a0b59b0273105b803f6621bc",
+        "corruptedHex": "25391c83a0e69b0217102e803fe021bc",
+        "expectedErrorsCorrected": 6
+      },
+      {
+        "dataLen": 10,
+        "parityLen": 32,
+        "dataHex": "21466b90b5daff24496e",
+        "encodedHex": "21466b90b5daff24496e2017e5b7a509709ff16bc495db0205d01b2cd0b391ca5920fe465b0769cd3fe7",
+        "corruptedHex": "10462990b589ff40496e5517e531a59e709f596bc42cdbc805d0c02c3cb391375920f046440769fd3fe7",
+        "expectedErrorsCorrected": 16
+      },
+      {
+        "dataLen": 49,
+        "parityLen": 32,
+        "dataHex": "2e53789dc2e70c31567ba0c5ea0f34597ea3c8ed12375c81a6cbf0153a5f84a9cef3183d6287acd1f61b40658aafd4f91e",
+        "encodedHex": "2e53789dc2e70c31567ba0c5ea0f34597ea3c8ed12375c81a6cbf0153a5f84a9cef3183d6287acd1f61b40658aafd4f91e3b67db2f360358b934b371a41fa1313539750582a72465d843872be0d5045332",
+        "corruptedHex": "1f53789dc2a50c31567bf3c5ea0f343d7ea3c8ed67375c81a64df0153a5f13a9cef318956287acd14f1b40658a65d4f91e3bbcdb2f3603b4b934b371591fa1313537750582a73b65d843871be0d5045332",
+        "expectedErrorsCorrected": 16
+      },
+      {
+        "dataLen": 223,
+        "parityLen": 32,
+        "dataHex": "3b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789dc2e70c31567ba0c5ea0f34597ea3c8ed12375c81a6cbf0153a5f84a9cef3183d6287acd1f61b40658aafd4f91e43688db2d7fc21466b90b5daff24496e93b8dd02274c7196bbe0052a4f7499bee3082d52779cc1e60b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51",
+        "encodedHex": "3b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789dc2e70c31567ba0c5ea0f34597ea3c8ed12375c81a6cbf0153a5f84a9cef3183d6287acd1f61b40658aafd4f91e43688db2d7fc21466b90b5daff24496e93b8dd02274c7196bbe0052a4f7499bee3082d52779cc1e60b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51a3564cd4e3db2fa18454313d9a222b103e666f748eb0b9ca217b64375a11fb25",
+        "corruptedHex": "0a6085aacff4193e6388add2f71c41248bb0d5fa1f44698eb3d8fd22476c91e5db00254a6f94b9de03284d7297bce1622b50759abfe4092e53789dc2e70c31237ba0c5ea0f34597ea3c8ed12375c8120cbf0153a5f84a9cef3183d6287acd1611b40658aafd4f91e43688db2d7fc21ee6b90b5daff24496e93b8dd02274c712fbbe0052a4f7499bee3082d52779cc12c0b30557a9fc4e90e33587da2c7ec11ed5b80a5caef14395e83a8cdf2173c616aabd0f51a3f6489aed3f81d42678cb12bfb20456a8fb4d9fe23486d92b7dc01284b7095badf04294e7398bde2072c51bc564cd4e3db2fa18454313d9a222b100e666f748eb0b9ca217b64375a11fb25",
+        "expectedErrorsCorrected": 16
+      }
+    ]
+  },
+  "fountain": {
+    "blockSize": 180,
+    "mulberry32Seed": 305419896,
+    "mulberry32Outputs": [
+      455919406,
+      4042750857,
+      4036713555,
+      1004527575,
+      3885174651,
+      3342903291,
+      1200158424,
+      1464636653,
+      858599751,
+      1533772857
+    ],
+    "base45Cases": [
+      {
+        "text": "AB",
+        "base45": "BB8"
+      },
+      {
+        "text": "Hello!!",
+        "base45": "%69 VD92EX0"
+      },
+      {
+        "text": "base-45",
+        "base45": "UJCLQE7W581"
+      },
+      {
+        "text": "ietf!",
+        "base45": "QED8WEX0"
+      }
+    ],
+    "sessionId": 4660,
+    "k": 3,
+    "totalBytes": 420,
+    "payloadHex": "0e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3e80d32577ca1c6eb10355a7fa4c9ee13385d82a7ccf1163b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789dc2e70c31567ba0c5ea0f34597ea3c8ed12375c81a6cbf0153a5f84a9cef3183d6287acd1f61b40658aafd4f91e43688db2d7fc21466b90b5daff24496e93b8dd02274c7196bbe0052a4f7499bee3082d52779cc1e60b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3e80d32577ca1c6eb10355a7fa4c9ee13385d82a7ccf1163b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789d",
+    "droplets": [
+      {
+        "seed": 1,
+        "indices": [
+          0
+        ],
+        "dropletHex": "504612340003000001a4000000010e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3e80d32577ca1c6eb10355a7fa4c9ee13385d82a7ccf1163b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789dc2e70c31567ba0c5ea0f34597ea3c8ed",
+        "base45": "U6APD2300000F90000100ZZ1I8B1QK/$TA*6%BGLTP2P2U.BDFLARUMS751HXIQEE3.VCP4MMGVYH8HZH08RQ349LD$%MY5W179TOIQ R%$4LAE4SNUN0D-9-DJ%PS5R5X:EGHO.C1PUA83K5FTHG60YFS6P922$JBK$KH4UT57CNG++PL 249CWQLT%U-*7OCH7UQXP3G/C:FM-RV8T8 1IJJR0F4SWDB5N$00KI93 I03SC45+LEN*N4Z0W7AFPJC$SO%57BFZSOGO1:-AREKOQT R6J0G2IP"
+      },
+      {
+        "seed": 2,
+        "indices": [
+          0,
+          1,
+          2
+        ],
+        "dropletHex": "504612340003000001a4000000020a3f6479aec3e81d32678ca1d6eb10455a8fb4c9fe13386d82b7dcf1263b6095aadf04194e6388bdd2072c41768bb0e5fa2f54699eb3d80d22577c91043c0c041c04047c040c1c040c04040c041c0c043c04041c040cfc040c04040c04fc0c041c04043c040c1c040c04040c041c0c047c04041c040c3c040c04040c043c0c041c0404fc040c1c040c04040c041c0c043c04041c040c7c040c04040c047c0c041c04043c040c1c040c04040c041c0c04fc04041c",
+        "base45": "U6APD2300000F90000200DD1QVC94MLFTXG61ZHT7RP228KBL%MI5W067SNG--RM$4K9C3RLEN0.+9+CH$OQYQ5H:EFGMCSV9UA$2K4ERGF4TXF4O0GN1HO3NP01N0HO3GN11N0HN0GN1JQ7HN01N0V%VGN11N0GS0GN1HO34O01N0HO3GN11N0HN0GN1NUFHN01N0JQ7GN11N04O0GN1HO3GS01N0HO3GN11N0HN0GN1JQ7HN01N0NUFGN11N0NP0GN1HO34O01N0HO3GN11N0HN0GN1V%VHN0"
+      },
+      {
+        "seed": 3,
+        "indices": [
+          0,
+          1,
+          2
+        ],
+        "dropletHex": "504612340003000001a4000000030a3f6479aec3e81d32678ca1d6eb10455a8fb4c9fe13386d82b7dcf1263b6095aadf04194e6388bdd2072c41768bb0e5fa2f54699eb3d80d22577c91043c0c041c04047c040c1c040c04040c041c0c043c04041c040cfc040c04040c04fc0c041c04043c040c1c040c04040c041c0c047c04041c040c3c040c04040c043c0c041c0404fc040c1c040c04040c041c0c043c04041c040c7c040c04040c047c0c041c04043c040c1c040c04040c041c0c04fc04041c",
+        "base45": "U6APD2300000F90000300DD1QVC94MLFTXG61ZHT7RP228KBL%MI5W067SNG--RM$4K9C3RLEN0.+9+CH$OQYQ5H:EFGMCSV9UA$2K4ERGF4TXF4O0GN1HO3NP01N0HO3GN11N0HN0GN1JQ7HN01N0V%VGN11N0GS0GN1HO34O01N0HO3GN11N0HN0GN1NUFHN01N0JQ7GN11N04O0GN1HO3GS01N0HO3GN11N0HN0GN1JQ7HN01N0NUFGN11N0NP0GN1HO34O01N0HO3GN11N0HN0GN1V%VHN0"
+      },
+      {
+        "seed": 4,
+        "indices": [
+          0,
+          1,
+          2
+        ],
+        "dropletHex": "504612340003000001a4000000040a3f6479aec3e81d32678ca1d6eb10455a8fb4c9fe13386d82b7dcf1263b6095aadf04194e6388bdd2072c41768bb0e5fa2f54699eb3d80d22577c91043c0c041c04047c040c1c040c04040c041c0c043c04041c040cfc040c04040c04fc0c041c04043c040c1c040c04040c041c0c047c04041c040c3c040c04040c043c0c041c0404fc040c1c040c04040c041c0c043c04041c040c7c040c04040c047c0c041c04043c040c1c040c04040c041c0c04fc04041c",
+        "base45": "U6APD2300000F90000400DD1QVC94MLFTXG61ZHT7RP228KBL%MI5W067SNG--RM$4K9C3RLEN0.+9+CH$OQYQ5H:EFGMCSV9UA$2K4ERGF4TXF4O0GN1HO3NP01N0HO3GN11N0HN0GN1JQ7HN01N0V%VGN11N0GS0GN1HO34O01N0HO3GN11N0HN0GN1NUFHN01N0JQ7GN11N04O0GN1HO3GS01N0HO3GN11N0HN0GN1JQ7HN01N0NUFGN11N0NP0GN1HO34O01N0HO3GN11N0HN0GN1V%VHN0"
+      },
+      {
+        "seed": 9,
+        "indices": [
+          0
+        ],
+        "dropletHex": "504612340003000001a4000000090e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3e80d32577ca1c6eb10355a7fa4c9ee13385d82a7ccf1163b6085aacff4193e6388add2f71c41668bb0d5fa1f44698eb3d8fd22476c91b6db00254a6f94b9de03284d7297bce1062b50759abfe4092e53789dc2e70c31567ba0c5ea0f34597ea3c8ed",
+        "base45": "U6APD2300000F90000900ZZ1I8B1QK/$TA*6%BGLTP2P2U.BDFLARUMS751HXIQEE3.VCP4MMGVYH8HZH08RQ349LD$%MY5W179TOIQ R%$4LAE4SNUN0D-9-DJ%PS5R5X:EGHO.C1PUA83K5FTHG60YFS6P922$JBK$KH4UT57CNG++PL 249CWQLT%U-*7OCH7UQXP3G/C:FM-RV8T8 1IJJR0F4SWDB5N$00KI93 I03SC45+LEN*N4Z0W7AFPJC$SO%57BFZSOGO1:-AREKOQT R6J0G2IP"
+      }
+    ]
+  },
+  "acoustic": {
+    "whitenInputHex": "00000000ffffffff5a000123",
+    "whitenOutputHex": "b55b6181244ce17b1a3f47f3",
+    "miniHeaderSafeHex": "ef5b61558245fa550d469ebaf235dbd0",
+    "miniHeaderSafeLen": 212,
+    "miniHeaderFastHex": "ef5a60bff6ad481dada8632762703549",
+    "miniHeaderFastLen": 318
+  },
+  "wirePackets": {
+    "boardId": "swannanoa-demo",
+    "boardHash4Hex": "a9b9f091",
+    "knownStreets": [
+      "Whitson Avenue",
+      "Elm Road",
+      "Bee Tree Road",
+      "Oak Street",
+      "Pine Lane"
+    ],
+    "authorSeedHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "authorPubKeyBase64": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
+    "sorterSeedHex": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+    "sorterPubKeyBase64": "5/FioQvsVZr+oZXk3OhLaVaNXSywlj60RsBoXisX8vA=",
+    "compactCardsPacket": {
+      "cards": [
+        {
+          "id": "post-101_0",
+          "kind": "need",
+          "category": "medical",
+          "urgency": "critical",
+          "status": "open",
+          "aiSource": "on_device",
+          "relayHops": 1,
+          "street": "Elm Road",
+          "locationHint": "14 Elm Rd",
+          "peopleCount": 2,
+          "clientCreatedAt": 1767236400000,
+          "summary": "Needs insulin kept cold, oxygen tank 2 hours left",
+          "authorName": "Ana",
+          "hazard": null,
+          "deadline": {
+            "hoursRemaining": 2.5
+          },
+          "needsSecondCheck": true
+        },
+        {
+          "id": "post-102_0",
+          "kind": "info",
+          "category": "transport",
+          "urgency": "high",
+          "status": "open",
+          "aiSource": "on_device",
+          "relayHops": 0,
+          "street": "Bee Tree Road",
+          "locationHint": "corner of Bee Tree Rd",
+          "peopleCount": null,
+          "clientCreatedAt": 1767240300000,
+          "summary": "Bridge washed out, foot traffic only",
+          "authorName": "Sam",
+          "hazard": {
+            "blockage": "impassable_all"
+          },
+          "deadline": null,
+          "needsSecondCheck": false
+        },
+        {
+          "id": "post-103_0",
+          "kind": "offer",
+          "category": "power",
+          "urgency": "normal",
+          "status": "matched",
+          "aiSource": "cloud",
+          "relayHops": 2,
+          "street": "Maple Creek Spur",
+          "locationHint": "88 Maple Creek Spur",
+          "peopleCount": 5,
+          "clientCreatedAt": 1767243600000,
+          "summary": "Generator available to share with extension cord",
+          "authorName": "Ray",
+          "hazard": null,
+          "deadline": null,
+          "needsSecondCheck": false
+        }
+      ],
+      "compactCardHexes": [
+        "212101000e02000000b494e3051ab26366c0184e656564732092206b65707420636f6c642c208f2032208803416e61060019",
+        "90500000000000f53288fc839e8130b80b42726964676520872c20820353616d0101",
+        "4732fe0058104d61706c6520437265656b2053707572050000012c4043deea71d6a47c0e47656e657261746f72208120b5830352617900"
+      ],
+      "packetHex": "504c0101a9b9f091008c00014e1e03212101000e02000000b494e3051ab26366c0184e656564732092206b65707420636f6c642c208f2032208803416e6106001990500000000000f53288fc839e8130b80b42726964676520872c20820353616d01014732fe0058104d61706c6520437265656b2053707572050000012c4043deea71d6a47c0e47656e657261746f72208120b583035261790079b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad0496643130235e56f3775f7946efb9e5ade2bb26a457c7052eae4d459c6603aeccc1f4363c81a46ecbb9d36d3688d83451434ea66777bcd1174593948c61ebd93a650e"
+    },
+    "calibrationProfilePacket": {
+      "profile": {
+        "modelFamily": "apple-foundation-models",
+        "version": 3,
+        "targetAlpha": 0.05,
+        "threshold": 0.42,
+        "sampleCount": 48,
+        "isWarmStart": false,
+        "empiricalRisk": 0.041667,
+        "onDeviceCoverage": 0.875,
+        "criticalRecall": 0.96,
+        "patches": [
+          {
+            "patternLabel": "Medical battery outage",
+            "syntheticExampleInput": "Neighbor has home medical machine blinking red during outage",
+            "expectedKind": "need",
+            "expectedCategory": "medical",
+            "expectedUrgency": "critical",
+            "rationale": "Powered medical devices during outages carry immediate life risk"
+          }
+        ],
+        "updatedAtMs": 1767230000000,
+        "signerUid": "coord-uid-1",
+        "signerKey": "5/FioQvsVZr+oZXk3OhLaVaNXSywlj60RsBoXisX8vA=",
+        "sig": "gw5P1Ew1gAO3qYnXqrsjv85wOOQlFT1dBDvvxjXNd791YgvyLG5sopXOTW1k0gHQgK1yWiR/prPlhM59oofrDw=="
+      },
+      "canonicalCalString": "porchlight:cal:v1:{\"criticalRecall\":0.960000,\"empiricalRisk\":0.041667,\"isWarmStart\":false,\"modelFamily\":\"apple-foundation-models\",\"onDeviceCoverage\":0.875000,\"patches\":[{\"expectedCategory\":\"medical\",\"expectedKind\":\"need\",\"expectedUrgency\":\"critical\",\"patternLabel\":\"Medical battery outage\",\"rationale\":\"Powered medical devices during outages carry immediate life risk\",\"syntheticExampleInput\":\"Neighbor has home medical machine blinking red during outage\"}],\"sampleCount\":48,\"signerUid\":\"coord-uid-1\",\"targetAlpha\":0.050000,\"threshold\":0.420000,\"updatedAtMs\":1767230000000,\"version\":3}",
+      "packetHex": "504c0102a9b9f09102d300003f527b22637269746963616c526563616c6c223a302e3936303030302c22656d7069726963616c5269736b223a302e3034313636372c2269735761726d5374617274223a66616c73652c226d6f64656c46616d696c79223a226170706c652d666f756e646174696f6e2d6d6f64656c73222c226f6e446576696365436f766572616765223a302e3837353030302c2270617463686573223a5b7b22657870656374656443617465676f7279223a226d65646963616c222c2265787065637465644b696e64223a226e656564222c226578706563746564557267656e6379223a22637269746963616c222c227061747465726e4c6162656c223a224d65646963616c2062617474657279206f7574616765222c22726174696f6e616c65223a22506f7765726564206d65646963616c206465766963657320647572696e67206f75746167657320636172727920696d6d656469617465206c696665207269736b222c2273796e7468657469634578616d706c65496e707574223a224e65696768626f722068617320686f6d65206d65646963616c206d616368696e6520626c696e6b696e672072656420647572696e67206f7574616765227d5d2c2273616d706c65436f756e74223a34382c22736967223a22677735503145773167414f3371596e587172736a763835774f4f516c4654316442447676786a584e64373931596776794c4735736f70584f5457316b30674851674b31795769522f7072506c684d35396f6f667244773d3d222c227369676e65724b6579223a22352f46696f517673565a722b6f5a586b334f684c6156614e585379776c6a36305273426f586973583876413d222c227369676e6572556964223a22636f6f72642d7569642d31222c22746172676574416c706861223a302e3035303030302c227468726573686f6c64223a302e3432303030302c227570646174656441744d73223a313736373233303030303030302c2276657273696f6e223a337d79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad0496644c46dce76f0e58970900073004e25b5cea1cf44ed0226bc06ae80c3b9ab9959dc0da8e4ea49be52f46bd36c0f5e6d01249704a57733447a9d133f1a478585f03"
+    },
+    "sortRequestPacket": {
+      "request": {
+        "boardId": "swannanoa-demo",
+        "postId": "post-xr-1",
+        "rawText": "Need drinking water for 3 people at 14 Elm Road",
+        "authorUid": "u-ana",
+        "authorName": "Ana",
+        "clientCreatedAt": 1767240000000,
+        "knownStreets": [
+          "Whitson Avenue",
+          "Elm Road",
+          "Bee Tree Road",
+          "Oak Street",
+          "Pine Lane"
+        ],
+        "authorKey": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
+        "rawNoteSig": "7tl0nHCOvEQk7jNH8VeUMWZ8BU96chjzjOYcFq9BoTD1Eorw8y6j/US8dbItFmqqg3oCsWAHfNnRaSQDqvXmDg=="
+      },
+      "canonicalRawNoteJSON": "{\"authorName\":\"Ana\",\"authorUid\":\"u-ana\",\"boardId\":\"swannanoa-demo\",\"clientCreatedAt\":1767240000000,\"postId\":\"post-xr-1\",\"rawText\":\"Need drinking water for 3 people at 14 Elm Road\"}",
+      "packetHex": "504c0103a9b9f09100fc00002c27000e7377616e6e616e6f612d64656d6f0009706f73742d78722d310005752d616e610003416e610000019b77b66200002f4e656564206472696e6b696e6720776174657220666f7220332070656f706c6520617420313420456c6d20526f6164050e57686974736f6e204176656e756508456c6d20526f61640d426565205472656520526f61640a4f616b205374726565740950696e65204c616e6579b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664eed9749c708ebc4424ee3347f1579431667c054f7a7218f38ce61c16af41a130f5128af0f32ea3fd44bc75b22d166aaa837a02b160077cd9d1692403aaf5e60e79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad04966446888d86a2aa01a51f61a5d2d0dcbabbddc370a0e215bb09051e6da98bc937469531dd0ea183cb07cd53b41fd871100db4cef03c8cfe87fe1ceb6f44582efc08"
+    },
+    "sortResponsePacket": {
+      "response": {
+        "boardId": "swannanoa-demo",
+        "postId": "post-xr-1",
+        "rawTextHash": "f73cb1577fca68d3c13c49c981195bae7681784340de979217db5afd3b434f1a",
+        "items": [
+          {
+            "kind": "need",
+            "category": "water",
+            "urgency": "high",
+            "summary": "Needs drinking water for 3 people on Elm Road",
+            "peopleCount": 3,
+            "locationHint": "14 Elm Road",
+            "street": "Elm Road",
+            "quote": "Need drinking water for 3 people",
+            "cardSortSig": "x/EV56uFLA06sY6cKVvIfGuGh6bUjW/Co7ZC9jJXOV3ZNPnN0W9DRud/qZS9s+B3lLufBVgyiTJAIT2V9wP7AA=="
+          }
+        ],
+        "modelVersion": "gemini-nano",
+        "latencyMs": 640,
+        "sorterUid": "u-chrome",
+        "sorterName": "Neighbor Chromebook",
+        "sorterKey": "5/FioQvsVZr+oZXk3OhLaVaNXSywlj60RsBoXisX8vA=",
+        "receiptSig": "FoslObft75jdjJAOgEeqEg9MCJGHXhWTxmFwRvAEBLoyS/o36/Tp9wXeTLrSFPqsAYmtkErCe6QnYULuSFP9AQ=="
+      },
+      "packetHex": "504c0104a9b9f091015b00000cca000e7377616e6e616e6f612d64656d6f0009706f73742d78722d31f73cb1577fca68d3c13c49c981195bae7681784340de979217db5afd3b434f1a0b67656d696e692d6e616e6f000002800008752d6368726f6d65134e65696768626f72204368726f6d65626f6f6be7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f0168b2539b7edef98dd8c900e8047aa120f4c0891875e1593c6617046f00404ba324bfa37ebf4e9f705de4cbad214faac0189ad904ac27ba4276142ee4853fd0101100f0003154e65656473208020bc33209cbf456c6d20526f61640b313420456c6d20526f616408456c6d20526f616400204e656564206472696e6b696e6720776174657220666f7220332070656f706c65c7f115e7ab852c0d3ab18e9c295bc87c6b8687a6d48d6fc2a3b642f63257395dd934f9cdd16f4346e77fa994bdb3e07794bb9f055832893240213d95f703fb00e7f162a10bec559afea195e4dce84b69568d5d2cb0963eb446c0685e2b17f2f061a473ca14b61b7e61592545a1031e7d749368c642a79e75f0f596fbe3592e5f9d6b1c0dd2b927d8957ca73ff6e43e029f5429b075adfe02a3e0f391a826df08"
+    },
+    "fullRelayBundlePacket": {
+      "cards": [
+        {
+          "id": "post-xr-1_0",
+          "postId": "post-xr-1",
+          "rawText": "Need drinking water for 3 people at 14 Elm Road",
+          "kind": "need",
+          "category": "water",
+          "urgency": "high",
+          "summary": "Needs drinking water for 3 people on Elm Road",
+          "peopleCount": 3,
+          "locationHint": "14 Elm Road",
+          "street": "Elm Road",
+          "duplicateOf": null,
+          "geo": null,
+          "status": "open",
+          "statusUpdatedAt": 1767240000000,
+          "aiSource": "on_device",
+          "routeCode": "on_device_ready",
+          "routeReason": "On-device model ready",
+          "fallbackReason": null,
+          "latencyMs": 420,
+          "modelVersion": "gemini-nano",
+          "authorUid": "u-ana",
+          "authorName": "Ana",
+          "clientCreatedAt": 1767240000000,
+          "authorKey": "ebVWLo/mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ=",
+          "sig": "FKrS8sYkri1qIiGfdzPnUwFWaFd+07iR/ClKoyA4Bb9JX/6D1qQ6HTyPGjOUg3hmNUnFQu0MD6VYXkNTt0JjBg==",
+          "relayedBy": null,
+          "relayedByName": null,
+          "relayHops": 0,
+          "sortedByName": null,
+          "sortedByKey": null,
+          "sortedBySig": null
+        }
+      ],
+      "packetHex": "504c0105a9b9f09103130000c5bc5b7b226169536f75726365223a226f6e5f646576696365222c22617574686f724b6579223a22656256574c6f2f6d56506c41654c4553364b6d4c703541666854726d6c623758344f4f52433630456c6d513d222c22617574686f724e616d65223a22416e61222c22617574686f72556964223a22752d616e61222c2263617465676f7279223a22a0222c22636c69656e74437265617465644174223a313736373234303030303030302c226475706c69636174654f66223a6e756c6c2c2266616c6c6261636b526561736f6e223a6e756c6c2c2267656f223a6e756c6c2c226964223a22706f73742d78722d315f30222c226b696e64223a226e656564222c226c6174656e63794d73223a3432302c226c6f636174696f6e48696e74223a22313420456c6d20526f6164222c226d6f64656c56657273696f6e223a2267656d696e692d6e616e6f222c229c436f756e74223a332c22706f73744964223a22706f73742d78722d31222c2272617754657874223a224e656564208020bc33209cbe313420456c6d20526f6164222c2272656c6179486f7073223a302c2272656c617965644279223a6e756c6c2c2272656c6179656442794e616d65223a6e756c6c2c22726f757465436f6465223a226f6e5f6465766963655f7265616479222c22726f757465526561736f6e223a224f6e2d646576696365206d6f64656c207265616479222c22736967223a22464b72533873596b7269317149694766647a506e557746576146642b303769522f436c4b6f7941344262394a582f36443171513648547950476a4f556733686d4e556e465175304d44365659586b4e5474304a6a42673d3d222c22736f7274656442794b6579223a6e756c6c2c22736f7274656442794e616d65223a6e756c6c2c22736f727465644279536967223a6e756c6c2c22737461747573223a226f70656e222c22737461747573557064617465644174223a313736373234303030303030302c22ac223a22456c6d20526f6164222c2273756d6d617279223a224e65656473208020bc33209cbf456c6d20526f6164222c22757267656e6379223a2268696768227d5d79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664c53963ef4c0e8e62732d6d81e071126e488111005b592520bac067b8b1de41612a10e1eef30caf49eada55564f8233151153dabe2320fa099c0dc981f6a8290a"
+    }
+  }
+}

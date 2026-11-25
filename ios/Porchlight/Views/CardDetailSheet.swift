@@ -12,14 +12,19 @@ struct CardDetailSheet: View {
         store.cards.first { $0.id == cardId }
     }
 
+    private var sigStatus: CardSignatureCheckResult? {
+        card.map(CardSigner.verifyCardSignatures)
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SheetHeading(title: "Notice") { dismiss() }
                 if let card {
-                    note(card)
-                    details(card)
-                    statusActions(card)
+                    theirWordsSection(card)
+                    readSection(card)
+                    chainSection(card)
+                    actionsSection(card)
                 } else {
                     Text("This notice is no longer on the board.")
                         .font(PorchlightFont.note)
@@ -28,85 +33,194 @@ struct CardDetailSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
-            .padding(.vertical, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 136)
         }
         .background(PorchlightColor.paper.ignoresSafeArea())
         .foregroundStyle(PorchlightColor.ink)
     }
 
-    private func note(_ card: CardDoc) -> some View {
+    private func theirWordsSection(_ card: CardDoc) -> some View {
         let badge = DisplayHelpers.getMarginBadge(kind: card.kind, urgency: card.urgency, status: card.status)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(badge.word)
-                .font(PorchlightFont.urgency)
-                .foregroundStyle(PorchlightColor.urgency(badge.tone, kind: card.kind))
-            Text("What they wrote")
-                .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                .foregroundStyle(PorchlightColor.ink3)
-                .accessibilityIdentifier("WHAT THEY WROTE")
-            Text("“\(card.rawText)”")
-                .font(PorchlightFont.note)
-                .lineSpacing(6)
-                .textSelection(.enabled)
-            Text(DisplayHelpers.getCardProvenance(card: card, viewerUid: store.authService.uid))
-                .font(PorchlightFont.sans(13.5, weight: .medium, relativeTo: .footnote))
-                .foregroundStyle(PorchlightColor.engine(card.aiSource))
-        }
-        .padding(.leading, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) {
-            if card.aiSource == .onDevice {
-                OnDeviceEdge().padding(.vertical, 4)
+        let place = card.locationHint ?? card.street ?? "No street given"
+        let time = DisplayHelpers.formatRelativeTime(timestampMs: card.clientCreatedAt)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(badge.word)
+                    .font(PorchlightFont.urgency)
+                    .foregroundStyle(PorchlightColor.urgency(badge.tone, kind: card.kind))
+                Text(card.summary)
+                    .font(PorchlightFont.title)
+                Text("\(place) · \(time)")
+                    .font(PorchlightFont.sans(13.5, relativeTo: .subheadline).monospacedDigit())
+                    .foregroundStyle(PorchlightColor.ink2)
+                Text("Their words")
+                    .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .footnote))
+                    .foregroundStyle(PorchlightColor.ink2)
+                    .accessibilityIdentifier("WHAT THEY WROTE")
+                Text("“\(DisplayHelpers.formatDisplayRawText(card.rawText))”")
+                    .font(PorchlightFont.note)
+                    .lineSpacing(6)
+                    .textSelection(.enabled)
+            }
+            .padding(.leading, 16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                if card.aiSource == .onDevice {
+                    OnDeviceEdge().padding(.vertical, 4)
+                }
+            }
+
+            if sigStatus?.hasFailure == true {
+                Text("Signature check did not match — check with the neighbor in person before acting.")
+                    .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.critical)
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(PorchlightColor.critical).frame(width: 3)
+                    }
             }
         }
     }
 
-    private func details(_ card: CardDoc) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(card.summary)
-                .font(PorchlightFont.quote)
-                .accessibilityAddTraits(.isHeader)
-            HairlineDivider(color: PorchlightColor.ink, height: 1.5)
-            detailRow("Type", "\(DisplayHelpers.kindLabel(card.kind)) · \(DisplayHelpers.categoryLabel(card.category))")
-            detailRow("Urgency", DisplayHelpers.urgencyLabel(card.urgency))
-            detailRow("Status", DisplayHelpers.statusLabel(card.status))
+    private func readSection(_ card: CardDoc) -> some View {
+        let clock = card.status == .resolved
+            ? SurvivalClockEvaluation(state: .none, remainingMs: nil, label: nil, urgencyScore: 0)
+            : SurvivalClock.evaluate(card: card, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+        let isUrgentClock = clock.state == .imminent || clock.state == .overdue
+
+        return VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("What this phone read")
+
+            detailRow(
+                "Kind",
+                "\(DisplayHelpers.kindLabel(card.kind)) · \(DisplayHelpers.categoryLabel(card.category))"
+            )
+            HairlineDivider()
+            detailRow(
+                "Urgency",
+                "\(DisplayHelpers.urgencyLabel(card.urgency)) · \(DisplayHelpers.statusLabel(card.status))",
+                critical: card.urgency == .critical
+            )
             if let people = card.peopleCount {
-                detailRow("People", people.formatted())
+                HairlineDivider()
+                detailRow("People", "\(people) \(people == 1 ? "person" : "people")")
             }
-            if let location = card.locationHint {
-                detailRow("Location", location)
+            if let place = card.street ?? card.locationHint {
+                HairlineDivider()
+                let hintQuote = (card.locationHint != nil && card.locationHint != card.street)
+                    ? " · “\(card.locationHint!)”"
+                    : ""
+                detailRow("Street", "\(place)\(hintQuote)")
             }
-            if let street = card.street {
-                detailRow("Street", street)
+            if let clockLabel = clock.label, !clockLabel.isEmpty {
+                HairlineDivider()
+                let quoteSuffix = card.deadline.map { " · “\($0.quote)”" } ?? ""
+                detailRow("Clock", "\(clockLabel)\(quoteSuffix)", critical: isUrgentClock)
             }
-            let time = DisplayHelpers.formatRelativeTime(timestampMs: card.clientCreatedAt)
-            detailRow("Posted by", "\(card.authorName) · \(time)")
-            if let relayedBy = card.relayedBy, relayedBy != card.authorUid {
-                detailRow("Carried by", "\(card.relayedByName ?? "Neighbor")'s phone")
-            }
-            if let sortedByName = card.sortedByName, !sortedByName.isEmpty {
-                detailRow("Sorted on", "\(sortedByName) (nearby device)")
-            }
-            detailRow("Sync", card.hasPendingWrites ? "Not sent yet, will send when there's signal" : "Sent")
-            if let model = card.modelVersion {
-                detailRow("Model", model)
-            }
-            if let latency = DisplayHelpers.formatLatency(card.latencyMs) {
-                detailRow("Sorting time", latency)
-            }
-            detailRow("Route", DisplayHelpers.humanizeRouteCode(card.routeCode))
-            if card.sig != nil {
+            if let hazard = card.hazard, card.status != .resolved {
+                HairlineDivider()
                 detailRow(
-                    card.sortedBySig != nil ? "Signatures" : "Signature",
-                    card.sortedBySig != nil
-                        ? "Author + neighbor device (Ed25519)"
-                        : "Author signed (Ed25519)"
+                    "Road",
+                    "\(hazardWord(hazard.blockage)) · “\(hazard.quote)”",
+                    critical: hazard.blockage != .vehicleOnly
                 )
             }
+            if let supply = card.supplyCapability {
+                HairlineDivider()
+                detailRow("Can share", "\(supply.capacityCount)× \(supply.item) · “\(supply.quote)”")
+            }
+            if card.needsSecondCheck {
+                HairlineDivider()
+                detailRow("Second look", "Marked for a second look when online")
+            }
         }
     }
 
-    private func detailRow(_ label: String, _ value: String) -> some View {
+    private func hazardWord(_ blockage: CardHazardBlockage) -> String {
+        switch blockage {
+        case .liveWireAvoid: return "Keep clear · live wire"
+        case .impassableAll: return "Road closed"
+        case .vehicleOnly: return "Foot only past here"
+        }
+    }
+
+    private func chainSection(_ card: CardDoc) -> some View {
+        let chain = DisplayHelpers.buildChainOfHands(
+            card: card,
+            review: store.reviewsByCardId[card.id],
+            sigStatus: sigStatus,
+            viewerUid: store.authService.uid
+        )
+
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("Chain of hands")
+
+            if chain.hasFailure {
+                Text("Signature check did not match — check with the neighbor in person before acting.")
+                    .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.critical)
+            }
+
+            if chain.compact {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(chain.steps) { step in
+                        Text(step.detail)
+                            .font(PorchlightFont.sans(14, relativeTo: .subheadline).monospacedDigit())
+                            .foregroundStyle(PorchlightColor.ink2)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(chain.steps.enumerated()), id: \.element.id) { idx, step in
+                        HStack(alignment: .top, spacing: 12) {
+                            VStack(spacing: 0) {
+                                Circle()
+                                    .fill(stepDotColor(step.tone))
+                                    .frame(width: 8, height: 8)
+                                    .padding(.top, 5)
+                                if idx < chain.steps.count - 1 {
+                                    Rectangle()
+                                        .fill(PorchlightColor.rule)
+                                        .frame(width: 1)
+                                        .frame(maxHeight: .infinity)
+                                }
+                            }
+                            .frame(width: 10)
+
+                            Text(step.detail)
+                                .font(PorchlightFont.sans(14, weight: step.tone == .invalid ? .semibold : .regular, relativeTo: .subheadline).monospacedDigit())
+                                .foregroundStyle(step.tone == .invalid ? PorchlightColor.critical : PorchlightColor.ink2)
+                                .padding(.bottom, idx < chain.steps.count - 1 ? 14 : 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func stepDotColor(_ tone: DisplayHelpers.ChainStepTone) -> Color {
+        switch tone {
+        case .device: return PorchlightColor.lampEdge
+        case .cloud: return PorchlightColor.cloudInk
+        case .invalid: return PorchlightColor.critical
+        case .neutral: return PorchlightColor.ink3
+        }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .headline))
+                .foregroundStyle(PorchlightColor.ink)
+                .accessibilityAddTraits(.isHeader)
+            HairlineDivider(color: PorchlightColor.ink, height: 1.5)
+        }
+        .padding(.bottom, 6)
+    }
+
+    private func detailRow(_ label: String, _ value: String, critical: Bool = false) -> some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
@@ -115,15 +229,21 @@ struct CardDetailSheet: View {
                 .foregroundStyle(PorchlightColor.ink3)
                 .frame(width: typeSize.isAccessibilitySize ? nil : 86, alignment: .leading)
             Text(value)
+                .foregroundStyle(critical ? PorchlightColor.critical : PorchlightColor.ink)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(PorchlightFont.sans(14, relativeTo: .subheadline))
+        .font(PorchlightFont.sans(14, weight: critical ? .semibold : .regular, relativeTo: .subheadline).monospacedDigit())
+        .padding(.vertical, 9)
         .accessibilityElement(children: .combine)
     }
 
-    private func statusActions(_ card: CardDoc) -> some View {
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        return VStack(alignment: .leading, spacing: 10) {
+    private func actionsSection(_ card: CardDoc) -> some View {
+        let isPinned = store.pinnedRoundCardIds.contains(card.id)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+
+        return VStack(alignment: .leading, spacing: 12) {
             HairlineDivider()
             Text("Update status")
                 .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .subheadline))
@@ -133,6 +253,28 @@ struct CardDetailSheet: View {
             }
             if card.status != .open {
                 statusButton("Reopen", target: .open, card: card)
+            }
+            if card.status != .resolved {
+                Button {
+                    store.togglePinToRound(card.id)
+                } label: {
+                    HStack {
+                        Text(isPinned ? "In your round" : "Add to my round")
+                            .font(PorchlightFont.sans(15.5, weight: .semibold, relativeTo: .body))
+                            .foregroundStyle(PorchlightColor.ink)
+                        Spacer()
+                        Text(isPinned ? "Tap to remove" : "Priority stop")
+                            .font(PorchlightFont.sans(13.5, relativeTo: .subheadline))
+                            .foregroundStyle(isPinned ? PorchlightColor.lampInk : PorchlightColor.ink2)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 48)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(isPinned ? PorchlightColor.lampEdge : PorchlightColor.rule, lineWidth: 1.5)
+                    )
+                }
+                .buttonStyle(.plain)
             }
         }
     }

@@ -13,6 +13,7 @@ export interface SituationBriefPanelProps {
   onSelectCard: (card: CardDoc) => void;
   onAcceptMatch: (match: MatchDoc) => Promise<void>;
   onDismissMatch: (match: MatchDoc) => Promise<void>;
+  headingTag?: "h2" | "h3";
 }
 
 export function SituationBriefPanel({
@@ -26,6 +27,7 @@ export function SituationBriefPanel({
   onSelectCard,
   onAcceptMatch,
   onDismissMatch,
+  headingTag = "h2",
 }: SituationBriefPanelProps) {
   const [busyMatchId, setBusyMatchId] = useState<string | null>(null);
 
@@ -59,6 +61,9 @@ export function SituationBriefPanel({
         ? "Refresh brief"
         : "Summarize board";
 
+  const HeadingTag = headingTag;
+  const SubHeadingTag = headingTag === "h2" ? "h3" : "h4";
+
   return (
     <section
       className="coord-brief"
@@ -67,10 +72,10 @@ export function SituationBriefPanel({
     >
       <div className="coord-brief__head">
         <div>
-          <h2 className="coord-brief__title">Coordinator brief</h2>
+          <HeadingTag className="coord-brief__title">Coordinator brief</HeadingTag>
           {brief && (
             <p className="coord-brief__meta">
-              Cloud ({brief.model || "Gemini"}) · {formatRelativeTime(brief.clientCreatedAt)}
+              Cloud brief · {formatRelativeTime(brief.clientCreatedAt)}
               {brief.postCount > 0 ? ` · ${brief.postCount} open` : ""}
             </p>
           )}
@@ -107,7 +112,7 @@ export function SituationBriefPanel({
 
       {activeMatches.length > 0 && (
         <div className="coord-matches">
-          <h3 className="coord-matches__title">Suggested matches</h3>
+          <SubHeadingTag className="coord-matches__title">Suggested matches</SubHeadingTag>
           <ul className="coord-matches__list" role="list">
             {activeMatches.map((match) => {
               const needCard = cardById.get(match.needId);

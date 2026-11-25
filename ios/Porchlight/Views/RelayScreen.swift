@@ -4,6 +4,7 @@ struct RelayScreen: View {
     @Bindable var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @State private var showingZeroRadio = false
 
     private var hasConnectedPeer: Bool {
         store.relayService.peers.contains { $0.state == .connected || $0.state == .synced }
@@ -62,6 +63,29 @@ struct RelayScreen: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             store.setRelayForeground(newPhase == .active)
+        }
+        .sheet(isPresented: $showingZeroRadio) {
+            ZeroRadioShareSheet(
+                boardId: store.authService.boardId,
+                streetNames: store.boardMeta.streetNames,
+                cards: store.cards,
+                calibrationProfile: store.calibrationProfilesByFamily[.appleFoundationModels] ?? store.calibrationProfilesList.first,
+                signingPrivateKey: store.signer.signingPrivateKey,
+                onImportedCards: { imported in
+                    Task { await store.importZeroRadioCards(imported) }
+                },
+                onImportedCalibration: { profile in
+                    Task { await store.importCalibrationProfile(profile, origin: .relay) }
+                },
+                onSortRequestReceived: { request in
+                    await store.handleZeroRadioSortRequest(request)
+                },
+                onSortResponseReceived: { response in
+                    Task { await store.handleZeroRadioSortResponse(response) }
+                }
+            )
+            .presentationDetents([.large])
+            .presentationCornerRadius(26)
         }
     }
 
@@ -160,36 +184,40 @@ struct RelayScreen: View {
     @ViewBuilder
     private var actionsSection: some View {
         let canBorrow = ownPendingCount > 0 && computeLendingPeer != nil
-        if hasConnectedPeer || openUniqueCount >= 2 || canBorrow {
-            VStack(spacing: 10) {
-                if canBorrow, let peer = computeLendingPeer {
-                    let noun = ownPendingCount == 1 ? "note" : "notes"
-                    Button("Sort \(ownPendingCount) saved \(noun) on \(peer.displayName)") {
-                        store.requestComputeFromPeers()
-                    }
-                    .buttonStyle(PorchlightButtonStyle())
-                    .disabled(store.relayService.isBorrowingCompute)
-                    .accessibilityIdentifier("relay-borrow-compute-button")
-                }
+        VStack(spacing: 10) {
+            Button("Share by QR or sound") {
+                showingZeroRadio = true
+            }
+            .buttonStyle(PorchlightButtonStyle(primary: false))
+            .accessibilityIdentifier("relay-zero-radio-button")
 
-                if hasConnectedPeer {
-                    Button("Sync again") {
-                        store.resyncRelay()
-                    }
-                    .buttonStyle(PorchlightButtonStyle(primary: false))
-                    .accessibilityIdentifier("relay-resync-button")
+            if canBorrow, let peer = computeLendingPeer {
+                let noun = ownPendingCount == 1 ? "note" : "notes"
+                Button("Sort \(ownPendingCount) saved \(noun) on \(peer.displayName)") {
+                    store.requestComputeFromPeers()
                 }
+                .buttonStyle(PorchlightButtonStyle())
+                .disabled(store.relayService.isBorrowingCompute)
+                .accessibilityIdentifier("relay-borrow-compute-button")
+            }
 
-                if openUniqueCount >= 2 {
-                    Button("Check board for matches") {
-                        Task {
-                            await store.runMergeCheck(newCardIds: nil)
-                        }
-                    }
-                    .buttonStyle(PorchlightButtonStyle(primary: false))
-                    .disabled(store.isCheckingMerges)
-                    .accessibilityIdentifier("relay-check-matches-button")
+            if hasConnectedPeer {
+                Button("Swap again") {
+                    store.resyncRelay()
                 }
+                .buttonStyle(PorchlightButtonStyle(primary: false))
+                .accessibilityIdentifier("relay-resync-button")
+            }
+
+            if openUniqueCount >= 2 {
+                Button("Check board for matches") {
+                    Task {
+                        await store.runMergeCheck(newCardIds: nil)
+                    }
+                }
+                .buttonStyle(PorchlightButtonStyle(primary: false))
+                .disabled(store.isCheckingMerges)
+                .accessibilityIdentifier("relay-check-matches-button")
             }
         }
     }
@@ -227,7 +255,7 @@ struct RelayScreen: View {
             }
 
             if store.mergeSuggestions.isEmpty && !store.isCheckingMerges {
-                Text(store.mergeNote ?? "Possible duplicate reports and nearby matches will appear here after notices sync.")
+                Text(store.mergeNote ?? "Possible duplicate reports and nearby matches will appear here after notices swap.")
                     .font(PorchlightFont.sans(14.5, relativeTo: .body))
                     .foregroundStyle(PorchlightColor.ink2)
                     .padding(.vertical, 6)
@@ -309,7 +337,7 @@ struct RelayScreen: View {
     private func peerStatusText(_ peer: RelayPeerInfo) -> String {
         if peer.state == .synced {
             let noun = peer.swappedCount == 1 ? "notice" : "notices"
-            return "Synced · \(peer.swappedCount) \(noun)"
+            return "Swapped · \(peer.swappedCount) \(noun)"
         }
         return peer.state.label
     }

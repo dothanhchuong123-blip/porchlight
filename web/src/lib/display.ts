@@ -1,5 +1,7 @@
-import { sortCards } from "./format";
+import type { CardSignatureStatus } from "./cardCrypto";
+import { formatRelativeTime, sortCards } from "./format";
 import type { Placement } from "./placement";
+import { evaluateSurvivalClock } from "./survivalClock";
 import type {
   CardDoc,
   InputKind,
@@ -360,12 +362,17 @@ export interface ProvenancePart {
 export function getCardProvenanceParts(
   card: Pick<CardDoc, "aiSource" | "routeCode" | "latencyMs" | "authorUid" | "sortedByName"> & {
     authorName?: string;
+    deferredFromOnDevice?: boolean;
   },
   viewerUid: string | null = null,
   reviewOutcome: ReviewOutcome | null = null,
   postMeta: PhotoProvenanceMeta | null = null,
 ): ProvenancePart[] {
   const neighborSorter = card.sortedByName?.trim() || null;
+
+  if (card.deferredFromOnDevice || card.routeCode === "conformal_deferral") {
+    return [{ text: "Uncertain on this phone · checked in the cloud", onDevice: false }];
+  }
 
   if (postMeta?.inputKind === "photo") {
     const deviceLabel =
@@ -703,4 +710,287 @@ export function formatPlace(locationHint: string | null | undefined, street: str
   if (!official) return hint;
   const houseNumber = hint?.match(/^(\d{1,6}[a-z]?)\b/i)?.[1] ?? null;
   return houseNumber ? `${houseNumber} ${official}` : official;
+}
+
+/**
+ * Strips the internal `[Synced via zero-radio packet] ` wire prefix for primary UI display
+ * without mutating stored or wire text.
+ */
+export function formatDisplayRawText(rawText: string): string {
+  return rawText.replace(/^\[Synced via zero-radio packet\]\s*/i, "");
+}
+
+/**
+ * Formats a clean place string for primary UI display without forbidden technical acronyms.
+ */
+export function formatDisplayPlaceLabel(
+  card: Pick<CardDoc, "locationHint" | "street">,
+  placement: Placement | null | undefined,
+  streetName: string | null,
+): string {
+  return formatPlaceLabel(card, placement, streetName)
+    .replace(/\s*\(GPS\)/g, "")
+    .replace(/^GPS location$/, "Phone location");
+}
+
+export type RowFootnoteTone = "critical" | "device" | "cloud" | "muted" | "ink2";
+
+export interface RowFootnote {
+  text: string;
+  tone: RowFootnoteTone;
+  hasPendingSuffix: boolean;
+}
+
+export interface SelectRowFootnoteOptions {
+  viewerUid?: string | null;
+  post?: PhotoProvenanceMeta | null;
+  extraReports?: readonly CardDoc[] | null;
+  review?: ReviewDoc | null;
+  nowMs?: number;
+}
+
+/**
+ * R4 strict single-line row footnote priority:
+ * 1. Clock -> 2. Road hazard -> 3. Second look -> 4. Existing provenance,
+ * plus mandatory ` · Not sent yet` suffix whenever `card.hasPendingWrites === true`.
+ */
+export function selectRowFootnote(
+  card: CardDoc,
+  opts: SelectRowFootnoteOptions = {},
+): RowFootnote {
+  const nowMs = opts.nowMs ?? Date.now();
+  const viewerUid = opts.viewerUid ?? null;
+
+  let text = "";
+  let tone: RowFootnoteTone = "muted";
+
+  if (card.status !== "resolved" && card.deadline != null) {
+    const clock = evaluateSurvivalClock(card, nowMs);
+    if (clock.state !== "none" && clock.label) {
+      text = clock.label;
+      tone = clock.state === "imminent" || clock.state === "overdue" ? "critical" : "ink2";
+    }
+  }
+
+  if (!text && card.status !== "resolved" && card.hazard != null) {
+    switch (card.hazard.blockage) {
+      case "impassable_all":
+        text = "Road closed here";
+        tone = "critical";
+        break;
+      case "live_wire_avoid":
+        text = "Keep clear · live wire";
+        tone = "critical";
+        break;
+      case "vehicle_only":
+        text = "Foot only past here";
+        tone = "ink2";
+        break;
+    }
+  }
+
+  if (!text) {
+    if (card.deferredFromOnDevice) {
+      text = "Phone unsure · asked the cloud";
+      tone = "cloud";
+    } else if (card.aiSource === "on_device") {
+      const suggestion = formatReviewListLine(opts.review);
+      if (suggestion && opts.review?.changes.length) {
+        text = suggestion.quote ? `${suggestion.text} “${suggestion.quote}”` : suggestion.text;
+        tone = "cloud";
+      } else if (card.needsSecondCheck) {
+        text = "Marked for a second look";
+        tone = "device";
+      }
+    }
+  }
+
+  if (!text) {
+    if (opts.extraReports && opts.extraReports.length > 0) {
+      text = `Reported by ${1 + opts.extraReports.length} neighbors`;
+      tone = "muted";
+    } else if (opts.post?.inputKind === "photo") {
+      text = `Copied from a paper note by ${card.authorName}`;
+      tone = "muted";
+    } else {
+      const parts = getCardProvenanceParts(card, viewerUid, opts.review?.outcome ?? null, opts.post ?? null);
+      const provText = parts.map((p) => p.text).join("");
+      const authorLabel = viewerUid && card.authorUid === viewerUid ? "You" : card.authorName;
+      if (card.hasPendingWrites && !provText) {
+        text = "Not sent yet · saved on this phone";
+        tone = "device";
+        return { text, tone, hasPendingSuffix: true };
+      }
+      text = provText ? `${authorLabel} · ${provText}` : authorLabel;
+      tone = parts.some((p) => p.onDevice) ? "device" : "muted";
+    }
+  }
+
+  if (card.hasPendingWrites) {
+    return {
+      text: `${text} · Not sent yet`,
+      tone,
+      hasPendingSuffix: true,
+    };
+  }
+
+  return {
+    text,
+    tone,
+    hasPendingSuffix: false,
+  };
+}
+
+export type ChainStepTone = "neutral" | "device" | "cloud" | "invalid";
+
+export interface ChainStep {
+  id: string;
+  label: string;
+  detail: string;
+  tone: ChainStepTone;
+}
+
+export interface ChainOfHandsResult {
+  steps: ChainStep[];
+  compact: boolean;
+  hasFailure: boolean;
+}
+
+export interface BuildChainOfHandsOptions {
+  post?: PhotoProvenanceMeta | null;
+  review?: ReviewDoc | null;
+  sigStatus?: CardSignatureStatus | null;
+  viewerUid?: string | null;
+  nowMs?: number;
+}
+
+/**
+ * R6 pure Chain of hands helper derived strictly from stored card/post/review/signature facts.
+ */
+export function buildChainOfHands(
+  card: CardDoc,
+  opts: BuildChainOfHandsOptions = {},
+): ChainOfHandsResult {
+  const nowMs = opts.nowMs ?? Date.now();
+  const viewerUid = opts.viewerUid ?? null;
+  const sigStatus = opts.sigStatus ?? null;
+  const hasFailure = Boolean(sigStatus?.hasFailure);
+  const steps: ChainStep[] = [];
+
+  const rel = formatRelativeTime(card.clientCreatedAt, nowMs);
+  const authorSigNote =
+    sigStatus?.author === "verified"
+      ? " · signed & checked"
+      : sigStatus?.author === "invalid"
+        ? " · signature did not match"
+        : "";
+  steps.push({
+    id: "written",
+    label: "Written",
+    detail: `Written by ${card.authorName} · ${rel}${authorSigNote}`,
+    tone: sigStatus?.author === "invalid" ? "invalid" : "neutral",
+  });
+
+  const relayer = card.relayedBy?.trim() ?? "";
+  const relayedByName = card.relayedByName?.trim() ?? "";
+  const hasRelay = (relayer.length > 0 && relayer !== card.authorUid) || ((card.relayHops ?? 0) > 0 && relayedByName.length > 0);
+  if (hasRelay) {
+    const hopNote = (card.relayHops ?? 0) > 1 ? ` · ${card.relayHops} hops` : "";
+    const detail =
+      relayedByName.startsWith("Carried")
+        ? `${relayedByName}${hopNote}`
+        : `Carried by ${relayedByName ? `${relayedByName}'s phone` : "a neighbor's phone"}${hopNote}`;
+    steps.push({
+      id: "carried",
+      label: "Carried",
+      detail,
+      tone: "device",
+    });
+  }
+
+  const sortedByName = card.sortedByName?.trim() ?? "";
+  if (sortedByName) {
+    const sortSigNote =
+      sigStatus?.sorter === "verified"
+        ? " · signed & checked"
+        : sigStatus?.sorter === "invalid"
+          ? " · signature did not match"
+          : "";
+    steps.push({
+      id: "sorted",
+      label: "Sorted",
+      detail: `Sorted on ${sortedByName}${sortSigNote}`,
+      tone: sigStatus?.sorter === "invalid" ? "invalid" : "device",
+    });
+  } else if (card.deferredFromOnDevice) {
+    steps.push({
+      id: "sorted",
+      label: "Sorted",
+      detail: "Checked in the cloud (phone was unsure)",
+      tone: "cloud",
+    });
+  } else if (card.aiSource === "on_device") {
+    const who = viewerUid && card.authorUid === viewerUid ? "this phone" : `${card.authorName}'s phone`;
+    steps.push({
+      id: "sorted",
+      label: "Sorted",
+      detail: `Sorted on ${who}`,
+      tone: "device",
+    });
+  } else {
+    steps.push({
+      id: "sorted",
+      label: "Sorted",
+      detail: "Sorted in the cloud",
+      tone: "cloud",
+    });
+  }
+
+  if (opts.review?.state === "done") {
+    steps.push({
+      id: "delivery",
+      label: "Checked",
+      detail: "Checked by cloud second look",
+      tone: "cloud",
+    });
+  } else {
+    steps.push({
+      id: "delivery",
+      label: "Board",
+      detail: card.hasPendingWrites ? "Waiting on this phone to send" : "On shared board",
+      tone: card.hasPendingWrites ? "device" : "neutral",
+    });
+  }
+
+  const isRoutine =
+    !hasRelay &&
+    !sortedByName &&
+    !card.deferredFromOnDevice &&
+    opts.review?.state !== "done" &&
+    !card.hasPendingWrites &&
+    !hasFailure;
+
+  if (isRoutine) {
+    const routineSorted = steps[1]?.detail ?? "Sorted";
+    const routineDelivery = steps[2]?.detail ?? "On shared board";
+    return {
+      steps: [
+        steps[0],
+        {
+          id: "sorted_board",
+          label: "Board",
+          detail: `${routineSorted} · ${routineDelivery}`,
+          tone: steps[1]?.tone ?? "neutral",
+        },
+      ],
+      compact: true,
+      hasFailure: false,
+    };
+  }
+
+  return {
+    steps,
+    compact: steps.length <= 2 && !hasFailure,
+    hasFailure,
+  };
 }

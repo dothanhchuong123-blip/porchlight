@@ -2,11 +2,16 @@ import SwiftUI
 
 struct BoardScreen: View {
     @Bindable var store: AppStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var selectedCard: CardDoc?
     @State private var showingCompose = false
+    @State private var showingMenu = false
     @State private var showingDemo = false
-    @State private var showingRelay = false
+    @State private var showingBoards = false
+    @State private var showingLedger = false
+    @State private var showingCarry = false
+    @State private var carryInitialView: CarryInitialView = .hub
 
     private var showPendingPosts: Bool {
         store.activeFilter == .all && !store.pendingPosts.isEmpty
@@ -23,6 +28,10 @@ struct BoardScreen: View {
         }
     }
 
+    private var carryCount: Int {
+        store.cards.filter { $0.status != .resolved && ($0.duplicateOf?.isEmpty ?? true) }.count
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -36,7 +45,7 @@ struct BoardScreen: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 8)
-                .padding(.bottom, 12)
+                .padding(.bottom, 136)
                 .frame(maxWidth: .infinity)
                 .background(PorchlightColor.paper, in: UnevenRoundedRectangle(topLeadingRadius: 26, topTrailingRadius: 26))
             }
@@ -53,15 +62,66 @@ struct BoardScreen: View {
             ComposeSheet(store: store)
                 .presentationCornerRadius(26)
         }
+        .sheet(isPresented: $showingMenu) {
+            BoardMenuSheet(
+                store: store,
+                onOpenBoards: { showingBoards = true },
+                onOpenLedger: { showingLedger = true },
+                onOpenYourName: { showingBoards = true },
+                onOpenDemo: { showingDemo = true }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationCornerRadius(26)
+        }
+        .sheet(isPresented: $showingBoards) {
+            FirstRunView(store: store) {
+                showingBoards = false
+            }
+            .presentationCornerRadius(26)
+        }
         .sheet(isPresented: $showingDemo) {
             DemoSheet(store: store)
                 .presentationDetents([.large])
                 .presentationCornerRadius(26)
         }
-        .sheet(isPresented: $showingRelay) {
-            RelayScreen(store: store)
-                .presentationDetents([.large])
-                .presentationCornerRadius(26)
+        .sheet(isPresented: $showingLedger) {
+            CalibrationSheet(
+                profiles: store.calibrationProfilesList,
+                activeModelFamily: .appleFoundationModels,
+                patchOriginByFamily: store.calibrationOriginByFamily,
+                latestNotePreview: store.latestNoteSignalPreview,
+                latestBrief: store.latestBrief,
+                matches: store.boardMatches,
+                cards: store.cards,
+                placedCards: store.placedHazardCards,
+                map: store.neighborhoodMap,
+                graph: store.attributedStreetGraph,
+                topology: store.topologyAnalysis,
+                reviewsByCardId: store.reviewsByCardId,
+                deviceKeyFingerprint: String(store.signer.publicKeyBase64.prefix(12)),
+                onSelectCard: { card in
+                    showingLedger = false
+                    selectedCard = card
+                },
+                onAcceptMatch: { match in
+                    await store.acceptMatch(match)
+                },
+                onDismissMatch: { match in
+                    await store.dismissMatch(match)
+                },
+                onMarkMatchedPair: { needId, offerId in
+                    await store.markMatchedPair(needId: needId, offerId: offerId)
+                }
+            )
+            .presentationDetents([.large])
+            .presentationCornerRadius(26)
+        }
+        .sheet(isPresented: $showingCarry) {
+            CarrySheet(store: store, initialView: carryInitialView) { card in
+                selectedCard = card
+            }
+            .presentationDetents([.large])
+            .presentationCornerRadius(26)
         }
     }
 
@@ -75,48 +135,102 @@ struct BoardScreen: View {
             .foregroundColor(needsNow > 0 ? PorchlightColor.nightCritical : PorchlightColor.mapText2)
         let offerTally = Text(offers == 1 ? "1 neighbor can share." : "\(offers) neighbors can share.")
             .foregroundColor(PorchlightColor.mapText2)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(store.boardMeta.name)
-                    .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .footnote))
-                Spacer()
-                Button {
-                    showingRelay = true
-                } label: {
-                    Text(store.relayService.isRunning ? "Relay (on)" : "Relay")
-                        .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Button {
+                        showingMenu = true
+                    } label: {
+                        Text("\(store.boardMeta.name) · Menu")
+                            .font(PorchlightFont.sans(13.5, weight: .semibold, relativeTo: .footnote))
+                            .foregroundStyle(PorchlightColor.mapText)
+                            .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                            .overlay(alignment: .bottom) {
+                                Rectangle()
+                                    .fill(PorchlightColor.mapHouseEdge)
+                                    .frame(height: 1)
+                            }
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("\(store.boardMeta.name) menu")
+                    .accessibilityIdentifier("board-menu-button")
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    let unsentCount = store.posts.filter(\.hasPendingWrites).count
+                    let unsentSuffix = unsentCount > 0 ? " · \(unsentCount) not sent yet" : ""
+                    Text(statusLine + unsentSuffix)
+                        .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote).monospacedDigit())
+                        .foregroundStyle(PorchlightColor.mapText2)
+                        .multilineTextAlignment(.trailing)
                 }
-                .accessibilityIdentifier("board-relay-button")
-                .buttonStyle(.plain)
-                Button {
-                    showingDemo = true
-                } label: {
-                    Text(store.simulatedOffline || store.demoForceNoModel ? "Demo (on)" : "Demo")
-                        .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                Text(title)
+                    .font(PorchlightFont.headline.monospacedDigit())
+                    .accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(criticalTally) \(offerTally)")
+                        .font(PorchlightFont.sans(14.5, relativeTo: .subheadline).monospacedDigit())
+                    if let islands = store.topologyAnalysis?.isolatedIslands, !islands.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(islands.prefix(2), id: \.componentId) { island in
+                                Button {
+                                    store.focusedDeadlineIds = nil
+                                    store.focusedIsland = store.focusedIsland?.componentId == island.componentId ? nil : island
+                                } label: {
+                                    Text("\(island.streetNames.first ?? "An area") is cut off")
+                                        .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                                        .foregroundStyle(PorchlightColor.mapHazard)
+                                        .underline()
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if islands.count > 2 {
+                                Text("and \(islands.count - 2) more places cut off")
+                                    .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
+                                    .foregroundStyle(PorchlightColor.mapText2)
+                            }
+                        }
+                    }
                 }
-                .accessibilityIdentifier("board-demo-button")
-                .buttonStyle(.plain)
+
+                ClockStripView(
+                    cards: store.cards,
+                    onSelectCard: { card in
+                        selectedCard = card
+                    },
+                    onSelectCluster: { clusterCards in
+                        store.focusedIsland = nil
+                        store.focusedDeadlineIds = Set(clusterCards.map(\.id))
+                        store.activeFilter = .all
+                    }
+                )
             }
-            Text(title)
-                .font(PorchlightFont.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text("\(criticalTally) \(offerTally)")
-                .font(PorchlightFont.sans(14.5, relativeTo: .subheadline))
-            let unsentCount = store.posts.filter(\.hasPendingWrites).count
-            let sync = unsentCount > 0 ? " · \(unsentCount) waiting to sync" : ""
-            Text(statusLine + sync)
-                .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-                .foregroundStyle(PorchlightColor.mapText2)
-                .padding(.top, 4)
+            .padding(.horizontal, 24)
+            .padding(.bottom, store.neighborhoodMap == nil ? 42 : 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PorchlightColor.night)
+
+            if let map = store.neighborhoodMap {
+                NightMapView(
+                    map: map,
+                    placedCards: store.placedHazardCards,
+                    hazardGraph: store.attributedStreetGraph,
+                    topology: store.topologyAnalysis,
+                    walkingTour: store.activeWalkingTour,
+                    focusedIsland: store.focusedIsland,
+                    selectedCardId: selectedCard?.id,
+                    mapHeight: 240,
+                    onSelectCard: { card in
+                        selectedCard = card
+                    }
+                )
+                .padding(.bottom, 26)
+                .background(PorchlightColor.night)
+            }
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 50)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PorchlightColor.night)
         .padding(.bottom, -26)
         .foregroundStyle(PorchlightColor.mapText)
     }
@@ -125,16 +239,16 @@ struct BoardScreen: View {
         if store.isEffectivelyOffline {
             return store.effectiveOnDeviceStatus == .available
                 ? "No signal · sorting on this phone"
-                : "No signal · notes will wait to sort"
+                : "No signal · saving notes"
         }
         return store.effectiveOnDeviceStatus == .available
-            ? "This phone is ready to sort notes"
-            : "The cloud can sort notes"
+            ? "Up to date · phone ready"
+            : "Up to date"
     }
 
     private var filters: some View {
         ScrollView(.horizontal) {
-            HStack(spacing: 20) {
+            HStack(spacing: 14) {
                 ForEach(BoardFilter.allCases) { filter in
                     let selected = store.activeFilter == filter
                     let count = (store.filterCounts[filter] ?? 0) + (filter == .all ? store.pendingPosts.count : 0)
@@ -142,14 +256,15 @@ struct BoardScreen: View {
                         store.activeFilter = filter
                     } label: {
                         HStack(spacing: 4) {
-                            Text(filter == .offer ? "Can share" : filter.label)
+                            Text(filter.label)
                                 .font(PorchlightFont.sans(14.5, weight: selected ? .semibold : .medium, relativeTo: .subheadline))
-                                .foregroundStyle(selected ? PorchlightColor.ink : PorchlightColor.ink3)
+                                .foregroundStyle(selected ? PorchlightColor.ink : PorchlightColor.ink2)
                             Text(count.formatted())
                                 .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote).monospacedDigit())
                                 .foregroundStyle(PorchlightColor.ink3)
                         }
                         .fixedSize()
+                        .padding(.horizontal, 4)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                         .overlay(alignment: .bottom) {
@@ -171,6 +286,34 @@ struct BoardScreen: View {
         let unsent = pendingPosts.filter(\.hasPendingWrites)
         let sent = pendingPosts.filter { !$0.hasPendingWrites }
         return LazyVStack(alignment: .leading, spacing: 0) {
+            if let focused = store.focusedIsland {
+                HStack {
+                    Text("Showing \(focused.streetNames.first ?? "this") cut-off area")
+                        .font(PorchlightFont.sans(13.5, weight: .semibold, relativeTo: .subheadline))
+                        .foregroundStyle(PorchlightColor.critical)
+                    Spacer()
+                    Button("Show all") {
+                        store.focusedIsland = nil
+                    }
+                    .buttonStyle(PorchlightTextButtonStyle())
+                }
+                .padding(.top, 10)
+                HairlineDivider()
+            } else if let deadlineIds = store.focusedDeadlineIds {
+                HStack {
+                    Text("Showing \(deadlineIds.count) urgent deadlines")
+                        .font(PorchlightFont.sans(13.5, weight: .semibold, relativeTo: .subheadline))
+                        .foregroundStyle(PorchlightColor.critical)
+                    Spacer()
+                    Button("Show all") {
+                        store.focusedDeadlineIds = nil
+                    }
+                    .buttonStyle(PorchlightTextButtonStyle())
+                }
+                .padding(.top, 10)
+                HairlineDivider()
+            }
+
             if store.isLoadingBoard && store.cards.isEmpty && store.pendingPosts.isEmpty {
                 Text("Loading \(store.boardMeta.name)…")
                     .font(PorchlightFont.sans(14.5))
@@ -192,7 +335,11 @@ struct BoardScreen: View {
                 ForEach(sections, id: \.name) { section in
                     streetHeading(section.name, cards: section.cards)
                     ForEach(section.cards) { card in
-                        CardRowView(card: card, viewerUid: store.authService.uid) {
+                        CardRowView(
+                            card: card,
+                            viewerUid: store.authService.uid,
+                            review: store.reviewsByCardId[card.id]
+                        ) {
                             selectedCard = card
                         }
                         if card.id != section.cards.last?.id { HairlineDivider() }
@@ -241,38 +388,68 @@ struct BoardScreen: View {
         .padding(.top, 22)
     }
 
+    @ViewBuilder
     private var postDock: some View {
+        VStack(spacing: 0) {
+            HairlineDivider()
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 10) {
+                        postDockPrimaryButton
+                        postDockCarryButton
+                            .frame(maxWidth: .infinity)
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        postDockPrimaryButton
+                        postDockCarryButton
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .background(PorchlightColor.paper.ignoresSafeArea(edges: .bottom))
+        }
+    }
+
+    private var postDockPrimaryButton: some View {
         Button {
             showingCompose = true
         } label: {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("Post a note")
-                    dockHint.fixedSize()
-                }
-                VStack(spacing: 3) {
-                    Text("Post a note")
-                    dockHint
-                }
+            VStack(spacing: 2) {
+                Text("Post a note")
+                    .font(PorchlightFont.sans(15.5, weight: .semibold))
+                Text("works without signal")
+                    .font(PorchlightFont.sans(12, weight: .medium))
+                    .foregroundStyle(PorchlightColor.dockText)
             }
         }
         .accessibilityIdentifier("board-post-button")
         .buttonStyle(PorchlightButtonStyle())
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 4)
-        .background(alignment: .bottom) {
-            LinearGradient(stops: [.init(color: PorchlightColor.paper.opacity(0), location: 0),
-                                   .init(color: PorchlightColor.paper, location: 0.28)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .bottom)
-        }
     }
 
-    private var dockHint: some View {
-        Text("works without signal")
-            .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
-            .foregroundStyle(PorchlightColor.dockText)
+    private var postDockCarryButton: some View {
+        Button {
+            carryInitialView = .hub
+            showingCarry = true
+        } label: {
+            VStack(spacing: 2) {
+                Text("Carry · \(carryCount)")
+                    .font(PorchlightFont.sans(15, weight: .semibold).monospacedDigit())
+                Text("walk or share")
+                    .font(PorchlightFont.sans(12, weight: .medium))
+                    .foregroundStyle(PorchlightColor.ink2)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .background(PorchlightColor.paper, in: .rect(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(PorchlightColor.rule, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(PorchlightColor.ink)
+        .accessibilityIdentifier("board-carry-button")
     }
 
     private func errorBanner(_ message: String) -> some View {
