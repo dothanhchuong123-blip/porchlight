@@ -39,6 +39,29 @@ struct NightMapView: View {
         let worldPt: MapXY
     }
 
+    private struct StreetLabelInfo {
+        let streetId: String
+        let name: String
+        let worldPt: MapXY
+        let angleRadians: CGFloat
+        let priority: Int
+    }
+
+    private struct HazardLabelInfo {
+        let key: String
+        let text: String
+        let worldPt: MapXY
+        let isUrgent: Bool
+        let priority: Int
+    }
+
+    private enum RenderedLabelKind {
+        case island(String)
+        case hazard(text: String, isUrgent: Bool)
+        case street(name: String, angleRadians: CGFloat)
+        case stackCount(String)
+    }
+
     private struct CachedMapGeometry {
         let majorRoadsPath: Path
         let minorRoadsPath: Path
@@ -49,6 +72,8 @@ struct NightMapView: View {
         let streetMarkers: [StreetPlacementMarker]
         let hazardSegments: [HazardSegment]
         let islandTags: [IslandTag]
+        let hazardLabels: [HazardLabelInfo]
+        let streetLabels: [StreetLabelInfo]
         let cardById: [String: CardDoc]
     }
 
@@ -65,22 +90,22 @@ struct NightMapView: View {
                     let transform = computeTransform(from: viewRect, to: size)
                     let scale = max(0.001, min(size.width / viewRect.width, size.height / viewRect.height))
 
-                    // 1. Roads
+                    // 1. Roads (faded background roads so porches & hazards pop)
                     context.stroke(
                         cache.minorRoadsPath.applying(transform),
-                        with: .color(PorchlightColor.mapRoad),
+                        with: .color(PorchlightColor.mapRoad.opacity(0.45)),
                         style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round)
                     )
                     context.stroke(
                         cache.majorRoadsPath.applying(transform),
-                        with: .color(PorchlightColor.mapRoad),
+                        with: .color(PorchlightColor.mapRoad.opacity(0.72)),
                         style: StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round)
                     )
 
-                    // 2. Unlit regular & cut-off island buildings
+                    // 2. Unlit regular (faded) & cut-off island buildings
                     let regularScreen = cache.regularBuildingsPath.applying(transform)
-                    context.fill(regularScreen, with: .color(PorchlightColor.mapHouse))
-                    context.stroke(regularScreen, with: .color(PorchlightColor.mapHouseEdge), lineWidth: 0.75)
+                    context.fill(regularScreen, with: .color(PorchlightColor.mapHouse.opacity(0.42)))
+                    context.stroke(regularScreen, with: .color(PorchlightColor.mapHouseEdge.opacity(0.35)), lineWidth: 0.75)
 
                     if !cache.islandBuildingsPath.isEmpty {
                         let islandScreen = cache.islandBuildingsPath.applying(transform)
@@ -150,7 +175,8 @@ struct NightMapView: View {
                         }
                     }
 
-                    // 5. Lit houses (including deuteranopia double perimeter for critical needs)
+                    // 5. Lit houses (min 13pt flat footprint + critical double perimeter, zero glow)
+                    var labelObstacles: [CGRect] = []
                     for group in cache.litHouses {
                         var worldPoly = Path()
                         if let first = group.building.ring.first {
@@ -161,6 +187,7 @@ struct NightMapView: View {
                             worldPoly.closeSubpath()
                         }
                         let screenPoly = worldPoly.applying(transform)
+                        let polyRect = screenPoly.boundingRect
                         let card = group.topCard
                         let isCritical = card.status != .resolved && card.kind == .need && card.urgency == .critical
                         let isSelected = card.id == selectedCardId
@@ -190,6 +217,25 @@ struct NightMapView: View {
                             with: .color(isCritical ? PorchlightColor.night : strokeColor),
                             style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)
                         )
+
+                        let centerPt = CGPoint(x: group.building.centroid.x, y: group.building.centroid.y).applying(transform)
+                        let minSide: CGFloat = isSelected ? 15 : 13
+                        if min(polyRect.width, polyRect.height) < 13 {
+                            let sqRect = CGRect(x: centerPt.x - minSide * 0.5, y: centerPt.y - minSide * 0.5, width: minSide, height: minSide)
+                            let sq = Path(roundedRect: sqRect, cornerRadius: 2)
+                            if isCritical || isSelected {
+                                context.stroke(
+                                    Path(roundedRect: sqRect.insetBy(dx: -1.8, dy: -1.8), cornerRadius: 2.5),
+                                    with: .color(PorchlightColor.mapText),
+                                    lineWidth: isSelected ? 2 : 1.5
+                                )
+                            }
+                            context.fill(sq, with: .color(fillColor))
+                            context.stroke(sq, with: .color(isCritical ? PorchlightColor.night : strokeColor), lineWidth: 1.5)
+                            labelObstacles.append(sqRect)
+                        } else {
+                            labelObstacles.append(polyRect)
+                        }
                     }
 
                     // 5b. Street-only placements (flat solid porch marker + street line)
@@ -215,13 +261,13 @@ struct NightMapView: View {
                             style: StrokeStyle(lineWidth: isSelected ? 3.5 : 2.5, lineCap: .round, lineJoin: .round)
                         )
                         let pt = CGPoint(x: marker.anchor.x, y: marker.anchor.y).applying(transform)
-                        let side: CGFloat = isSelected ? 11 : 9
+                        let side: CGFloat = isSelected ? 14 : 12
                         let sqRect = CGRect(x: pt.x - side * 0.5, y: pt.y - side * 0.5, width: side, height: side)
-                        let sq = Path(roundedRect: sqRect, cornerRadius: 1.5)
+                        let sq = Path(roundedRect: sqRect, cornerRadius: 2)
                         if isCritical || isSelected {
                             let outerRect = sqRect.insetBy(dx: -1.8, dy: -1.8)
                             context.stroke(
-                                Path(roundedRect: outerRect, cornerRadius: 2),
+                                Path(roundedRect: outerRect, cornerRadius: 2.5),
                                 with: .color(PorchlightColor.mapText),
                                 style: StrokeStyle(lineWidth: isSelected ? 2 : 1.5)
                             )
@@ -232,39 +278,147 @@ struct NightMapView: View {
                             with: .color(isCritical ? PorchlightColor.night : (card.kind == .offer || card.kind == .info ? strokeAccent : PorchlightColor.night)),
                             lineWidth: 1.5
                         )
+                        labelObstacles.append(sqRect)
                     }
 
-                    // 5c. Cut-off island labels (drawn above buildings/markers with solid flat backing pill)
-                    var drawnTagPoints: [CGPoint] = []
+                    // 5c. Unified screen-space collision-free labels (>= 12pt)
+                    if !hideKey {
+                        labelObstacles.append(CGRect(x: 0, y: max(0, size.height - 66), width: 196, height: 66))
+                    }
+                    var labelCandidates: [MapLabelCandidate<RenderedLabelKind>] = []
+
                     for tag in cache.islandTags {
-                        if let focusedId = focusedIsland?.componentId, tag.id != focusedId {
-                            continue
-                        }
+                        if let focusedId = focusedIsland?.componentId, tag.id != focusedId { continue }
                         let screenPt = CGPoint(x: tag.worldPt.x, y: tag.worldPt.y).applying(transform)
-                        if focusedIsland == nil {
-                            let collides = drawnTagPoints.contains { other in
-                                abs(other.x - screenPt.x) < 95 && abs(other.y - screenPt.y) < 24
-                            }
-                            if collides { continue }
+                        let resolved = context.resolve(
+                            Text(tag.text)
+                                .font(PorchlightFont.sans(12.5, weight: .bold).monospacedDigit())
+                                .foregroundStyle(PorchlightColor.mapHazard)
+                        )
+                        let textSize = resolved.measure(in: CGSize(width: 240, height: 36))
+                        let boxW = textSize.width + 12
+                        let boxH = textSize.height + 6
+                        labelCandidates.append(MapLabelCandidate(
+                            id: "isl-\(tag.id)",
+                            kind: .island,
+                            priority: 400,
+                            rect: CGRect(x: screenPt.x - boxW * 0.5, y: screenPt.y - boxH, width: boxW, height: boxH),
+                            offsets: [CGSize(width: 0, height: -20), CGSize(width: 0, height: 22), CGSize(width: 34, height: 0), CGSize(width: -34, height: 0)],
+                            value: .island(tag.text)
+                        ))
+                    }
+
+                    for haz in cache.hazardLabels {
+                        let screenPt = CGPoint(x: haz.worldPt.x, y: haz.worldPt.y).applying(transform)
+                        let resolved = context.resolve(
+                            Text(haz.text)
+                                .font(PorchlightFont.sans(12, weight: .bold))
+                                .foregroundStyle(haz.isUrgent ? PorchlightColor.mapHazard : PorchlightColor.mapText)
+                        )
+                        let textSize = resolved.measure(in: CGSize(width: 200, height: 32))
+                        let boxW = textSize.width + 10
+                        let boxH = textSize.height + 4
+                        labelCandidates.append(MapLabelCandidate(
+                            id: "haz-\(haz.key)",
+                            kind: .hazard,
+                            priority: haz.priority,
+                            rect: CGRect(x: screenPt.x - boxW * 0.5, y: screenPt.y - boxH - 6, width: boxW, height: boxH),
+                            offsets: [CGSize(width: 0, height: 18), CGSize(width: 30, height: 0), CGSize(width: -30, height: 0)],
+                            value: .hazard(text: haz.text, isUrgent: haz.isUrgent)
+                        ))
+                    }
+
+                    for st in cache.streetLabels {
+                        let screenPt = CGPoint(x: st.worldPt.x, y: st.worldPt.y).applying(transform)
+                        let resolved = context.resolve(
+                            Text(st.name)
+                                .font(PorchlightFont.sans(12, weight: .semibold))
+                                .foregroundStyle(PorchlightColor.mapText)
+                        )
+                        let textSize = resolved.measure(in: CGSize(width: 240, height: 32))
+                        let c = abs(cos(st.angleRadians))
+                        let s = abs(sin(st.angleRadians))
+                        let bw = textSize.width * c + textSize.height * s + 6
+                        let bh = textSize.width * s + textSize.height * c + 4
+                        labelCandidates.append(MapLabelCandidate(
+                            id: "st-\(st.streetId)",
+                            kind: .street,
+                            priority: st.priority,
+                            rect: CGRect(x: screenPt.x - bw * 0.5, y: screenPt.y - bh * 0.5, width: bw, height: bh),
+                            offsets: [CGSize(width: 0, height: -16), CGSize(width: 0, height: 16)],
+                            value: .street(name: st.name, angleRadians: st.angleRadians)
+                        ))
+                    }
+
+                    for group in cache.litHouses where group.count > 1 {
+                        let countText = "×\(group.count)"
+                        let pt = CGPoint(x: group.building.centroid.x, y: group.building.centroid.y).applying(transform)
+                        let resolved = context.resolve(
+                            Text(countText)
+                                .font(PorchlightFont.sans(12, weight: .bold).monospacedDigit())
+                                .foregroundStyle(PorchlightColor.mapText)
+                        )
+                        let sz = resolved.measure(in: CGSize(width: 60, height: 24))
+                        labelCandidates.append(MapLabelCandidate(
+                            id: "cnt-\(group.building.id)",
+                            kind: .houseCount,
+                            priority: 120,
+                            rect: CGRect(x: pt.x + 10, y: pt.y - sz.height * 0.5, width: sz.width + 4, height: sz.height),
+                            offsets: [CGSize(width: -sz.width - 22, height: 0), CGSize(width: 0, height: -16), CGSize(width: 0, height: 16)],
+                            value: .stackCount(countText)
+                        ))
+                    }
+
+                    let placement = MapLabelLayout.place(
+                        candidates: labelCandidates,
+                        obstacles: labelObstacles,
+                        viewport: size,
+                        margin: 6
+                    )
+
+                    for placed in placement.placed {
+                        switch placed.value {
+                        case let .island(textStr):
+                            let resolved = context.resolve(
+                                Text(textStr)
+                                    .font(PorchlightFont.sans(12.5, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(PorchlightColor.mapHazard)
+                            )
+                            context.fill(Path(roundedRect: placed.rect, cornerRadius: 3), with: .color(PorchlightColor.night.opacity(0.94)))
+                            context.draw(resolved, at: CGPoint(x: placed.rect.midX, y: placed.rect.midY), anchor: .center)
+
+                        case let .hazard(textStr, isUrgent):
+                            let resolved = context.resolve(
+                                Text(textStr)
+                                    .font(PorchlightFont.sans(12, weight: .bold))
+                                    .foregroundStyle(isUrgent ? PorchlightColor.mapHazard : PorchlightColor.mapText)
+                            )
+                            context.fill(Path(roundedRect: placed.rect, cornerRadius: 3), with: .color(PorchlightColor.night.opacity(0.92)))
+                            context.draw(resolved, at: CGPoint(x: placed.rect.midX, y: placed.rect.midY), anchor: .center)
+
+                        case let .street(name, angleRad):
+                            let resolved = context.resolve(
+                                Text(name)
+                                    .font(PorchlightFont.sans(12, weight: .semibold))
+                                    .foregroundStyle(Color(red: 0.85, green: 0.88, blue: 0.91))
+                            )
+                            var ctx = context
+                            ctx.translateBy(x: placed.rect.midX, y: placed.rect.midY)
+                            ctx.rotate(by: Angle(radians: Double(angleRad)))
+                            let sz = resolved.measure(in: CGSize(width: 240, height: 32))
+                            let backRect = CGRect(x: -sz.width * 0.5 - 3, y: -sz.height * 0.5 - 1, width: sz.width + 6, height: sz.height + 2)
+                            ctx.fill(Path(roundedRect: backRect, cornerRadius: 2), with: .color(PorchlightColor.night.opacity(0.72)))
+                            ctx.draw(resolved, at: .zero, anchor: .center)
+
+                        case let .stackCount(countStr):
+                            let resolved = context.resolve(
+                                Text(countStr)
+                                    .font(PorchlightFont.sans(12, weight: .bold).monospacedDigit())
+                                    .foregroundStyle(PorchlightColor.mapText)
+                            )
+                            context.fill(Path(roundedRect: placed.rect, cornerRadius: 2), with: .color(PorchlightColor.night.opacity(0.85)))
+                            context.draw(resolved, at: CGPoint(x: placed.rect.midX, y: placed.rect.midY), anchor: .center)
                         }
-                        let text = Text(tag.text)
-                            .font(PorchlightFont.sans(10.5, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(PorchlightColor.mapHazard)
-                        let resolved = context.resolve(text)
-                        let textSize = resolved.measure(in: CGSize(width: 220, height: 32))
-                        let pillRect = CGRect(
-                            x: screenPt.x - textSize.width * 0.5 - 5,
-                            y: screenPt.y - textSize.height - 2,
-                            width: textSize.width + 10,
-                            height: textSize.height + 4
-                        )
-                        context.fill(
-                            Path(roundedRect: pillRect, cornerRadius: 3),
-                            with: .color(PorchlightColor.night.opacity(0.92))
-                        )
-                        context.draw(resolved, at: screenPt, anchor: .bottom)
-                        drawnTagPoints.append(screenPt)
-                        if focusedIsland == nil && drawnTagPoints.count >= 2 { break }
                     }
 
                     // 6. Walking round Vignelli overlay (route polyline + 18x18 paper stop squares)
@@ -534,6 +688,8 @@ struct NightMapView: View {
         }
 
         var hazardSegments: [HazardSegment] = []
+        var hazardLabels: [HazardLabelInfo] = []
+        var seenHazLabelKeys = Set<String>()
         if let graph = hazardGraph {
             for edge in graph.edges where !edge.passableFoot || !edge.passableVehicle {
                 var blockage: CardHazardBlockage = edge.passableFoot ? .vehicleOnly : .impassableAll
@@ -555,21 +711,24 @@ struct NightMapView: View {
                 minY = min(minY, edge.midpoint.y)
                 maxX = max(maxX, edge.midpoint.x)
                 maxY = max(maxY, edge.midpoint.y)
+
+                let dedupeKey = primaryCard.map { "card:\($0.id)" } ?? "\(edge.streetName):\(blockage.rawValue)"
+                if seenHazLabelKeys.insert(dedupeKey).inserted {
+                    let text: String = switch blockage {
+                    case .liveWireAvoid: "Keep clear"
+                    case .impassableAll: "Road closed"
+                    case .vehicleOnly: "Foot only"
+                    }
+                    hazardLabels.append(HazardLabelInfo(
+                        key: dedupeKey,
+                        text: text,
+                        worldPt: edge.midpoint,
+                        isUrgent: blockage != .vehicleOnly,
+                        priority: blockage == .vehicleOnly ? 280 : 320
+                    ))
+                }
             }
         }
-
-        if !minX.isFinite || !maxX.isFinite {
-            minX = max(-750, map.bounds.minX)
-            minY = max(-750, map.bounds.minY)
-            maxX = min(750, map.bounds.maxX)
-            maxY = min(750, map.bounds.maxY)
-        }
-        let worldBounds = CGRect(
-            x: minX - 70,
-            y: minY - 70,
-            width: max(180, (maxX - minX) + 140),
-            height: max(180, (maxY - minY) + 140)
-        )
 
         var countByStreet: [String: Int] = [:]
         for item in rawStreetItems {
@@ -577,7 +736,9 @@ struct NightMapView: View {
         }
         var seenByStreet: [String: Int] = [:]
         var streetMarkers: [StreetPlacementMarker] = []
+        var activeStreetIds = Set<String>()
         for item in rawStreetItems {
+            activeStreetIds.insert(item.streetId)
             guard let street = map.streetById[item.streetId] else { continue }
             var segPath = Path()
             for line in street.polylines where line.count >= 2 {
@@ -599,6 +760,63 @@ struct NightMapView: View {
             maxY = max(maxY, anchor.y)
         }
 
+        for isl in islandTags {
+            minX = min(minX, isl.worldPt.x)
+            minY = min(minY, isl.worldPt.y)
+            maxX = max(maxX, isl.worldPt.x)
+            maxY = max(maxY, isl.worldPt.y)
+        }
+
+        if !minX.isFinite || !maxX.isFinite {
+            minX = max(-750, map.bounds.minX)
+            minY = max(-750, map.bounds.minY)
+            maxX = min(750, map.bounds.maxX)
+            maxY = min(750, map.bounds.maxY)
+        }
+        let span = max(maxX - minX, maxY - minY, 60)
+        let pad = max(24.0, min(42.0, span * 0.12))
+        let worldBounds = CGRect(
+            x: minX - pad,
+            y: minY - pad,
+            width: max(140, (maxX - minX) + pad * 2),
+            height: max(140, (maxY - minY) + pad * 2)
+        )
+
+        var streetLabels: [StreetLabelInfo] = []
+        for street in map.streets {
+            let trimmedName = street.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedName.isEmpty else { continue }
+            var bestPoly: [MapXY] = []
+            var bestLen: Double = 0
+            for poly in street.polylines where poly.count >= 2 {
+                var len: Double = 0
+                for idx in 1..<poly.count {
+                    len += hypot(poly[idx].x - poly[idx - 1].x, poly[idx].y - poly[idx - 1].y)
+                }
+                if len > bestLen {
+                    bestLen = len
+                    bestPoly = poly
+                }
+            }
+            guard bestLen >= 45, bestPoly.count >= 2 else { continue }
+            let midIdx = bestPoly.count / 2
+            let p1 = bestPoly[max(0, midIdx - 1)]
+            let p2 = bestPoly[min(bestPoly.count - 1, midIdx)]
+            let mid = MapXY(x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5)
+            var angle = CGFloat(atan2(p2.y - p1.y, p2.x - p1.x))
+            if angle > .pi * 0.5 { angle -= .pi }
+            if angle < -.pi * 0.5 { angle += .pi }
+            let isMajor = street.roadClass == "primary" || street.roadClass == "secondary"
+            let priority = activeStreetIds.contains(street.id) ? 220 : (isMajor ? 200 : 185)
+            streetLabels.append(StreetLabelInfo(
+                streetId: street.id,
+                name: trimmedName,
+                worldPt: mid,
+                angleRadians: angle,
+                priority: priority
+            ))
+        }
+
         return CachedMapGeometry(
             majorRoadsPath: major,
             minorRoadsPath: minor,
@@ -609,6 +827,8 @@ struct NightMapView: View {
             streetMarkers: streetMarkers,
             hazardSegments: hazardSegments,
             islandTags: islandTags,
+            hazardLabels: hazardLabels,
+            streetLabels: streetLabels,
             cardById: cardById
         )
     }

@@ -1855,7 +1855,17 @@ export default function App() {
           />
 
           <main id="main-board" tabIndex={-1} className="night-map-stage">
-            {/* The map stays mounted under the list so its pan and zoom survive a switch. */}
+            <div className="mobile-map-toggle-bar">
+              <button
+                type="button"
+                className="btn-text mobile-map-toggle-btn"
+                aria-expanded={!showingList}
+                onClick={() => switchView(showingList ? "map" : "list")}
+              >
+                {showingList ? "Show map" : "Hide map"}
+              </button>
+            </div>
+            {/* The map stays mounted above the list in its own band; Hide map collapses it cleanly. */}
             <div className="map-layer" inert={showingList} aria-hidden={showingList || undefined}>
               <NightMap
                 boardName={boardName}

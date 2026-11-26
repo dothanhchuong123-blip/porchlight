@@ -824,29 +824,55 @@
 .k-crit { background: var(--map-crit); }
 .k-offer { border: 1.4px solid var(--map-offer); }
 .k-est { border: 1px dashed var(--map-text-2); }
-.map-layer { position: absolute; inset: 0 0 auto; height: var(--map-height); }
-.app-shell--map-mobile[data-view="list"] .map-layer { opacity: .45; }
+.mobile-map-toggle-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px var(--gutter) 6px;
+  background: var(--map-night);
+  border-top: 1px solid var(--map-road);
+}
+.mobile-map-toggle-btn {
+  min-height: 36px;
+  padding: 4px 0;
+  font-size: .84375rem;
+  font-weight: 600;
+  color: var(--map-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.map-layer {
+  position: relative;
+  inset: auto;
+  flex: 0 0 34vh;
+  min-height: 190px;
+  max-height: 265px;
+  width: 100%;
+  background: var(--map-night);
+}
+.app-shell--map-mobile[data-view="list"] .map-layer { display: none; }
 .list-layer {
-  position: absolute;
+  position: relative;
   z-index: 8;
-  inset: var(--sheet-top) 0 0;
+  inset: auto;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--paper);
   color: var(--ink);
-  border-radius: 26px 26px 0 0;
-  transition: top var(--view-dur) var(--view-ease);
+  border-radius: 18px 18px 0 0;
+  padding-top: 8px;
 }
-.app-shell--map-mobile[data-view="list"] .list-layer { top: var(--expanded-top); }
-.list-handle { display: grid; place-items: start center; flex: none; width: 100%; min-height: var(--tap-min); padding: 10px 0 0; margin-bottom: -16px; border: 0; border-radius: 26px 26px 0 0; }
-.list-handle::before { content: ""; width: 38px; height: 5px; background: var(--handle); border-radius: 3px; }
+.list-handle { display: none; }
 .list-layer__inner, .list-layer > .notice-sheet {
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-bottom: 136px;
-  padding: 0 var(--gutter) calc(136px + env(safe-area-inset-bottom));
+  scroll-padding-bottom: 24px;
+  padding: 0 var(--gutter) 24px;
 }
 .list-layer__footer { padding-top: 14px; border-top: 1px solid var(--rule); }
 
@@ -854,7 +880,7 @@
 .night-map-stage {
   position: relative;
   flex: 1;
-  min-height: 320px;
+  min-height: 220px;
   width: 100%;
   min-width: 0;
   background-color: var(--map-night);

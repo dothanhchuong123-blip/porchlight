@@ -33,6 +33,12 @@ import {
   sortStreetsForDraw,
   type ViewBoxRect,
 } from "./mapGeometry";
+import {
+  measureApproxLabelSize,
+  placeMapLabels,
+  type MapLabelCandidate,
+  type ScreenRect,
+} from "./mapLabels";
 import type { MatchRoute } from "./routing";
 
 export interface PlacedCardItem {
@@ -56,6 +62,7 @@ export interface NightMapProps {
   streetLastHeardMs?: ReadonlyMap<string, number>;
   nowMs?: number;
   hideKey?: boolean;
+  compactControls?: boolean;
   walkingTour?: OrienteeringResult | null;
   matchedCardId?: string;
   bottomSheetOpen?: boolean;
@@ -158,6 +165,7 @@ export function NightMap({
   streetLastHeardMs,
   nowMs,
   hideKey = false,
+  compactControls = false,
   walkingTour = null,
   matchedCardId,
   bottomSheetOpen = false,
@@ -362,19 +370,40 @@ export function NightMap({
       expand(g.building.bbox.maxX, g.building.bbox.maxY);
     }
     for (const sp of streetPlacements) {
-      // Clamp distant road ends to the neighborhood radius window so the initial frame stays readable.
-      for (const pt of sp.points) {
-        if (Math.abs(pt[0]) <= mapWindowRadiusM && Math.abs(pt[1]) <= mapWindowRadiusM) {
-          expand(pt[0], pt[1]);
+      if (
+        Math.abs(sp.anchorPoint[0]) <= mapWindowRadiusM &&
+        Math.abs(sp.anchorPoint[1]) <= mapWindowRadiusM
+      ) {
+        expand(sp.anchorPoint[0], sp.anchorPoint[1]);
+      }
+    }
+    if (hazardGraph) {
+      for (const edge of hazardGraph.edges) {
+        if (!edge.passableFoot || !edge.passableVehicle) {
+          if (
+            Math.abs(edge.midpoint[0]) <= mapWindowRadiusM &&
+            Math.abs(edge.midpoint[1]) <= mapWindowRadiusM
+          ) {
+            expand(edge.midpoint[0], edge.midpoint[1]);
+          }
+        }
+      }
+    }
+    if (topology) {
+      for (const isl of topology.isolatedIslands) {
+        if (isl.nearestSeveredEdgeMidpoint) {
+          expand(isl.nearestSeveredEdgeMidpoint[0], isl.nearestSeveredEdgeMidpoint[1]);
         }
       }
     }
 
     if (hasLit) {
-      return fitBoundsToViewBox({ minX, minY, maxX, maxY }, aspect, 80);
+      const span = Math.max(maxX - minX, maxY - minY, 60);
+      const tightPad = Math.max(24, Math.min(40, span * 0.12));
+      return fitBoundsToViewBox({ minX, minY, maxX, maxY }, aspect, tightPad);
     }
     return wholeBoardViewBox;
-  }, [buildingGroups, streetPlacements, aspect, wholeBoardViewBox, mapWindowRadiusM]);
+  }, [buildingGroups, streetPlacements, hazardGraph, topology, aspect, wholeBoardViewBox, mapWindowRadiusM]);
 
   const maxViewW = wholeBoardViewBox.w;
   const minViewW = Math.max(60, Math.min(initialViewBox.w, wholeBoardViewBox.w) / 6);
@@ -766,10 +795,6 @@ export function NightMap({
     viewBox.h / Math.max(1, size.h),
   );
   const hitRadiusM = 24 * effectiveMetresPerPx;
-  const labelMetresPerPx = Math.min(
-    defaultMetresPerPx * 1.15,
-    Math.max(currentMetresPerPx, defaultMetresPerPx * 0.65),
-  );
   const canZoomIn = viewBox.w > minViewW + 1;
   const canZoomOut = viewBox.w < maxViewW - 1;
 
@@ -881,6 +906,302 @@ export function NightMap({
     [map, defaultMetresPerPx],
   );
 
+  type MapRenderedLabel =
+    | {
+        kind: "island";
+        wx: number;
+        wy: number;
+        text: string;
+        fontSizePx: number;
+        boxW: number;
+        boxH: number;
+      }
+    | {
+        kind: "hazard";
+        wx: number;
+        wy: number;
+        text: string;
+        fontSizePx: number;
+        color: string;
+        card?: CardDoc;
+      }
+    | {
+        kind: "street";
+        wx: number;
+        wy: number;
+        angleDeg: number;
+        text: string;
+        fontSizePx: number;
+        stale: boolean;
+      }
+    | {
+        kind: "house_count" | "house_number";
+        wx: number;
+        wy: number;
+        text: string;
+        fontSizePx: number;
+        selected: boolean;
+      };
+
+  const placedLabels = useMemo(() => {
+    const vw = Math.max(1, size.w);
+    const vh = Math.max(1, size.h);
+    const invMppX = vw / Math.max(0.01, viewBox.w);
+    const invMppY = vh / Math.max(0.01, viewBox.h);
+    const toSX = (wx: number) => (wx - viewBox.x) * invMppX;
+    const toSY = (wy: number) => (wy - viewBox.y) * invMppY;
+
+    const obstacles: ScreenRect[] = [];
+    for (const g of buildingGroups) {
+      const sx1 = toSX(g.building.bbox.minX);
+      const sy1 = toSY(g.building.bbox.minY);
+      const sx2 = toSX(g.building.bbox.maxX);
+      const sy2 = toSY(g.building.bbox.maxY);
+      const bw = Math.max(12, sx2 - sx1);
+      const bh = Math.max(12, sy2 - sy1);
+      const cx = (sx1 + sx2) * 0.5;
+      const cy = (sy1 + sy2) * 0.5;
+      obstacles.push({ x: cx - bw * 0.5, y: cy - bh * 0.5, w: bw, h: bh });
+    }
+    for (const sp of streetPlacements) {
+      const sx = toSX(sp.anchorPoint[0]);
+      const sy = toSY(sp.anchorPoint[1]);
+      obstacles.push({ x: sx - 7, y: sy - 7, w: 14, h: 14 });
+    }
+    if (!hideKey) {
+      obstacles.push({ x: 0, y: Math.max(0, vh - 72), w: 195, h: 72 });
+    }
+    obstacles.push({
+      x: Math.max(0, vw - 108),
+      y: Math.max(0, vh - (compactControls ? 78 : 178)),
+      w: 108,
+      h: compactControls ? 78 : 178,
+    });
+    if (walkingTour && hazardGraph) {
+      for (const stop of walkingTour.stops) {
+        const pos = hazardGraph.nodes[stop.nodeIdx];
+        if (!pos) continue;
+        obstacles.push({ x: toSX(pos[0]) - 10, y: toSY(pos[1]) - 10, w: 20, h: 20 });
+      }
+    }
+
+    const candidates: MapLabelCandidate<MapRenderedLabel>[] = [];
+
+    // 1. Cut-off island labels (priority 400)
+    for (const tag of islandTags) {
+      const fontSizePx = 12;
+      const m = measureApproxLabelSize(tag.text, fontSizePx, true);
+      const boxW = m.w + 6;
+      const boxH = m.h + 2;
+      const sx = toSX(tag.x);
+      const sy = toSY(tag.y);
+      candidates.push({
+        id: `isl-${tag.id}`,
+        kind: "island",
+        priority: 400,
+        rect: { x: sx - boxW * 0.5, y: sy - boxH, w: boxW, h: boxH },
+        offsets: [
+          [0, -18],
+          [0, 20],
+          [32, 0],
+          [-32, 0],
+        ],
+        data: {
+          kind: "island",
+          wx: tag.x,
+          wy: tag.y,
+          text: tag.text,
+          fontSizePx,
+          boxW,
+          boxH,
+        },
+      });
+    }
+
+    // 2. Deduplicated hazard labels: at most 1 label per hazard card or street+blockage (priority 300)
+    if (hazardGraph) {
+      const seenHazKeys = new Set<string>();
+      for (const edge of hazardGraph.edges) {
+        if (edge.passableFoot && edge.passableVehicle) continue;
+        let blockage: CardHazardBlockage = edge.passableFoot ? "vehicle_only" : "impassable_all";
+        let hazardCard: CardDoc | undefined;
+        for (const cid of edge.hazardCardIds) {
+          const c = cardById.get(cid);
+          if (!c) continue;
+          if (!hazardCard) hazardCard = c;
+          if (c.hazard?.blockage === "live_wire_avoid") {
+            blockage = "live_wire_avoid";
+            hazardCard = c;
+            break;
+          }
+          if (c.hazard?.blockage === "impassable_all") {
+            blockage = "impassable_all";
+            hazardCard = c;
+          }
+        }
+        const dedupeKey = hazardCard ? `card:${hazardCard.id}` : `${edge.streetName}:${blockage}`;
+        if (seenHazKeys.has(dedupeKey)) continue;
+        seenHazKeys.add(dedupeKey);
+
+        const labelText =
+          blockage === "live_wire_avoid"
+            ? "Keep clear"
+            : blockage === "impassable_all"
+              ? "Road closed"
+              : "Foot only";
+        const color = blockage === "vehicle_only" ? "var(--map-text)" : "var(--map-hazard)";
+        const fontSizePx = 11.5;
+        const m = measureApproxLabelSize(labelText, fontSizePx, true);
+        const sx = toSX(edge.midpoint[0]);
+        const sy = toSY(edge.midpoint[1]);
+        candidates.push({
+          id: `hazlbl-${dedupeKey}`,
+          kind: "hazard",
+          priority: blockage === "vehicle_only" ? 280 : 320,
+          rect: { x: sx - m.w * 0.5, y: sy - m.h - 6, w: m.w, h: m.h },
+          offsets: [
+            [0, 18],
+            [28, 0],
+            [-28, 0],
+            [0, -24],
+          ],
+          data: {
+            kind: "hazard",
+            wx: edge.midpoint[0],
+            wy: edge.midpoint[1],
+            text: labelText,
+            fontSizePx,
+            color,
+            card: hazardCard,
+          },
+        });
+      }
+    }
+
+    // 3. Street labels (priority 200-220)
+    const activeStreetIds = new Set<string>(streetPlacements.map((s) => s.street.id));
+    for (const g of buildingGroups) {
+      if (g.street) activeStreetIds.add(g.street.id);
+    }
+    for (const lbl of streetLabels) {
+      const lastHeard = streetLastHeardMs?.get(lbl.streetId);
+      const staleHours =
+        lastHeard !== undefined && effectiveNowMs - lastHeard > 2 * 3_600_000
+          ? Math.max(2, Math.floor((effectiveNowMs - lastHeard) / 3_600_000))
+          : null;
+      const displayText = staleHours !== null ? `${lbl.text} · ${staleHours}h` : lbl.text;
+      const fontSizePx = 11.5;
+      const m = measureApproxLabelSize(displayText, fontSizePx, true);
+      const rad = (lbl.angleDeg * Math.PI) / 180;
+      const bw = Math.abs(m.w * Math.cos(rad)) + Math.abs(m.h * Math.sin(rad));
+      const bh = Math.abs(m.w * Math.sin(rad)) + Math.abs(m.h * Math.cos(rad));
+      const sx = toSX(lbl.x);
+      const sy = toSY(lbl.y);
+      candidates.push({
+        id: `st-${lbl.streetId}`,
+        kind: "street",
+        priority: activeStreetIds.has(lbl.streetId) ? 220 : 200,
+        rect: { x: sx - bw * 0.5, y: sy - bh * 0.5, w: bw, h: bh },
+        offsets: [
+          [0, -14],
+          [0, 14],
+        ],
+        clampToViewport: true,
+        data: {
+          kind: "street",
+          wx: lbl.x,
+          wy: lbl.y,
+          angleDeg: lbl.angleDeg,
+          text: displayText,
+          fontSizePx,
+          stale: staleHours !== null,
+        },
+      });
+    }
+
+    // 4. Stack counts (×N) and house numbers (priority 120 / 80)
+    for (const g of buildingGroups) {
+      const isSel = g.cards.some((c) => c.id === selectedCardId);
+      if (g.cards.length > 1) {
+        const text = `×${g.cards.length}`;
+        const fontSizePx = 11.5;
+        const m = measureApproxLabelSize(text, fontSizePx, true);
+        const wx = g.building.bbox.maxX + 4 * currentMetresPerPx;
+        const wy = g.building.bbox.minY + 3 * currentMetresPerPx;
+        candidates.push({
+          id: `cnt-${g.building.id}`,
+          kind: "house_count",
+          priority: 120,
+          rect: { x: toSX(wx), y: toSY(wy) - m.h * 0.6, w: m.w, h: m.h },
+          offsets: [
+            [-m.w - 14, 0],
+            [0, -14],
+            [0, 14],
+          ],
+          data: {
+            kind: "house_count",
+            wx,
+            wy,
+            text,
+            fontSizePx,
+            selected: isSel,
+          },
+        });
+      }
+
+      const houseNumLabel =
+        g.building.houseNumberText ??
+        (g.building.houseNumber !== null ? String(g.building.houseNumber) : null);
+      if (houseNumLabel) {
+        const fontSizePx = 11;
+        const m = measureApproxLabelSize(houseNumLabel, fontSizePx, false);
+        const wx = g.labelPos[0];
+        const wy = g.labelPos[1];
+        candidates.push({
+          id: `num-${g.building.id}`,
+          kind: "house_number",
+          priority: isSel ? 150 : 80,
+          rect: { x: toSX(wx) - m.w * 0.5, y: toSY(wy) - m.h * 0.5, w: m.w, h: m.h },
+          offsets: [
+            [0, -14],
+            [0, 14],
+          ],
+          data: {
+            kind: "house_number",
+            wx,
+            wy,
+            text: houseNumLabel,
+            fontSizePx,
+            selected: isSel,
+          },
+        });
+      }
+    }
+
+    return placeMapLabels(candidates, obstacles, { w: vw, h: vh, margin: 6 }).placed.map((item) => ({
+      ...item,
+      worldX: viewBox.x + (item.rect.x + (item.data.kind === "house_count" ? 0 : item.rect.w * 0.5)) / invMppX,
+      worldY: viewBox.y + (item.rect.y + (item.data.kind === "island" ? item.rect.h : item.rect.h * 0.5)) / invMppY,
+    }));
+  }, [
+    size.w,
+    size.h,
+    viewBox,
+    buildingGroups,
+    streetPlacements,
+    hideKey,
+    compactControls,
+    walkingTour,
+    hazardGraph,
+    islandTags,
+    cardById,
+    streetLabels,
+    streetLastHeardMs,
+    effectiveNowMs,
+    selectedCardId,
+    currentMetresPerPx,
+  ]);
+
   const walkingChevrons = useMemo(() => {
     if (!walkingTour || walkingTour.polylinePoints.length < 2) return [];
     const pts = walkingTour.polylinePoints;
@@ -905,11 +1226,7 @@ export function NightMap({
   }, [walkingTour]);
 
   const curbDeltaM = 2 * currentMetresPerPx;
-  const labelFontSize = 9.5 * labelMetresPerPx;
-  const labelDy = 3.2 * labelMetresPerPx;
-  const houseNumFontSize = 7.5 * currentMetresPerPx;
-  const countFontSize = 8.5 * currentMetresPerPx;
-  const routeLabelFontSize = 9 * currentMetresPerPx;
+  const routeLabelFontSize = 11.5 * currentMetresPerPx;
   const stopSquarePx = 18 * effectiveMetresPerPx;
 
   return (
@@ -951,43 +1268,49 @@ export function NightMap({
           </pattern>
         </defs>
 
-        {/* Layer 1: Road curbs then road fills so intersections merge seamlessly */}
+        {/* Layer 1: Road curbs then road fills so intersections merge seamlessly (faded minor roads) */}
         <g aria-hidden="true">
-          {streetPaths.map(({ street, d, roadWidthM }) =>
-            d ? (
+          {streetPaths.map(({ street, d, roadWidthM }) => {
+            const isMajor = street.roadClass === "primary" || street.roadClass === "secondary";
+            return d ? (
               <path
                 key={`curb-${street.id}`}
                 d={d}
                 fill="none"
                 stroke="var(--map-curb)"
+                strokeOpacity={isMajor ? 0.65 : 0.38}
                 strokeWidth={roadWidthM + curbDeltaM}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
-            ) : null,
-          )}
-          {streetPaths.map(({ street, d, roadWidthM }) =>
-            d ? (
+            ) : null;
+          })}
+          {streetPaths.map(({ street, d, roadWidthM }) => {
+            const isMajor = street.roadClass === "primary" || street.roadClass === "secondary";
+            return d ? (
               <path
                 key={`road-${street.id}`}
                 d={d}
                 fill="none"
                 stroke="var(--map-road)"
+                strokeOpacity={isMajor ? 0.72 : 0.45}
                 strokeWidth={roadWidthM}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
-            ) : null,
-          )}
+            ) : null;
+          })}
         </g>
 
-        {/* Layer 2: Unlit regular + cut-off island buildings */}
+        {/* Layer 2: Unlit regular (faded so lit porches pop) + cut-off island buildings */}
         <g aria-hidden="true">
           {regularUnlitBuildingsD && (
             <path
               d={regularUnlitBuildingsD}
               fill="var(--map-house)"
+              fillOpacity={0.42}
               stroke="var(--map-house-edge)"
+              strokeOpacity={0.35}
               strokeWidth={0.75}
               vectorEffect="non-scaling-stroke"
               strokeLinejoin="round"
@@ -1006,64 +1329,7 @@ export function NightMap({
           )}
         </g>
 
-        {/* Layer 3: Street labels inside roads (italic --map-stale with no-word age when > 2h) */}
-        <g aria-hidden="true">
-          {streetLabels.map((lbl) => {
-            const lastHeard = streetLastHeardMs?.get(lbl.streetId);
-            const staleHours =
-              lastHeard !== undefined && effectiveNowMs - lastHeard > 2 * 3_600_000
-                ? Math.max(2, Math.floor((effectiveNowMs - lastHeard) / 3_600_000))
-                : null;
-            const displayText = staleHours !== null ? `${lbl.text} · no word ${staleHours}h` : lbl.text;
-            return (
-              <text
-                key={lbl.streetId}
-                x={lbl.x}
-                y={lbl.y}
-                dy={labelDy}
-                textAnchor="middle"
-                transform={`rotate(${lbl.angleDeg.toFixed(1)} ${lbl.x.toFixed(1)} ${lbl.y.toFixed(1)})`}
-                fontFamily="var(--font-sans)"
-                fontStyle="italic"
-                fontSize={labelFontSize}
-                letterSpacing="0.08em"
-                fill={staleHours !== null ? "var(--map-stale)" : "var(--map-text-2)"}
-              >
-                {displayText}
-              </text>
-            );
-          })}
-
-          {islandTags.map((tag) => {
-            const fontSize = 9.5 * effectiveMetresPerPx;
-            const boxW = (tag.text.length * 5.6 + 10) * effectiveMetresPerPx;
-            const boxH = 15 * effectiveMetresPerPx;
-            return (
-              <g key={`island-tag-${tag.id}`}>
-                <rect
-                  x={tag.x - boxW * 0.5}
-                  y={tag.y - boxH + 3.5 * effectiveMetresPerPx}
-                  width={boxW}
-                  height={boxH}
-                  rx={3 * effectiveMetresPerPx}
-                  fill="var(--map-night)"
-                  fillOpacity={0.9}
-                />
-                <text
-                  x={tag.x}
-                  y={tag.y}
-                  textAnchor="middle"
-                  fontFamily="var(--font-sans)"
-                  fontWeight={600}
-                  fontSize={fontSize}
-                  fill="var(--map-hazard)"
-                >
-                  {tag.text}
-                </text>
-              </g>
-            );
-          })}
-        </g>
+        {/* Layer 3: Reserved for unified collision-free label pass below */}
 
         {/* Layer 4: Street-only placements (2px colored line over the road) */}
         <g>
@@ -1080,7 +1346,7 @@ export function NightMap({
               sp.card.status !== "resolved" &&
               sp.card.kind === "need" &&
               sp.card.urgency === "critical";
-            const markerSize = (isSelected ? 11 : 9) * effectiveMetresPerPx;
+            const markerSize = (isSelected ? 14 : 12) * effectiveMetresPerPx;
             const halfMarker = markerSize * 0.5;
             return (
               <g
@@ -1256,11 +1522,8 @@ export function NightMap({
                     }}
                   >
                     <circle cx={mx} cy={my} r={hitRadiusM} fill="transparent" />
-                    <polygon points={bandPts} fill={`url(#${wirePatternId})`} stroke="var(--map-hazard)" strokeOpacity={0.3} strokeWidth={0.8} vectorEffect="non-scaling-stroke" />
-                    <path d={zig.join(" ")} fill="none" stroke="var(--map-hazard)" strokeWidth={1.8} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-                    <text x={mx + nx * (bandHalf + 5 * effectiveMetresPerPx)} y={my + ny * (bandHalf + 5 * effectiveMetresPerPx)} textAnchor="middle" fontFamily="var(--font-sans)" fontWeight={600} fontSize={9 * effectiveMetresPerPx} fill="var(--map-hazard)">
-                      keep clear
-                    </text>
+                    <polygon points={bandPts} fill={`url(#${wirePatternId})`} stroke="var(--map-hazard)" strokeOpacity={0.35} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                    <path d={zig.join(" ")} fill="none" stroke="var(--map-hazard)" strokeWidth={2.2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
                   </g>
                 );
               }
@@ -1313,15 +1576,10 @@ export function NightMap({
                       x2={x2 + nx * cutHalf}
                       y2={y2 + ny * cutHalf}
                       stroke="var(--map-hazard)"
-                      strokeWidth={2.4}
+                      strokeWidth={2.8}
                       vectorEffect="non-scaling-stroke"
                       strokeLinecap="round"
                     />
-                    {segLen >= 24 * effectiveMetresPerPx && (
-                      <text x={mx} y={my - 7 * effectiveMetresPerPx} textAnchor="middle" fontFamily="var(--font-sans)" fontWeight={600} fontSize={9 * effectiveMetresPerPx} fill="var(--map-hazard)">
-                        Road closed
-                      </text>
-                    )}
                   </g>
                 );
               }
@@ -1352,16 +1610,11 @@ export function NightMap({
                     x2={x2}
                     y2={y2}
                     stroke="var(--map-foot)"
-                    strokeWidth={1.6}
+                    strokeWidth={2}
                     strokeDasharray="1 4"
                     vectorEffect="non-scaling-stroke"
                     strokeLinecap="round"
                   />
-                  {segLen >= 28 * effectiveMetresPerPx && (
-                    <text x={mx} y={my - 6 * effectiveMetresPerPx} textAnchor="middle" fontFamily="var(--font-sans)" fontWeight={600} fontSize={9 * effectiveMetresPerPx} fill="var(--map-foot)">
-                      foot only
-                    </text>
-                  )}
                 </g>
               );
             })}
@@ -1371,7 +1624,7 @@ export function NightMap({
         {/* Layer 5: Lit buildings (with double perimeter for critical deuteranopia safety & >=44px hit bounds) */}
         <g>
           {buildingGroups.map((group) => {
-            const { building, cards, topCard, precision, labelPos } = group;
+            const { building, cards, topCard, precision } = group;
             const key = `b-${building.id}`;
             const d = ringToSvgPath(building.ring);
             const paint = getBuildingPaint(topCard);
@@ -1385,9 +1638,11 @@ export function NightMap({
             const isDimmed = !isSelected && !isMatched &&
               (selectedCardId !== null || cards.every((card) => dimmedCardIds?.has(card.id)));
             const isEstimated = precision === "estimated";
-            const houseNumLabel =
-              building.houseNumberText ??
-              (building.houseNumber !== null ? String(building.houseNumber) : null);
+            const screenW = (building.bbox.maxX - building.bbox.minX) / Math.max(0.01, currentMetresPerPx);
+            const screenH = (building.bbox.maxY - building.bbox.minY) / Math.max(0.01, currentMetresPerPx);
+            const needsMinMarker = Math.min(screenW, screenH) < 12;
+            const minMarkerSide = (isSelected ? 14 : 12) * effectiveMetresPerPx;
+            const minHalf = minMarkerSide * 0.5;
 
             return (
               <g
@@ -1446,37 +1701,39 @@ export function NightMap({
                   d={d}
                   fill={paint.fill}
                   stroke={isCriticalLit ? "var(--map-night)" : isSelected ? "var(--map-text)" : paint.stroke}
-                  strokeWidth={isSelected ? 2 : 1.5}
+                  strokeWidth={isSelected ? 2.2 : 1.75}
                   strokeDasharray={isEstimated || topCard.kind === "info" ? "3 2" : undefined}
                   vectorEffect="non-scaling-stroke"
                   strokeLinejoin="round"
                 />
 
-                {houseNumLabel && (
-                  <text
-                    x={labelPos[0]}
-                    y={labelPos[1]}
-                    dy={2.5 * currentMetresPerPx}
-                    textAnchor="middle"
-                    fontFamily="var(--font-sans)"
-                    fontSize={houseNumFontSize}
-                    fill={isSelected ? "var(--map-text)" : "var(--map-text-2)"}
-                  >
-                    {houseNumLabel}
-                  </text>
-                )}
-
-                {cards.length > 1 && (
-                  <text
-                    x={building.bbox.maxX + 2.5 * currentMetresPerPx}
-                    y={building.bbox.minY + 3 * currentMetresPerPx}
-                    fontFamily="var(--font-sans)"
-                    fontWeight={500}
-                    fontSize={countFontSize}
-                    fill="var(--map-text)"
-                  >
-                    ×{cards.length}
-                  </text>
+                {needsMinMarker && (
+                  <>
+                    {(isCriticalLit || isSelected) && (
+                      <rect
+                        x={building.centroid[0] - minHalf - 1.5 * effectiveMetresPerPx}
+                        y={building.centroid[1] - minHalf - 1.5 * effectiveMetresPerPx}
+                        width={minMarkerSide + 3 * effectiveMetresPerPx}
+                        height={minMarkerSide + 3 * effectiveMetresPerPx}
+                        rx={1.5 * effectiveMetresPerPx}
+                        fill="none"
+                        stroke="var(--map-text)"
+                        strokeWidth={isSelected ? 2 : 1.5}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    )}
+                    <rect
+                      x={building.centroid[0] - minHalf}
+                      y={building.centroid[1] - minHalf}
+                      width={minMarkerSide}
+                      height={minMarkerSide}
+                      rx={1.5 * effectiveMetresPerPx}
+                      fill={paint.fill}
+                      stroke={isCriticalLit ? "var(--map-night)" : isSelected ? "var(--map-text)" : paint.stroke}
+                      strokeWidth={isSelected ? 2 : 1.5}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </>
                 )}
               </g>
             );
@@ -1565,6 +1822,112 @@ export function NightMap({
               })}
           </g>
         )}
+        {/* Layer 7: Unified collision-free screen-space labels (>= 11px) */}
+        <g aria-hidden="true">
+          {placedLabels.map((lbl) => {
+            const d = lbl.data;
+            if (d.kind === "island") {
+              const boxW = d.boxW * currentMetresPerPx;
+              const boxH = d.boxH * currentMetresPerPx;
+              const fontSize = d.fontSizePx * effectiveMetresPerPx;
+              return (
+                <g key={lbl.id}>
+                  <rect
+                    x={lbl.worldX - boxW * 0.5}
+                    y={lbl.worldY - boxH}
+                    width={boxW}
+                    height={boxH}
+                    rx={3 * effectiveMetresPerPx}
+                    fill="var(--map-night)"
+                    fillOpacity={0.94}
+                  />
+                  <text
+                    x={lbl.worldX}
+                    y={lbl.worldY - 4 * currentMetresPerPx}
+                    textAnchor="middle"
+                    fontFamily="var(--font-sans)"
+                    fontWeight={700}
+                    fontSize={fontSize}
+                    fill="var(--map-hazard)"
+                  >
+                    {d.text}
+                  </text>
+                </g>
+              );
+            }
+            if (d.kind === "hazard") {
+              const fontSize = d.fontSizePx * effectiveMetresPerPx;
+              const padW = lbl.rect.w * currentMetresPerPx;
+              const padH = lbl.rect.h * currentMetresPerPx;
+              return (
+                <g key={lbl.id}>
+                  <rect
+                    x={lbl.worldX - padW * 0.5}
+                    y={lbl.worldY - padH * 0.5}
+                    width={padW}
+                    height={padH}
+                    rx={2.5 * effectiveMetresPerPx}
+                    fill="var(--map-night)"
+                    fillOpacity={0.92}
+                  />
+                  <text
+                    x={lbl.worldX}
+                    y={lbl.worldY + 4 * currentMetresPerPx}
+                    textAnchor="middle"
+                    fontFamily="var(--font-sans)"
+                    fontWeight={700}
+                    fontSize={fontSize}
+                    fill={d.color}
+                  >
+                    {d.text}
+                  </text>
+                </g>
+              );
+            }
+            if (d.kind === "street") {
+              const fontSize = d.fontSizePx * effectiveMetresPerPx;
+              return (
+                <text
+                  key={lbl.id}
+                  x={lbl.worldX}
+                  y={lbl.worldY + 4 * currentMetresPerPx}
+                  textAnchor="middle"
+                  transform={`rotate(${d.angleDeg.toFixed(1)} ${lbl.worldX.toFixed(1)} ${(lbl.worldY + 4 * currentMetresPerPx).toFixed(1)})`}
+                  fontFamily="var(--font-sans)"
+                  fontWeight={600}
+                  fontSize={fontSize}
+                  letterSpacing="0.04em"
+                  fill={d.stale ? "var(--map-text)" : "#d8e0e8"}
+                  stroke="var(--map-night)"
+                  strokeWidth={3.5}
+                  paintOrder="stroke"
+                  vectorEffect="non-scaling-stroke"
+                >
+                  {d.text}
+                </text>
+              );
+            }
+            const fontSize = d.fontSizePx * effectiveMetresPerPx;
+            return (
+              <text
+                key={lbl.id}
+                x={lbl.worldX}
+                y={lbl.worldY + 3.5 * currentMetresPerPx}
+                textAnchor={d.kind === "house_count" ? "start" : "middle"}
+                fontFamily="var(--font-sans)"
+                fontWeight={d.kind === "house_count" ? 700 : 600}
+                fontSize={fontSize}
+                fill={d.selected || d.kind === "house_count" ? "var(--map-text)" : "#cfd7df"}
+                stroke="var(--map-night)"
+                strokeWidth={3}
+                paintOrder="stroke"
+                vectorEffect="non-scaling-stroke"
+              >
+                {d.text}
+              </text>
+            );
+          })}
+        </g>
       </svg>
 
       {!hideKey && (
@@ -1647,24 +2010,28 @@ export function NightMap({
       )}
 
       <div className="night-map__controls" role="group" aria-label="Map zoom controls">
-        <button
-          type="button"
-          className="night-map__ctrl-btn"
-          aria-label="Zoom in"
-          disabled={!canZoomIn}
-          onClick={() => zoomAtViewportCenter(0.65)}
-        >
-          Zoom in
-        </button>
-        <button
-          type="button"
-          className="night-map__ctrl-btn"
-          aria-label="Zoom out"
-          disabled={!canZoomOut}
-          onClick={() => zoomAtViewportCenter(1 / 0.65)}
-        >
-          Zoom out
-        </button>
+        {!compactControls && (
+          <>
+            <button
+              type="button"
+              className="night-map__ctrl-btn"
+              aria-label="Zoom in"
+              disabled={!canZoomIn}
+              onClick={() => zoomAtViewportCenter(0.65)}
+            >
+              Zoom in
+            </button>
+            <button
+              type="button"
+              className="night-map__ctrl-btn"
+              aria-label="Zoom out"
+              disabled={!canZoomOut}
+              onClick={() => zoomAtViewportCenter(1 / 0.65)}
+            >
+              Zoom out
+            </button>
+          </>
+        )}
         <button
           type="button"
           className="night-map__ctrl-btn night-map__ctrl-btn--fit"

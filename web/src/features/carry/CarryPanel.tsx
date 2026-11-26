@@ -1690,6 +1690,7 @@ export function CarryPanel({
             streetLastHeardMs={streetLastHeardMs}
             nowMs={nowMs}
             hideKey
+            compactControls
             walkingTour={tour}
             onSelectCard={(card) => {
               if (onSelectCardId) {
