@@ -207,7 +207,7 @@
   }
 
   .mobile-compose-dock { display: none; }
-  .toast-bar { bottom: 24px; }
+  .toast-bar { left: auto; right: 24px; bottom: 24px; max-width: 372px; }
 }
 
 /* Mobile & desktop map shells */

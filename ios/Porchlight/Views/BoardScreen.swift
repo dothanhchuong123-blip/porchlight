@@ -6,7 +6,12 @@ struct BoardScreen: View {
 
     @State private var selectedCard: CardDoc?
     @State private var showingCompose = false
+    @State private var composeInitialDraft = ""
+    @State private var demoIntroDismissed = false
     @State private var showingMenu = false
+
+    private static let sampleDemoNote =
+        "Need 2 cases of drinking water at 22 Whitson Ave, family of 4. My dad has 2 hours left on oxygen."
     @State private var showingDemo = false
     @State private var showingBoards = false
     @State private var showingCreateBoard = false
@@ -64,7 +69,7 @@ struct BoardScreen: View {
                 .presentationCornerRadius(26)
         }
         .sheet(isPresented: $showingCompose) {
-            ComposeSheet(store: store)
+            ComposeSheet(store: store, initialDraft: composeInitialDraft)
                 .presentationCornerRadius(26)
         }
         .sheet(isPresented: $showingMenu) {
@@ -253,7 +258,7 @@ struct BoardScreen: View {
                 )
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, store.neighborhoodMap == nil ? 42 : 12)
+            .padding(.bottom, (store.neighborhoodMap == nil && !store.isLoadingMap) ? 42 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(PorchlightColor.night)
 
@@ -271,6 +276,17 @@ struct BoardScreen: View {
                         selectedCard = card
                     }
                 )
+                .padding(.bottom, 26)
+                .background(PorchlightColor.night)
+            } else if store.isLoadingMap {
+                ZStack {
+                    PorchlightColor.night
+                    Text("Loading neighborhood map…")
+                        .font(PorchlightFont.sans(13, relativeTo: .footnote))
+                        .foregroundStyle(PorchlightColor.mapText2)
+                }
+                .frame(height: 240)
+                .frame(maxWidth: .infinity)
                 .padding(.bottom, 26)
                 .background(PorchlightColor.night)
             }
@@ -399,6 +415,9 @@ struct BoardScreen: View {
             } else if sections.isEmpty && !showPendingPosts {
                 emptyState
             } else {
+                if (store.boardMeta.isDemo || store.authService.boardId == "swannanoa-demo") && !demoIntroDismissed {
+                    demoIntroCard
+                }
                 if !sections.isEmpty {
                     Text("Amber edge: sorted on a phone offline · Slate edge: sorted in the cloud")
                         .font(PorchlightFont.sans(12.5, relativeTo: .caption))
@@ -490,6 +509,7 @@ struct BoardScreen: View {
 
     private var postDockPrimaryButton: some View {
         Button {
+            composeInitialDraft = ""
             showingCompose = true
         } label: {
             VStack(spacing: 2) {
@@ -502,6 +522,59 @@ struct BoardScreen: View {
         }
         .accessibilityIdentifier("board-post-button")
         .buttonStyle(PorchlightButtonStyle())
+    }
+
+    private var demoIntroCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("This is Swannanoa, NC, the night after a flood. Cell service is down.")
+                    .font(PorchlightFont.sans(14, weight: .bold, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.ink)
+                Text("Neighbors post what they need or can share. Each phone sorts the note itself.")
+                    .font(PorchlightFont.sans(13.5, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.ink2)
+                Text("Try it: post a note, then turn off signal from the Menu.")
+                    .font(PorchlightFont.sans(13.5, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.ink2)
+            }
+            HStack(spacing: 14) {
+                Button {
+                    composeInitialDraft = Self.sampleDemoNote
+                    showingCompose = true
+                } label: {
+                    Text("Post a sample note")
+                        .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                        .foregroundStyle(PorchlightColor.ink)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background(PorchlightColor.paper, in: .rect(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PorchlightColor.rule, lineWidth: 1.5))
+                }
+                .buttonStyle(.plain)
+
+                Button("Dismiss") {
+                    demoIntroDismissed = true
+                }
+                .buttonStyle(PorchlightTextButtonStyle())
+                .frame(minHeight: 44)
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(PorchlightColor.paperRaised)
+        .overlay(
+            Rectangle()
+                .strokeBorder(PorchlightColor.rule, lineWidth: 1)
+        )
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(PorchlightColor.ink)
+                .frame(width: 4)
+                .accessibilityHidden(true)
+        }
+        .padding(.top, 12)
     }
 
     private var postDockCarryButton: some View {

@@ -44,6 +44,9 @@ export interface BoardViewProps {
   onClearFocusedIsland?: () => void;
   focusedDeadlineIds?: ReadonlySet<string> | null;
   onClearFocusedDeadlines?: () => void;
+  showDemoIntro?: boolean;
+  onDismissDemoIntro?: () => void;
+  onPostSampleNote?: () => void;
   nowMs?: number;
 }
 
@@ -80,6 +83,9 @@ export function BoardView({
   onClearFocusedIsland,
   focusedDeadlineIds = null,
   onClearFocusedDeadlines,
+  showDemoIntro = false,
+  onDismissDemoIntro,
+  onPostSampleNote,
   nowMs,
 }: BoardViewProps) {
   const folded = foldDuplicates(cards);
@@ -103,9 +109,13 @@ export function BoardView({
     return card.kind === filter;
   });
 
-  const visiblePending = filter === "all" && !focusedIsland && !focusedDeadlineIds ? pendingPosts : [];
-  const groups = groupByStreet(filteredCards, visiblePending);
-  const hasAnyItems = optimisticItems.length > 0 || groups.length > 0;
+  const visiblePending =
+    filter === "all" && !focusedIsland && !focusedDeadlineIds
+      ? [...pendingPosts].sort((a, b) => b.clientCreatedAt - a.clientCreatedAt)
+      : [];
+  const groups = groupByStreet(filteredCards, []);
+  const hasAnyItems =
+    optimisticItems.length > 0 || visiblePending.length > 0 || groups.length > 0;
   const activeFilterMeta = FILTER_TABS.find((t) => t.id === filter);
   const islandStreetLabel = focusedIsland?.streetNames[0] ?? "this";
 
@@ -138,6 +148,36 @@ export function BoardView({
           );
         })}
       </div>
+
+      {showDemoIntro && !isInitialLoading && (
+        <section className="demo-intro-card" aria-label="Demo board introduction">
+          <div className="demo-intro-card__lines">
+            <p>This is Swannanoa, NC, the night after a flood. Cell service is down.</p>
+            <p>Neighbors post what they need or can share. Each phone sorts the note itself.</p>
+            <p>Try it: post a note, then turn off signal from the Menu.</p>
+          </div>
+          <div className="demo-intro-card__actions">
+            {onPostSampleNote && (
+              <button
+                type="button"
+                className="btn-secondary demo-intro-card__btn"
+                onClick={onPostSampleNote}
+              >
+                Post a sample note
+              </button>
+            )}
+            {onDismissDemoIntro && (
+              <button
+                type="button"
+                className="btn-text demo-intro-card__dismiss"
+                onClick={onDismissDemoIntro}
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {filteredCards.length > 0 && (
         <p className="board-legend">
@@ -233,8 +273,28 @@ export function BoardView({
         </ul>
       )}
 
-      {groups.length > 0 && (
+      {(visiblePending.length > 0 || groups.length > 0) && (
         <div className="street-groups">
+          {visiblePending.length > 0 && (
+            <section className="street-group" aria-label="Notes saved on this phone">
+              <div className="street-group__header">
+                <h2 className="street-group__title">Notes waiting to sort</h2>
+                <span className="street-group__counts">
+                  {visiblePending.length} saved offline
+                </span>
+              </div>
+              <ul className="notice-list" role="list">
+                {visiblePending.map((post) => (
+                  <PendingPostItem
+                    key={post.id}
+                    post={post}
+                    selected={selected?.type === "pending" && selected.post.id === post.id}
+                    onSelect={onSelectPending}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
           {groups.map((group) => {
             const countText = formatGroupCounts(group.cards, group.pendingPosts.length);
             const isNoStreetGroup = group.key === NO_STREET_LABEL.toLowerCase();

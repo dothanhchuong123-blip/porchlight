@@ -24,7 +24,7 @@ struct ComposeSheet: View {
         case queuedNotice(routeCode: RouteCode, routeReason: String, fallbackReason: String?)
     }
 
-    @State private var noteText = ""
+    @State private var noteText: String
     @State private var optionalName = ""
     @State private var conformalDeferred = false
     @State private var step: Step = .edit
@@ -32,6 +32,11 @@ struct ComposeSheet: View {
     @State private var localError: String?
     @State private var sortingStarted = ContinuousClock.now
     @State private var reviewID = UUID()
+
+    init(store: AppStore, initialDraft: String = "") {
+        self.store = store
+        _noteText = State(initialValue: initialDraft)
+    }
 
     private var trimmedText: String {
         noteText.trimmingCharacters(in: .whitespacesAndNewlines)

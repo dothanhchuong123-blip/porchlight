@@ -151,6 +151,10 @@ function useMediaQuery(query: string): boolean {
   return matches;
 }
 
+const DEMO_INTRO_DISMISSED_KEY = "porchlight.demoIntroDismissed";
+const SAMPLE_DEMO_NOTE =
+  "Need 2 cases of drinking water at 22 Whitson Ave, family of 4. My dad has 2 hours left on oxygen.";
+
 type SelectedRef =
   | { type: "card"; id: string }
   | { type: "pending"; id: string }
@@ -271,6 +275,22 @@ export default function App() {
   const showOfflineSetupBanner =
     !offlineBannerDismissed &&
     (ai.status === "downloadable" || ai.status === "downloading");
+  const [demoIntroDismissed, setDemoIntroDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(DEMO_INTRO_DISMISSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleDismissDemoIntro = useCallback(() => {
+    setDemoIntroDismissed(true);
+    try {
+      window.sessionStorage.setItem(DEMO_INTRO_DISMISSED_KEY, "1");
+    } catch {
+      // Ignore private-mode storage errors.
+    }
+  }, []);
+  const showDemoIntro = demoMode && !demoIntroDismissed;
   const [mobileComposeOpen, setMobileComposeOpen] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [optimisticItems, setOptimisticItems] = useState<OptimisticStructuringItem[]>([]);
@@ -1263,6 +1283,11 @@ export default function App() {
     setSelectedRef({ type: "pending", id: post.id });
   }, []);
 
+  const handleStartSampleCompose = useCallback(() => {
+    setDraftText(SAMPLE_DEMO_NOTE);
+    handleStartCompose();
+  }, [handleStartCompose]);
+
   const isMapMobileShell = Boolean(effectiveMap) && !isDesktop;
   const isMapDesktopShell = Boolean(effectiveMap) && isDesktop;
   const showingList = isMapMobileShell && viewMode === "list";
@@ -1808,6 +1833,9 @@ export default function App() {
                     onClearFocusedIsland={() => setFocusedIsland(null)}
                     focusedDeadlineIds={focusedDeadlineIds}
                     onClearFocusedDeadlines={() => setFocusedDeadlineIds(null)}
+                    showDemoIntro={showDemoIntro}
+                    onDismissDemoIntro={handleDismissDemoIntro}
+                    onPostSampleNote={handleStartSampleCompose}
                     onStartCompose={handleStartCompose}
                     loading={boardLoading}
                     errorMessage={boardError}
@@ -1971,6 +1999,9 @@ export default function App() {
                   onClearFocusedIsland={() => setFocusedIsland(null)}
                   focusedDeadlineIds={focusedDeadlineIds}
                   onClearFocusedDeadlines={() => setFocusedDeadlineIds(null)}
+                  showDemoIntro={showDemoIntro}
+                  onDismissDemoIntro={handleDismissDemoIntro}
+                  onPostSampleNote={handleStartSampleCompose}
                   onStartCompose={handleStartCompose}
                   loading={boardLoading}
                   errorMessage={boardError}
@@ -2067,6 +2098,9 @@ export default function App() {
                 onClearFocusedIsland={() => setFocusedIsland(null)}
                 focusedDeadlineIds={focusedDeadlineIds}
                 onClearFocusedDeadlines={() => setFocusedDeadlineIds(null)}
+                showDemoIntro={showDemoIntro}
+                onDismissDemoIntro={handleDismissDemoIntro}
+                onPostSampleNote={handleStartSampleCompose}
                 onStartCompose={handleStartCompose}
                 loading={boardLoading}
                 errorMessage={boardError}

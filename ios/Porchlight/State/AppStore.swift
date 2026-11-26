@@ -51,6 +51,7 @@ final class AppStore {
     private(set) var calibrationOriginByFamily: [ModelFamily: CalibrationPatchOrigin] = [:]
     private(set) var latestNoteSignalPreview: LatestNoteSignalPreview? = nil
     private(set) var neighborhoodMap: DecodedNeighborhoodMap? = nil
+    private(set) var isLoadingMap: Bool = true
     private(set) var streetLastHeardMs: [String: Int64] = [:]
     private var baseAttributedGraph: AttributedStreetGraph? = nil
     private(set) var placedHazardCards: [PlacedHazardCard] = []
@@ -341,6 +342,7 @@ final class AppStore {
         calibrationProfilesByFamily = [:]
         calibrationOriginByFamily = [:]
         neighborhoodMap = nil
+        isLoadingMap = true
         recomputeMapPhysics(rebuildBaseGraph: true)
         streetLastHeardMs = [:]
         isLoadingBoard = true
@@ -366,6 +368,7 @@ final class AppStore {
             await repository.ensureBoardDoc(boardId: boardId, isOffline: isEffectivelyOffline)
             let loadedMap = await repository.loadBoardMap(boardId: boardId, isOffline: isEffectivelyOffline)
             self.neighborhoodMap = loadedMap
+            self.isLoadingMap = false
             self.recomputeMapPhysics(rebuildBaseGraph: true)
         }
 

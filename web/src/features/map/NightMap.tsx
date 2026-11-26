@@ -1750,12 +1750,16 @@ export function NightMap({
             <g className="map-route-label">
               <text
                 x={activeRoute.labelPos[0]}
-                y={activeRoute.labelPos[1]}
-                dy={3 * currentMetresPerPx}
+                y={activeRoute.labelPos[1] - 10 * currentMetresPerPx}
                 textAnchor="middle"
                 fontFamily="var(--font-sans)"
                 fontSize={routeLabelFontSize}
+                fontWeight={600}
                 fill="var(--map-text)"
+                stroke="var(--map-night)"
+                strokeWidth={3.5 * currentMetresPerPx}
+                strokeLinejoin="round"
+                paintOrder="stroke fill"
               >
                 {activeRoute.label}
               </text>
