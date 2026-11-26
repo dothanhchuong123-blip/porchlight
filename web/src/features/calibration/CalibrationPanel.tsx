@@ -178,11 +178,179 @@ export function CalibrationPanel({
   const emptyReviews = reviewsByCardId ?? new Map<string, ReviewDoc>();
   const isolatedIslands = topology?.isolatedIslands ?? [];
   const criticalBridges = topology?.criticalBridges ?? [];
+  const isolatedHomesCount = isolatedIslands.reduce((sum, isl) => sum + isl.buildingCount, 0);
+  const primarySection = sections[0];
+  const totalCheckedNotes = sections.reduce((sum, sec) => sum + sec.sampleCount, 0);
+  const isWarmSummary =
+    !primarySection ||
+    primarySection.isWarmStart ||
+    primarySection.sampleCount < DEFAULT_MIN_CALIBRATION_SAMPLES;
+
+  const renderCalibrationSection = (profile: CalibrationProfileDoc) => {
+    const isActive = profile.modelFamily === activeModelFamily;
+    const isWarm =
+      profile.isWarmStart || profile.sampleCount < DEFAULT_MIN_CALIBRATION_SAMPLES;
+    const origin: CalibrationPatchOrigin =
+      patchOriginByFamily?.[profile.modelFamily] ?? "coordinator";
+    const provenanceText =
+      origin === "relay"
+        ? "Carried from a neighbor nearby"
+        : `Checked by coordinator · update ${profile.version}`;
+
+    const deviceLabel = getPlainDeviceLabel(profile.modelFamily, isActive);
+    const keptCount = Math.round(profile.onDeviceCoverage * profile.sampleCount);
+    const keptPct = Math.round(profile.onDeviceCoverage * 100);
+    const targetMissPct = Math.round(profile.targetAlpha * 100);
+    const { pairs } = buildCalibrationSamplesForFamily(
+      cards,
+      emptyReviews,
+      profile.modelFamily,
+    );
+    const curve = !isWarm && pairs.length >= 2
+      ? computeRiskCoverageCurve(pairs, SPARKLINE_ALPHAS)
+      : [];
+
+    let activeDotIdx = 0;
+    let bestAlphaDist = Infinity;
+    curve.forEach((pt, idx) => {
+      const d = Math.abs(pt.alpha - profile.targetAlpha);
+      if (d < bestAlphaDist) {
+        bestAlphaDist = d;
+        activeDotIdx = idx;
+      }
+    });
+
+    const sparkPoints = curve.map((pt, idx) => {
+      const x = curve.length > 1 ? 12 + (idx / (curve.length - 1)) * 216 : 120;
+      const cov = Math.max(0, Math.min(1, pt.onDeviceCoverage));
+      const y = 42 - cov * 32;
+      return { x, y, pt };
+    });
+    const polylinePoints = sparkPoints
+      .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+      .join(" ");
+    const activeDot = sparkPoints[activeDotIdx];
+    const firstCurve = curve[0];
+    const lastCurve = curve[curve.length - 1];
+
+    return (
+      <section
+        key={profile.modelFamily}
+        className="calibration-section"
+        data-active={isActive ? "true" : "false"}
+        aria-label={`Second look — ${deviceLabel}`}
+      >
+        <SectionHeadingTag className="calibration-section__heading">
+          Second look · {deviceLabel}
+        </SectionHeadingTag>
+
+        <p className="calibration-headline">{formatHeadline(profile)}</p>
+
+        {isWarm ? (
+          <dl className="calibration-metrics">
+            <div className="calibration-metric-row">
+              <dt>Notes double-checked</dt>
+              <dd>
+                {profile.sampleCount} of {DEFAULT_MIN_CALIBRATION_SAMPLES} needed
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <>
+            <dl className="calibration-metrics">
+              <div className="calibration-metric-row">
+                <dt>Kept on phone</dt>
+                <dd className={isActive ? "is-device" : undefined}>
+                  {keptCount} of {profile.sampleCount} ({keptPct}%)
+                </dd>
+              </div>
+              <div className="calibration-metric-row">
+                <dt>Missed urgent goal</dt>
+                <dd>Under {targetMissPct}%</dd>
+              </div>
+              <div className="calibration-metric-row">
+                <dt>Urgent notes caught</dt>
+                <dd className={profile.criticalRecall === null ? "is-muted" : undefined}>
+                  {profile.criticalRecall === null
+                    ? "Waiting for urgent notes"
+                    : formatPercent(profile.criticalRecall, 0)}
+                </dd>
+              </div>
+            </dl>
+
+            {curve.length >= 2 && firstCurve && lastCurve ? (
+              <div className="ledger-sparkline-wrap">
+                <svg
+                  className="ledger-sparkline"
+                  viewBox="0 0 240 52"
+                  role="img"
+                  aria-label={`Safety vs. phone coverage curve: Strict 2% keeps ${Math.round(firstCurve.onDeviceCoverage * 100)}% on device, Loose 15% keeps ${Math.round(lastCurve.onDeviceCoverage * 100)}% on device. Current setting keeps ${keptPct}%.`}
+                >
+                  <polyline
+                    fill="none"
+                    stroke="var(--ink)"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    points={polylinePoints}
+                  />
+                  {activeDot ? (
+                    <circle
+                      cx={activeDot.x}
+                      cy={activeDot.y}
+                      r="4.5"
+                      fill="var(--lamp-edge)"
+                    />
+                  ) : null}
+                </svg>
+                <div className="ledger-sparkline__ends">
+                  <span>Strict 2%</span>
+                  <span>Loose 15%</span>
+                </div>
+              </div>
+            ) : (
+              <p className="calibration-empty">
+                Safety trade-off line needs checked notes loaded on this board.
+              </p>
+            )}
+          </>
+        )}
+
+        <div className="calibration-lessons">
+          <SubHeadingTag className="calibration-subhead">
+            Notes learned from recent double-checks
+          </SubHeadingTag>
+          {profile.patches.length > 0 ? (
+            <ul className="calibration-lesson-list" role="list">
+              {profile.patches.slice(0, 3).map((patch) => (
+                <li key={patch.patternLabel} className="calibration-lesson-item">
+                  <span className="calibration-lesson-item__title">
+                    {patch.patternLabel}
+                  </span>
+                  <span className="calibration-lesson-item__rationale">
+                    {patch.rationale}
+                  </span>
+                  <span
+                    className="calibration-lesson-item__provenance"
+                    data-relay={origin === "relay" ? "true" : "false"}
+                  >
+                    {provenanceText}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="calibration-empty">No rule updates added yet.</p>
+          )}
+        </div>
+      </section>
+    );
+  };
 
   const bodyContent = (
     <div className={inline ? "ledger-panel" : "dialog-body ledger-panel"}>
       <p className="calibration-subtitle">
-        Neighborhood brief, nearby pairings, double-check summary, and cut-off streets.
+        Plain-language summary of open needs, nearby matches, cut-off streets, and phone vs. cloud checks.
       </p>
 
       {onGenerateBrief && onSelectCard && onAcceptMatch && onDismissMatch ? (
@@ -197,6 +365,7 @@ export function CalibrationPanel({
           onSelectCard={onSelectCard}
           onAcceptMatch={onAcceptMatch}
           onDismissMatch={onDismissMatch}
+          isolatedHomesCount={isolatedHomesCount}
           headingTag={inline ? "h3" : "h2"}
         />
       ) : null}
@@ -272,167 +441,6 @@ export function CalibrationPanel({
         )}
       </section>
 
-      {sections.map((profile) => {
-        const isActive = profile.modelFamily === activeModelFamily;
-        const isWarm =
-          profile.isWarmStart || profile.sampleCount < DEFAULT_MIN_CALIBRATION_SAMPLES;
-        const origin: CalibrationPatchOrigin =
-          patchOriginByFamily?.[profile.modelFamily] ?? "coordinator";
-        const provenanceText =
-          origin === "relay"
-            ? "Carried from a neighbor nearby"
-            : `Checked by coordinator · update ${profile.version}`;
-
-        const deviceLabel = getPlainDeviceLabel(profile.modelFamily, isActive);
-        const keptCount = Math.round(profile.onDeviceCoverage * profile.sampleCount);
-        const keptPct = Math.round(profile.onDeviceCoverage * 100);
-        const targetMissPct = Math.round(profile.targetAlpha * 100);
-        const { pairs } = buildCalibrationSamplesForFamily(
-          cards,
-          emptyReviews,
-          profile.modelFamily,
-        );
-        const curve = !isWarm && pairs.length >= 2
-          ? computeRiskCoverageCurve(pairs, SPARKLINE_ALPHAS)
-          : [];
-
-        let activeDotIdx = 0;
-        let bestAlphaDist = Infinity;
-        curve.forEach((pt, idx) => {
-          const d = Math.abs(pt.alpha - profile.targetAlpha);
-          if (d < bestAlphaDist) {
-            bestAlphaDist = d;
-            activeDotIdx = idx;
-          }
-        });
-
-        const sparkPoints = curve.map((pt, idx) => {
-          const x = curve.length > 1 ? 12 + (idx / (curve.length - 1)) * 216 : 120;
-          const cov = Math.max(0, Math.min(1, pt.onDeviceCoverage));
-          const y = 42 - cov * 32;
-          return { x, y, pt };
-        });
-        const polylinePoints = sparkPoints
-          .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-          .join(" ");
-        const activeDot = sparkPoints[activeDotIdx];
-        const firstCurve = curve[0];
-        const lastCurve = curve[curve.length - 1];
-
-        return (
-          <section
-            key={profile.modelFamily}
-            className="calibration-section"
-            data-active={isActive ? "true" : "false"}
-            aria-label={`Second look — ${deviceLabel}`}
-          >
-            <SectionHeadingTag className="calibration-section__heading">
-              Second look · {deviceLabel}
-            </SectionHeadingTag>
-
-            <p className="calibration-headline">{formatHeadline(profile)}</p>
-
-            {isWarm ? (
-              <dl className="calibration-metrics">
-                <div className="calibration-metric-row">
-                  <dt>Notes double-checked</dt>
-                  <dd>
-                    {profile.sampleCount} of {DEFAULT_MIN_CALIBRATION_SAMPLES} needed
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <>
-                <dl className="calibration-metrics">
-                  <div className="calibration-metric-row">
-                    <dt>Kept on phone</dt>
-                    <dd className={isActive ? "is-device" : undefined}>
-                      {keptCount} of {profile.sampleCount} ({keptPct}%)
-                    </dd>
-                  </div>
-                  <div className="calibration-metric-row">
-                    <dt>Missed urgent goal</dt>
-                    <dd>Under {targetMissPct}%</dd>
-                  </div>
-                  <div className="calibration-metric-row">
-                    <dt>Urgent notes caught</dt>
-                    <dd className={profile.criticalRecall === null ? "is-muted" : undefined}>
-                      {profile.criticalRecall === null
-                        ? "Waiting for urgent notes"
-                        : formatPercent(profile.criticalRecall, 0)}
-                    </dd>
-                  </div>
-                </dl>
-
-                {curve.length >= 2 && firstCurve && lastCurve ? (
-                  <div className="ledger-sparkline-wrap">
-                    <svg
-                      className="ledger-sparkline"
-                      viewBox="0 0 240 52"
-                      role="img"
-                      aria-label={`Safety vs. phone coverage curve: Strict 2% keeps ${Math.round(firstCurve.onDeviceCoverage * 100)}% on device, Loose 15% keeps ${Math.round(lastCurve.onDeviceCoverage * 100)}% on device. Current setting keeps ${keptPct}%.`}
-                    >
-                      <polyline
-                        fill="none"
-                        stroke="var(--ink)"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        points={polylinePoints}
-                      />
-                      {activeDot ? (
-                        <circle
-                          cx={activeDot.x}
-                          cy={activeDot.y}
-                          r="4.5"
-                          fill="var(--lamp-edge)"
-                        />
-                      ) : null}
-                    </svg>
-                    <div className="ledger-sparkline__ends">
-                      <span>Strict 2%</span>
-                      <span>Loose 15%</span>
-                    </div>
-                  </div>
-                ) : (
-                  <p className="calibration-empty">
-                    Safety trade-off line needs checked notes loaded on this board.
-                  </p>
-                )}
-              </>
-            )}
-
-            <div className="calibration-lessons">
-              <SubHeadingTag className="calibration-subhead">
-                Notes learned from recent double-checks
-              </SubHeadingTag>
-              {profile.patches.length > 0 ? (
-                <ul className="calibration-lesson-list" role="list">
-                  {profile.patches.slice(0, 3).map((patch) => (
-                    <li key={patch.patternLabel} className="calibration-lesson-item">
-                      <span className="calibration-lesson-item__title">
-                        {patch.patternLabel}
-                      </span>
-                      <span className="calibration-lesson-item__rationale">
-                        {patch.rationale}
-                      </span>
-                      <span
-                        className="calibration-lesson-item__provenance"
-                        data-relay={origin === "relay" ? "true" : "false"}
-                      >
-                        {provenanceText}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="calibration-empty">No rule updates added yet.</p>
-              )}
-            </div>
-          </section>
-        );
-      })}
-
       <section className="calibration-section" aria-label="Cut-off places and single bridges">
         <SectionHeadingTag className="calibration-section__heading">
           Cut-off places &amp; single bridges
@@ -464,7 +472,7 @@ export function CalibrationPanel({
                   <strong>Cut off:</strong> {group.label}
                 </span>
                 <span>
-                  {group.buildingCount} {group.buildingCount === 1 ? "home" : "homes"}
+                  {group.buildingCount} {group.buildingCount === 1 ? "home" : "homes"} can't be reached by road
                   {group.criticalCount > 0 ? ` · ${group.criticalCount} urgent` : ""}
                 </span>
               </li>
@@ -506,16 +514,32 @@ export function CalibrationPanel({
         )}
       </section>
 
+      <section className="calibration-section" aria-label="How notes are checked">
+        <SectionHeadingTag className="calibration-section__heading">
+          Second look
+        </SectionHeadingTag>
+        <p className="calibration-subtitle">
+          Phones sort routine notes on their own. When a note looks tricky, the cloud gives it a second look so urgent requests aren't missed.
+        </p>
+        <p className="calibration-empty">
+          {isWarmSummary
+            ? `Starting safety rules are active until ${DEFAULT_MIN_CALIBRATION_SAMPLES} notes are double-checked (${primarySection?.sampleCount ?? 0} of ${DEFAULT_MIN_CALIBRATION_SAMPLES} done).`
+            : `Double-checked ${totalCheckedNotes} notes so far across neighborhood phones and browsers.`}
+        </p>
+      </section>
+
       <details className="ledger-tech-details">
-        <summary>Show technical details</summary>
+        <summary>Technical details</summary>
         <div className="calibration-probe-box">
+          {sections.map(renderCalibrationSection)}
+
           <dl className="calibration-metrics">
             <div className="calibration-metric-row">
               <dt>Coordinator brief model</dt>
               <dd>{brief?.model || "None"}</dd>
             </div>
             <div className="calibration-metric-row">
-              <dt>Ed25519 device signing key</dt>
+              <dt>Device signing key (Ed25519)</dt>
               <dd>{deviceKeyFingerprint ? `${deviceKeyFingerprint}…` : "Not initialized"}</dd>
             </div>
             <div className="calibration-metric-row">

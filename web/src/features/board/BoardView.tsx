@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import {
   foldDuplicates,
   formatGroupCounts,
@@ -108,21 +109,34 @@ export function BoardView({
   const activeFilterMeta = FILTER_TABS.find((t) => t.id === filter);
   const islandStreetLabel = focusedIsland?.streetNames[0] ?? "this";
 
+  const isInitialLoading = loading && cards.length === 0 && pendingPosts.length === 0;
+  const activeTabRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [filter]);
+
   return (
     <section className="board-section" aria-label="Neighborhood notices">
       <div className="filter-tabs" role="group" aria-label="Filter notices">
-        {FILTER_TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="filter-tab"
-            aria-pressed={filter === item.id}
-            onClick={() => onFilterChange(item.id)}
-          >
-            <span>{item.label}</span>
-            <span className="filter-tab__count">{counts[item.id]}</span>
-          </button>
-        ))}
+        {FILTER_TABS.map((item) => {
+          const isSelected = filter === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={isSelected ? activeTabRef : undefined}
+              type="button"
+              className="filter-tab"
+              aria-pressed={isSelected}
+              onClick={() => onFilterChange(item.id)}
+            >
+              <span>{item.label}</span>
+              {!isInitialLoading && (
+                <span className="filter-tab__count">{counts[item.id]}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {filteredCards.length > 0 && (
@@ -155,7 +169,7 @@ export function BoardView({
 
       {loading && cards.length === 0 && pendingPosts.length === 0 && (
         <p className="board-status-line" aria-busy="true">
-          Connecting to {boardName}…
+          Loading {boardName}…
         </p>
       )}
 
@@ -174,18 +188,18 @@ export function BoardView({
         <div className="board-empty">
           {filter === "all" ? (
             <>
-              <h2 className="board-empty__title">Nothing posted on {boardName} yet</h2>
+              <h2 className="board-empty__title">No notices posted yet</h2>
               <p className="board-empty__body">
                 Post what you need or what you can share. It works without signal.
               </p>
-              <button type="button" className="btn-primary" onClick={onStartCompose}>
+              <button type="button" className="btn-secondary" onClick={onStartCompose}>
                 Post a note
               </button>
             </>
           ) : (
             <>
               <p className="board-empty__body">
-                No {activeFilterMeta?.emptyLabel || filter} posts right now.
+                No {activeFilterMeta?.emptyLabel || filter} notices match this filter right now.
               </p>
               <button
                 type="button"

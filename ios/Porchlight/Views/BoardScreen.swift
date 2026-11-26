@@ -33,6 +33,10 @@ struct BoardScreen: View {
         store.cards.filter { $0.status != .resolved && ($0.duplicateOf?.isEmpty ?? true) }.count
     }
 
+    private var isInitialLoading: Bool {
+        store.isLoadingBoard && store.cards.isEmpty && store.pendingPosts.isEmpty
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -187,7 +191,7 @@ struct BoardScreen: View {
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 4) {
                     if isInitialLoading {
-                        Text("Connecting to \(store.boardMeta.name)…")
+                        Text("Loading \(store.boardMeta.name)…")
                             .font(PorchlightFont.sans(14.5, relativeTo: .subheadline))
                             .foregroundStyle(PorchlightColor.mapText2)
                     } else if isBlocked {
@@ -300,36 +304,45 @@ struct BoardScreen: View {
     }
 
     private var filters: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 14) {
-                ForEach(BoardFilter.allCases) { filter in
-                    let selected = store.activeFilter == filter
-                    let count = (store.filterCounts[filter] ?? 0) + (filter == .all ? store.pendingPosts.count : 0)
-                    Button {
-                        store.activeFilter = filter
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(filter.label)
-                                .font(PorchlightFont.sans(14.5, weight: selected ? .semibold : .medium, relativeTo: .subheadline))
-                                .foregroundStyle(selected ? PorchlightColor.ink : PorchlightColor.ink2)
-                            Text(count.formatted())
-                                .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote).monospacedDigit())
-                                .foregroundStyle(PorchlightColor.ink3)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 10) {
+                    ForEach(BoardFilter.allCases) { filter in
+                        let selected = store.activeFilter == filter
+                        let count = (store.filterCounts[filter] ?? 0) + (filter == .all ? store.pendingPosts.count : 0)
+                        Button {
+                            store.activeFilter = filter
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(filter.label)
+                                    .font(PorchlightFont.sans(13.5, weight: selected ? .semibold : .medium, relativeTo: .subheadline))
+                                    .foregroundStyle(selected ? PorchlightColor.ink : PorchlightColor.ink2)
+                                if !isInitialLoading {
+                                    Text(count.formatted())
+                                        .font(PorchlightFont.sans(12, weight: .medium, relativeTo: .footnote).monospacedDigit())
+                                        .foregroundStyle(PorchlightColor.ink3)
+                                }
+                            }
+                            .fixedSize()
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .overlay(alignment: .bottom) {
+                                if selected { HairlineDivider(color: PorchlightColor.ink, height: 2) }
+                            }
                         }
-                        .fixedSize()
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                        .overlay(alignment: .bottom) {
-                            if selected { HairlineDivider(color: PorchlightColor.ink, height: 2) }
-                        }
+                        .id(filter)
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .scrollIndicators(.hidden)
+            .onChange(of: store.activeFilter) { _, next in
+                withAnimation(.easeOut(duration: 0.15)) {
+                    proxy.scrollTo(next, anchor: .center)
                 }
             }
         }
-        .scrollIndicators(.hidden)
         .background(alignment: .bottom) { HairlineDivider() }
     }
 
@@ -374,7 +387,7 @@ struct BoardScreen: View {
                     .padding(.vertical, 24)
             } else if let loadError = store.boardLoadError, store.cards.isEmpty && store.pendingPosts.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(loadError)
+                    Text(loadError.isEmpty ? "Couldn't load this board. Check your connection, then try again." : loadError)
                         .font(PorchlightFont.sans(14.5, relativeTo: .body))
                         .foregroundStyle(PorchlightColor.critical)
                     Button("Try again") {
@@ -497,7 +510,7 @@ struct BoardScreen: View {
             showingCarry = true
         } label: {
             VStack(spacing: 2) {
-                Text("Carry · \(carryCount)")
+                Text(isInitialLoading ? "Carry" : "Carry · \(carryCount)")
                     .font(PorchlightFont.sans(15, weight: .semibold).monospacedDigit())
                 Text("walk or share")
                     .font(PorchlightFont.sans(12, weight: .medium))
@@ -527,10 +540,17 @@ struct BoardScreen: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(store.activeFilter == .all ? "No notices yet on this board." : "No notices match this filter.")
-                .font(PorchlightFont.title)
-                .foregroundStyle(PorchlightColor.ink)
-            if store.activeFilter != .all {
+            if store.activeFilter == .all {
+                Text("No notices posted yet")
+                    .font(PorchlightFont.title)
+                    .foregroundStyle(PorchlightColor.ink)
+                Text("Post what you need or what you can share. It works without signal.")
+                    .font(PorchlightFont.sans(14.5, relativeTo: .body))
+                    .foregroundStyle(PorchlightColor.ink2)
+            } else {
+                Text("No notices match this filter.")
+                    .font(PorchlightFont.sans(15, weight: .medium, relativeTo: .body))
+                    .foregroundStyle(PorchlightColor.ink)
                 Button("Show all") { store.activeFilter = .all }
                     .buttonStyle(PorchlightTextButtonStyle())
             }

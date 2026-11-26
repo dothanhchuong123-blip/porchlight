@@ -58,6 +58,7 @@
 		8C2974E89108909EE3D18C20 /* ZeroRadioShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9884A9792BDB1E80A30821 /* ZeroRadioShareSheet.swift */; };
 		91E306FAE282A09A59AB133D /* StructurerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A45C627A4C0E12F465628A5 /* StructurerTests.swift */; };
 		94D36E6638402A9DADB3FF49 /* Validator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F761B1A6642C35A4C5E45A20 /* Validator.swift */; };
+		96BCA109D1AF608A1C20FCE0 /* ClockStripLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FBC1BF13DF8D360932AFB37 /* ClockStripLayoutTests.swift */; };
 		97FE71246559F75066D0B3DD /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = FA5C926BD11A0AB48A03B0E9 /* FirebaseFirestore */; };
 		9F89476C931F9A5EF60425DC /* NightMapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D18FBC4557E4B88993016634 /* NightMapView.swift */; };
 		A7B12EA4DB608F364A200479 /* AtkinsonHyperlegibleNext-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B642E2FA1133B129C526DAB6 /* AtkinsonHyperlegibleNext-Bold.ttf */; };
@@ -73,6 +74,7 @@
 		C414083DDF693CF5A08D10C4 /* CalibrationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A31ACA959A832F395A247FB9 /* CalibrationSheet.swift */; };
 		C8F071B5863A7007A66BEAB3 /* AtkinsonHyperlegibleNext-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6E2FF739587D571E89A211E2 /* AtkinsonHyperlegibleNext-Medium.ttf */; };
 		CB4985C3E8C59FCF9D1FA525 /* ATKINSON-HYPERLEGIBLE-NEXT-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = A78FB7256A5821236B415A93 /* ATKINSON-HYPERLEGIBLE-NEXT-OFL.txt */; };
+		CD1A45E32C120C08062DFB1A /* ClockStripLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09B961211A2E953C560E124F /* ClockStripLayout.swift */; };
 		D02688FCB0E975CC1706ADEE /* PorchCodecTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0DB9E96DA130F0910A3657 /* PorchCodecTests.swift */; };
 		D433F4F02C4B91922C2A5371 /* ClockStripView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7E7D650A84B8ADF05B63914 /* ClockStripView.swift */; };
 		D48F1B01B640A5E1F95A5CD6 /* CreateBoardSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2240D8C5FEED0D079AD585DA /* CreateBoardSheet.swift */; };
@@ -111,6 +113,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		09B961211A2E953C560E124F /* ClockStripLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockStripLayout.swift; sourceTree = "<group>"; };
 		0A9884A9792BDB1E80A30821 /* ZeroRadioShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZeroRadioShareSheet.swift; sourceTree = "<group>"; };
 		0D439BF998502E23879D2C5C /* RouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterTests.swift; sourceTree = "<group>"; };
 		13B3854947D74EA9139C771F /* RemoteConfigService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConfigService.swift; sourceTree = "<group>"; };
@@ -156,6 +159,7 @@
 		879B4A14F9B4B3B90B41630B /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkMonitor.swift; sourceTree = "<group>"; };
 		89ADCCB294B574B89A8986DF /* RelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayProtocol.swift; sourceTree = "<group>"; };
 		8A45C627A4C0E12F465628A5 /* StructurerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StructurerTests.swift; sourceTree = "<group>"; };
+		8FBC1BF13DF8D360932AFB37 /* ClockStripLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClockStripLayoutTests.swift; sourceTree = "<group>"; };
 		90D53EB997F8BD1A4A99B72F /* DemoSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSheet.swift; sourceTree = "<group>"; };
 		9219E432B40D4C67B189AA69 /* AtkinsonHyperlegibleNext-Italic.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Italic.ttf"; sourceTree = "<group>"; };
 		955B4C1FA99C88AFFF2EC050 /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
@@ -269,6 +273,7 @@
 			isa = PBXGroup;
 			children = (
 				3020C93CD86E28F865DCA6DC /* CardSigner.swift */,
+				09B961211A2E953C560E124F /* ClockStripLayout.swift */,
 				1ABBE48948256816FE8C8EDB /* ComputeLending.swift */,
 				E3E9C0F88ACA6ABA6FFF5AED /* ConformalCalibrator.swift */,
 				4DB7956F8C5CE4BE5F987459 /* DisplayHelpers.swift */,
@@ -295,6 +300,7 @@
 				CB7FD462D43EA94A0579D7AB /* AcousticModemTests.swift */,
 				E13D6470B276ACDECB47CF38 /* BoardTallyTests.swift */,
 				830BCD33E17C5B80AF079564 /* CardSignerTests.swift */,
+				8FBC1BF13DF8D360932AFB37 /* ClockStripLayoutTests.swift */,
 				9F4179BFE0194595B5F162B4 /* ComputeLendingTests.swift */,
 				F4221D81AA7C1EDBCD0D615C /* ConformalCalibratorTests.swift */,
 				641C99E94D4474681D1F78FB /* DisplayHelpersTests.swift */,
@@ -548,6 +554,7 @@
 				590DAFA7193A220D72334A2D /* AcousticModemTests.swift in Sources */,
 				12F686F7B09AF0F9D59BF930 /* BoardTallyTests.swift in Sources */,
 				F149EAEEA8EA9B1855CC46D4 /* CardSignerTests.swift in Sources */,
+				96BCA109D1AF608A1C20FCE0 /* ClockStripLayoutTests.swift in Sources */,
 				BB495ED8AB08C98C5C448F46 /* ComputeLendingTests.swift in Sources */,
 				4F661E3F7894E3B94E06A320 /* ConformalCalibratorTests.swift in Sources */,
 				46168676E0B679494675B879 /* DisplayHelpersTests.swift in Sources */,
@@ -584,6 +591,7 @@
 				68D907E531481D9CBF5C5108 /* CardRowView.swift in Sources */,
 				5AEC7E0D38FC24F55107EE6A /* CardSigner.swift in Sources */,
 				272C05940ADB172787F688DD /* CarrySheet.swift in Sources */,
+				CD1A45E32C120C08062DFB1A /* ClockStripLayout.swift in Sources */,
 				D433F4F02C4B91922C2A5371 /* ClockStripView.swift in Sources */,
 				7134A0DC84A2CB991149A31A /* ComposeSheet.swift in Sources */,
 				2A5071377BB58084B44165B6 /* ComputeLending.swift in Sources */,

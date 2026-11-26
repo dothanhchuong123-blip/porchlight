@@ -34,8 +34,8 @@ export function AppHeader({
     connectionClass = "app-header__conn app-header__conn--today";
   } else if (isConnecting || (isLoading && postCount === 0)) {
     connectionText = postCount > 0
-      ? `Connecting… · ${postCount} ${postCount === 1 ? "notice" : "notices"}`
-      : "Connecting…";
+      ? `Loading… · ${postCount} ${postCount === 1 ? "notice" : "notices"}`
+      : "Loading…";
     connectionClass = "app-header__conn";
   }
 

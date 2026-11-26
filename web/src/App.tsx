@@ -1493,15 +1493,15 @@ export default function App() {
             ai.status === "available" ? (
               <>No signal · sorting <b>on this phone</b></>
             ) : "No signal · saving notes"
-          ) : isConnecting ? (
-            "Connecting…"
+          ) : isConnecting || isInitialEmptyLoading ? (
+            "Loading…"
           ) : lastSyncedLabel ? `Updated ${lastSyncedLabel}` : "Up to date"}
         </span>
       </div>
       <h1 className="night-header__title">{isInitialEmptyLoading ? boardName : porchHeadline}</h1>
       <div className="night-header__status">
         {isInitialEmptyLoading ? (
-          <span>Connecting to {boardName}…</span>
+          <span>Loading {boardName}…</span>
         ) : (
           <>
             <b>{criticalCount} {criticalCount === 1 ? "needs" : "need"} help now.</b>
@@ -1649,7 +1649,7 @@ export default function App() {
                     className="btn-secondary"
                     onClick={openCarryHub}
                   >
-                    Carry · {carryCount}
+                    {isInitialEmptyLoading ? "Carry" : `Carry · ${carryCount}`}
                   </button>
                 </>
               )}
@@ -2004,7 +2004,7 @@ export default function App() {
                 className="carry-btn"
                 onClick={openCarryHub}
               >
-                <span>Carry · {carryCount}</span>
+                <span>{isInitialEmptyLoading ? "Carry" : `Carry · ${carryCount}`}</span>
                 <small>walk or share</small>
               </button>
             </div>

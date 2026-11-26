@@ -13,6 +13,7 @@ export interface SituationBriefPanelProps {
   onSelectCard: (card: CardDoc) => void;
   onAcceptMatch: (match: MatchDoc) => Promise<void>;
   onDismissMatch: (match: MatchDoc) => Promise<void>;
+  isolatedHomesCount?: number;
   headingTag?: "h2" | "h3";
 }
 
@@ -27,15 +28,31 @@ export function SituationBriefPanel({
   onSelectCard,
   onAcceptMatch,
   onDismissMatch,
+  isolatedHomesCount = 0,
   headingTag = "h2",
 }: SituationBriefPanelProps) {
   const [busyMatchId, setBusyMatchId] = useState<string | null>(null);
 
   const cardById = useMemo(() => new Map(cards.map((c) => [c.id, c])), [cards]);
-  const hasUnresolvedCards = useMemo(
-    () => cards.some((c) => c.status !== "resolved"),
+  const openCards = useMemo(
+    () => cards.filter((c) => c.status !== "resolved" && !c.duplicateOf),
     [cards],
   );
+  const hasUnresolvedCards = openCards.length > 0;
+  const localBriefSummary = useMemo(() => {
+    const needCount = openCards.filter((c) => c.kind === "need").length;
+    const urgentCount = openCards.filter((c) => c.kind === "need" && c.urgency === "critical").length;
+    const offerCount = openCards.filter((c) => c.kind === "offer").length;
+    const roadSentence =
+      isolatedHomesCount > 0
+        ? `${isolatedHomesCount} ${isolatedHomesCount === 1 ? "home" : "homes"} on cut-off streets can't be reached by road.`
+        : "Open roads currently reach all active porches.";
+    const needsPart = urgentCount > 0
+      ? `${urgentCount} urgent ${urgentCount === 1 ? "need" : "needs"} (${needCount} total ${needCount === 1 ? "need" : "needs"})`
+      : `${needCount} open ${needCount === 1 ? "need" : "needs"}`;
+    const offersPart = `${offerCount} ${offerCount === 1 ? "offer" : "offers"} to share`;
+    return `${needsPart} and ${offersPart} are active right now. ${roadSentence}`;
+  }, [openCards, isolatedHomesCount]);
 
   const activeMatches = useMemo(
     () =>
@@ -68,11 +85,11 @@ export function SituationBriefPanel({
     <section
       className="coord-brief"
       data-source="cloud"
-      aria-label="Coordinator situation brief"
+      aria-label="Situation brief"
     >
       <div className="coord-brief__head">
         <div>
-          <HeadingTag className="coord-brief__title">Coordinator brief</HeadingTag>
+          <HeadingTag className="coord-brief__title">Situation brief</HeadingTag>
           {brief && (
             <p className="coord-brief__meta">
               Cloud brief · {formatRelativeTime(brief.clientCreatedAt)}
@@ -103,11 +120,14 @@ export function SituationBriefPanel({
           <p className="coord-brief__summary">{brief.text}</p>
         </div>
       ) : (
-        <p className="coord-brief__empty">
-          {isOffline
-            ? "Connect briefly to generate a cloud situation brief across all open notices."
-            : "Summarize open needs and offers in the cloud to suggest nearby matches."}
-        </p>
+        <div className="coord-brief__body">
+          <p className="coord-brief__summary">{localBriefSummary}</p>
+          <p className="coord-brief__empty">
+            {isOffline
+              ? "Offline right now. Reconnect briefly to refresh the full cloud summary."
+              : "Tap Summarize board for a cloud-written summary and match check."}
+          </p>
+        </div>
       )}
 
       {activeMatches.length > 0 && (

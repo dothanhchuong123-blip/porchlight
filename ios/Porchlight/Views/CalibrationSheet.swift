@@ -90,21 +90,19 @@ struct CalibrationSheet: View {
                     dismiss()
                 }
 
-                Text("Neighborhood brief, nearby pairings, double-check summary, and cut-off streets.")
+                Text("Plain-language summary of open needs, nearby matches, cut-off streets, and phone vs. cloud checks.")
                     .font(PorchlightFont.sans(14, relativeTo: .subheadline))
                     .foregroundStyle(PorchlightColor.ink2)
 
-                if latestBrief != nil || !activeMatches.isEmpty {
+                if latestBrief != nil || !activeMatches.isEmpty || !cards.isEmpty {
                     briefAndMatchesSection
                 }
 
                 supplyPairingsSection
 
-                ForEach(orderedSections, id: \.modelFamily) { profile in
-                    sectionView(for: profile)
-                }
-
                 topologySection
+
+                secondLookPlainSummarySection
 
                 technicalDetailsSection
             }
@@ -114,12 +112,29 @@ struct CalibrationSheet: View {
         .background(PorchlightColor.paper.ignoresSafeArea())
     }
 
+    private var localBriefSummary: String {
+        let openCards = cards.filter { $0.status != .resolved && ($0.duplicateOf?.isEmpty ?? true) }
+        let needCount = openCards.filter { $0.kind == .need }.count
+        let urgentCount = openCards.filter { $0.kind == .need && $0.urgency == .critical }.count
+        let offerCount = openCards.filter { $0.kind == .offer }.count
+        let isolatedHomes = (topology?.isolatedIslands ?? []).reduce(0) { $0 + $1.buildingCount }
+
+        let needsPart = urgentCount > 0
+            ? "\(urgentCount) urgent \(urgentCount == 1 ? "need" : "needs") (\(needCount) total \(needCount == 1 ? "need" : "needs"))"
+            : "\(needCount) open \(needCount == 1 ? "need" : "needs")"
+        let offersPart = "\(offerCount) \(offerCount == 1 ? "offer" : "offers") to share"
+        let roadSentence = isolatedHomes > 0
+            ? "\(isolatedHomes) \(isolatedHomes == 1 ? "home" : "homes") on cut-off streets can't be reached by road."
+            : "Open roads currently reach all active porches."
+        return "\(needsPart) and \(offersPart) are active right now. \(roadSentence)"
+    }
+
     @ViewBuilder
     private var briefAndMatchesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HairlineDivider(color: PorchlightColor.ink, height: 1.5)
 
-            Text("Coordinator brief")
+            Text("Situation brief")
                 .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .headline))
                 .foregroundStyle(PorchlightColor.cloudInk)
                 .accessibilityAddTraits(.isHeader)
@@ -137,6 +152,10 @@ struct CalibrationSheet: View {
                     .foregroundStyle(PorchlightColor.ink)
 
                 Text(brief.text)
+                    .font(PorchlightFont.sans(14.5, relativeTo: .body))
+                    .foregroundStyle(PorchlightColor.ink2)
+            } else {
+                Text(localBriefSummary)
                     .font(PorchlightFont.sans(14.5, relativeTo: .body))
                     .foregroundStyle(PorchlightColor.ink2)
             }
@@ -526,7 +545,7 @@ struct CalibrationSheet: View {
                     ForEach(groupedIslands, id: \.id) { group in
                         metricRow(
                             "Cut off: \(group.label)",
-                            value: "\(group.buildings) homes" +
+                            value: "\(group.buildings) \(group.buildings == 1 ? "home" : "homes") can't be reached by road" +
                                 (group.critical > 0 ? " · \(group.critical) urgent" : ""),
                             valueColor: group.critical == 0 ? PorchlightColor.ink2 : PorchlightColor.critical
                         )
@@ -545,12 +564,46 @@ struct CalibrationSheet: View {
     }
 
     @ViewBuilder
+    private var secondLookPlainSummarySection: some View {
+        let primary = orderedSections.first
+        let totalChecked = orderedSections.reduce(0) { $0 + $1.sampleCount }
+        let isWarm = primary == nil ||
+            primary?.isWarmStart == true ||
+            (primary?.sampleCount ?? 0) < ConformalCalibrator.defaultMinCalibrationSamples
+
+        VStack(alignment: .leading, spacing: 8) {
+            HairlineDivider(color: PorchlightColor.ink, height: 1.5)
+
+            Text("Second look")
+                .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .headline))
+                .foregroundStyle(PorchlightColor.ink)
+                .accessibilityAddTraits(.isHeader)
+
+            Text("Phones sort routine notes on their own. When a note looks tricky, the cloud gives it a second look so urgent requests aren't missed.")
+                .font(PorchlightFont.sans(14.5, relativeTo: .body))
+                .foregroundStyle(PorchlightColor.ink2)
+
+            Text(
+                isWarm
+                    ? "Starting safety rules are active until \(ConformalCalibrator.defaultMinCalibrationSamples) notes are double-checked (\(primary?.sampleCount ?? 0) of \(ConformalCalibrator.defaultMinCalibrationSamples) done)."
+                    : "Double-checked \(totalChecked) notes so far across neighborhood phones and browsers."
+            )
+            .font(PorchlightFont.sans(13.5, relativeTo: .subheadline).monospacedDigit())
+            .foregroundStyle(PorchlightColor.ink3)
+        }
+    }
+
+    @ViewBuilder
     private var technicalDetailsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HairlineDivider()
 
-            DisclosureGroup("Show technical details", isExpanded: $showTechDetails) {
-                VStack(alignment: .leading, spacing: 10) {
+            DisclosureGroup("Technical details", isExpanded: $showTechDetails) {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(orderedSections, id: \.modelFamily) { profile in
+                        sectionView(for: profile)
+                    }
+
                     VStack(spacing: 0) {
                         HairlineDivider()
                         metricRow(
@@ -558,7 +611,7 @@ struct CalibrationSheet: View {
                             value: (latestBrief?.model.isEmpty == false) ? (latestBrief?.model ?? "None") : "None"
                         )
                         metricRow(
-                            "Ed25519 device signing key",
+                            "Device signing key (Ed25519)",
                             value: deviceKeyFingerprint.map { "\($0)…" } ?? "Not initialized"
                         )
                         metricRow(

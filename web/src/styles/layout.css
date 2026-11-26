@@ -175,6 +175,12 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
+@media (max-width: 899px) {
+  .app-main {
+    padding-bottom: 92px;
+  }
+}
+
 @media (min-width: 900px) {
   .app-main {
     padding: 24px var(--gutter) 48px;
@@ -209,26 +215,23 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
-  min-height: 450px;
-  overflow: hidden;
+  min-height: 100dvh;
   background: var(--map-night);
 }
 
 .app-shell--map-mobile .night-map-stage {
   position: relative;
   inset: auto;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
 
 .mobile-compose-dock--map {
-  position: relative;
-  inset: auto;
+  position: sticky;
+  bottom: 0;
   flex: 0 0 auto;
-  z-index: 10;
+  z-index: 20;
   padding: 12px 20px calc(14px + env(safe-area-inset-bottom));
   border: 0;
   border-top: 1px solid var(--rule);

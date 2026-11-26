@@ -8,25 +8,6 @@ struct ClockStripView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var stripWidth: CGFloat = 340
 
-    private static let twelveHoursMs: Int64 = 12 * 3_600_000
-    private static let axisLeft: CGFloat = 46
-    private static let axisRightPad: CGFloat = 44
-    private static let minSeparation: CGFloat = 44
-
-    private struct DeadlineItem {
-        let card: CardDoc
-        let remainingMs: Int64
-    }
-
-    private struct PlacedCluster: Identifiable {
-        let id: String
-        let centerX: CGFloat
-        let row: Int
-        var cards: [CardDoc]
-        var isCritical: Bool
-        var label: String
-    }
-
     var body: some View {
         let hasDeadlines = cards.contains { $0.status != .resolved && $0.deadline != nil }
         if hasDeadlines {
@@ -39,23 +20,38 @@ struct ClockStripView: View {
 
     @ViewBuilder
     private func content(nowMs: Int64) -> some View {
-        let items: [DeadlineItem] = cards.compactMap { card in
-            guard card.status != .resolved, let deadline = card.deadline else { return nil }
-            return DeadlineItem(card: card, remainingMs: deadline.deadlineAtMs - nowMs)
-        }
-        .sorted { $0.remainingMs < $1.remainingMs }
+        let items = ClockStripLayout.sortDeadlineCards(cards, nowMs: nowMs)
 
         if items.isEmpty {
             EmptyView()
-        } else if dynamicTypeSize.isAccessibilitySize || stripWidth < 360 {
-            verticalFallback(items: items)
         } else {
-            horizontalStrip(items: items)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Running out: time left before each need becomes urgent")
+                    .font(PorchlightFont.sans(12, weight: .semibold, relativeTo: .caption))
+                    .foregroundStyle(PorchlightColor.mapText2)
+
+                if dynamicTypeSize.isAccessibilitySize || stripWidth < 680 {
+                    verticalFallback(items: items)
+                } else {
+                    horizontalStrip(items: items)
+                }
+            }
+            .padding(.top, 8)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { stripWidth = proxy.size.width }
+                        .onChange(of: proxy.size.width) { _, w in stripWidth = w }
+                }
+            )
         }
     }
 
-    private func verticalFallback(items: [DeadlineItem]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func verticalFallback(items: [ClockStripLayout.DeadlineEntry]) -> some View {
+        let extraCount = max(0, items.count - 3)
+        let extraCards = items.dropFirst(3).map(\.card)
+
+        return VStack(alignment: .leading, spacing: 0) {
             Rectangle()
                 .fill(PorchlightColor.mapHouseEdge)
                 .frame(height: 1)
@@ -63,8 +59,8 @@ struct ClockStripView: View {
 
             ForEach(Array(items.prefix(3).enumerated()), id: \.element.card.id) { _, item in
                 let isCrit = item.remainingMs <= 0 || item.card.urgency == .critical || item.remainingMs <= 2 * 3_600_000
-                let res = shortResource(item.card.deadline?.resourceLabel ?? "")
-                let st = shortStreet(item.card)
+                let res = ClockStripLayout.shortResource(item.card.deadline?.resourceLabel ?? "")
+                let st = ClockStripLayout.shortStreet(item.card)
                 let prefix = item.remainingMs <= 0
                     ? "Past window · \(res)"
                     : "~\(SurvivalClock.formatDuration(absMs: item.remainingMs)) left · \(res)"
@@ -85,71 +81,43 @@ struct ClockStripView: View {
                     .frame(height: 1)
                     .accessibilityHidden(true)
             }
-        }
-        .background(
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { stripWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, w in stripWidth = w }
+
+            if extraCount > 0 {
+                Button {
+                    activate(extraCards)
+                } label: {
+                    Text("+\(extraCount) more with time limits")
+                        .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .caption).monospacedDigit())
+                        .foregroundStyle(PorchlightColor.mapText2)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-        )
-        .padding(.top, 8)
+        }
     }
 
-    private func horizontalStrip(items: [DeadlineItem]) -> some View {
+    private func horizontalStrip(items: [ClockStripLayout.DeadlineEntry]) -> some View {
         let overdue = items.filter { $0.remainingMs <= 0 }
-        let inWindow = items.filter { $0.remainingMs > 0 && $0.remainingMs <= Self.twelveHoursMs }
-        let future = items.filter { $0.remainingMs > Self.twelveHoursMs }
+        let inWindow = items.filter { $0.remainingMs > 0 && $0.remainingMs <= ClockStripLayout.twelveHoursMs }
+        let future = items.filter { $0.remainingMs > ClockStripLayout.twelveHoursMs }
 
-        let axisRight = max(Self.axisLeft + 80, stripWidth - Self.axisRightPad)
-        let axisSpan = max(80, axisRight - Self.axisLeft)
-        let minWinX = overdue.isEmpty ? Self.axisLeft + 12 : Self.axisLeft + Self.minSeparation
-        let maxWinX = future.isEmpty ? axisRight : axisRight - Self.minSeparation
-
-        var clusters: [PlacedCluster] = []
-        for item in inWindow {
-            let frac = max(0, min(1, Double(item.remainingMs) / Double(Self.twelveHoursMs)))
-            let rawX = Self.axisLeft + CGFloat(frac) * axisSpan
-            let clampedX = max(minWinX, min(maxWinX, rawX))
-
-            if let lastIdx = clusters.indices.last, clampedX - clusters[lastIdx].centerX < Self.minSeparation {
-                clusters[lastIdx].cards.append(item.card)
-                if item.card.urgency == .critical || item.remainingMs <= 2 * 3_600_000 {
-                    clusters[lastIdx].isCritical = true
-                }
-                let first = clusters[lastIdx].cards[0]
-                clusters[lastIdx].label = "\(shortTitle(first)) +\(clusters[lastIdx].cards.count - 1)"
-            } else {
-                let crit = item.card.urgency == .critical || item.remainingMs <= 2 * 3_600_000
-                let row = clusters.count % 2 == 0 ? 1 : 2
-                clusters.append(
-                    PlacedCluster(
-                        id: item.card.id,
-                        centerX: clampedX,
-                        row: row,
-                        cards: [item.card],
-                        isCritical: crit,
-                        label: shortTitle(item.card)
-                    )
-                )
-            }
-        }
+        let timeline = ClockStripLayout.computeTimeline(
+            stripWidth: stripWidth,
+            hasOverdue: !overdue.isEmpty,
+            hasFuture: !future.isEmpty,
+            inWindow: inWindow
+        )
 
         let hourMarks: [(String, CGFloat)] = [
-            ("Now", Self.axisLeft),
-            ("+3h", Self.axisLeft + axisSpan * 0.25),
-            ("+6h", Self.axisLeft + axisSpan * 0.50),
-            ("+9h", Self.axisLeft + axisSpan * 0.75),
-            ("+12h", axisRight),
+            ("Now", timeline.axisLeft),
+            ("+3h", timeline.axisLeft + timeline.axisSpan * 0.25),
+            ("+6h", timeline.axisLeft + timeline.axisSpan * 0.50),
+            ("+9h", timeline.axisLeft + timeline.axisSpan * 0.75),
+            ("+12h", timeline.axisRight),
         ]
 
         return ZStack(alignment: .topLeading) {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { stripWidth = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, w in stripWidth = w }
-            }
-
             VStack(spacing: 0) {
                 Rectangle().fill(PorchlightColor.mapHouseEdge).frame(height: 1)
                 Spacer()
@@ -159,14 +127,14 @@ struct ClockStripView: View {
 
             Rectangle()
                 .fill(PorchlightColor.mapHouseEdge)
-                .frame(width: axisSpan, height: 1)
-                .offset(x: Self.axisLeft, y: 36)
+                .frame(width: timeline.axisSpan, height: 1)
+                .offset(x: timeline.axisLeft, y: 36)
                 .accessibilityHidden(true)
 
             Rectangle()
                 .fill(PorchlightColor.mapText2)
                 .frame(width: 1.5, height: 40)
-                .offset(x: Self.axisLeft, y: 8)
+                .offset(x: timeline.axisLeft, y: 8)
                 .accessibilityHidden(true)
 
             ForEach(hourMarks, id: \.0) { mark, xPos in
@@ -179,7 +147,7 @@ struct ClockStripView: View {
 
             if let firstPast = overdue.first?.card {
                 let pastCards = overdue.map(\.card)
-                let label = "\(shortResource(firstPast.deadline?.resourceLabel ?? "")) · past" +
+                let label = "\(ClockStripLayout.shortResource(firstPast.deadline?.resourceLabel ?? "")) · past" +
                     (pastCards.count > 1 ? " +\(pastCards.count - 1)" : "")
                 Button {
                     activate(pastCards)
@@ -192,7 +160,9 @@ struct ClockStripView: View {
                         Text(label)
                             .font(PorchlightFont.sans(12, weight: .semibold, relativeTo: .caption).monospacedDigit())
                             .foregroundStyle(PorchlightColor.nightCritical)
-                            .fixedSize()
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: max(80, timeline.axisLeft - 14), alignment: .leading)
                             .offset(x: 6, y: 4)
                     }
                     .frame(minWidth: 44, minHeight: 56, maxHeight: 56, alignment: .topLeading)
@@ -202,7 +172,7 @@ struct ClockStripView: View {
                 .offset(x: 2, y: 0)
             }
 
-            ForEach(clusters) { cluster in
+            ForEach(timeline.clusters) { cluster in
                 Button {
                     activate(cluster.cards)
                 } label: {
@@ -226,7 +196,7 @@ struct ClockStripView: View {
 
             if let firstFuture = future.first?.card {
                 let futureCards = future.map(\.card)
-                let label = "\(shortResource(firstFuture.deadline?.resourceLabel ?? "")) · +12h+" +
+                let label = "\(ClockStripLayout.shortResource(firstFuture.deadline?.resourceLabel ?? "")) · +12h+" +
                     (futureCards.count > 1 ? " +\(futureCards.count - 1)" : "")
                 Button {
                     activate(futureCards)
@@ -250,7 +220,6 @@ struct ClockStripView: View {
             }
         }
         .frame(height: 56)
-        .padding(.top, 8)
     }
 
     private func activate(_ group: [CardDoc]) {
@@ -261,22 +230,5 @@ struct ClockStripView: View {
         } else if let first = group.first {
             onSelectCard(first)
         }
-    }
-
-    private func shortResource(_ raw: String) -> String {
-        let words = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().split(separator: " ")
-        guard let first = words.first else { return "clock" }
-        return String(first.prefix(10))
-    }
-
-    private func shortStreet(_ card: CardDoc) -> String {
-        let base = card.street?.trimmingCharacters(in: .whitespacesAndNewlines)
-            ?? card.locationHint?.trimmingCharacters(in: .whitespacesAndNewlines)
-            ?? "area"
-        return String(base.split(separator: " ").first ?? "area")
-    }
-
-    private func shortTitle(_ card: CardDoc) -> String {
-        "\(shortResource(card.deadline?.resourceLabel ?? "")) · \(shortStreet(card))"
     }
 }
