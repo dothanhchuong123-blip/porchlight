@@ -595,7 +595,7 @@ extension DisplayHelpers {
         let rel = formatRelativeTime(timestampMs: card.clientCreatedAt, nowMs: nowMs)
         let authorSigNote: String
         switch sigStatus?.author ?? .none {
-        case .verified: authorSigNote = " · signed & checked"
+        case .verified: authorSigNote = " · signed by the neighbor who wrote it"
         case .invalid: authorSigNote = " · signature did not match"
         case .none: authorSigNote = ""
         }

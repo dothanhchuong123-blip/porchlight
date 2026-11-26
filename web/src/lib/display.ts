@@ -997,7 +997,7 @@ export function buildChainOfHands(
   const rel = formatRelativeTime(card.clientCreatedAt, nowMs);
   const authorSigNote =
     sigStatus?.author === "verified"
-      ? " · signed & checked"
+      ? " · signed by the neighbor who wrote it"
       : sigStatus?.author === "invalid"
         ? " · signature did not match"
         : "";

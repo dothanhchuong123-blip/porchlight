@@ -7,6 +7,7 @@ struct DemoSheet: View {
     @State private var boardInput: String = ""
     @State private var nameInput: String = ""
     @State private var showingCalibration = false
+    @State private var showTechDetails = false
 
     var body: some View {
         ScrollView {
@@ -69,28 +70,35 @@ struct DemoSheet: View {
                         .font(PorchlightFont.sans(11, weight: .medium, relativeTo: .caption2))
                         .foregroundStyle(PorchlightColor.ink3)
 
-                    diagnosticLine("Network", store.networkMonitor.isOnline ? "online" : "offline")
+                    diagnosticLine("Signal", store.networkMonitor.isOnline ? "online" : "no signal")
                     diagnosticLine("Simulated offline", store.simulatedOffline ? "on" : "off")
-                    diagnosticLine("Apple Foundation Models", store.availabilityDetail)
-                    diagnosticLine("Cloud model (Remote Config)", store.remoteConfig.cloudModelName)
-                    diagnosticLine("Force cloud (Remote Config)", store.remoteConfig.forceCloud ? "on" : "off")
-                    diagnosticLine("Relay / Compute lending", "\(store.remoteConfig.relayEnabled ? "on" : "off") / \(store.remoteConfig.relayComputeLendingEnabled ? "on" : "off")")
-                    diagnosticLine("Conformal check / Alpha", "\(store.remoteConfig.conformalEnabled ? "on" : "off") / \(String(format: "%.2f", store.remoteConfig.conformalTargetAlpha))")
-                    diagnosticLine("Hazard routing", store.remoteConfig.hazardRoutingEnabled ? "on" : "off")
-                    diagnosticLine("Board ID", store.authService.boardId)
-                    diagnosticLine("Author UID", store.authService.uid ?? "signing in…")
+                    diagnosticLine("Offline sorting", store.effectiveAppleIntelligenceAvailability == .ready ? "ready on this iPhone" : "cloud sorting when online")
 
-                    HStack(spacing: 16) {
-                        Button("Refresh Remote Config") {
-                            Task { await store.remoteConfig.refresh() }
-                        }
-                        .buttonStyle(PorchlightTextButtonStyle())
-
-                        Button("On-device safety check") {
-                            showingCalibration = true
-                        }
-                        .buttonStyle(PorchlightTextButtonStyle())
+                    Button("Open Ledger") {
+                        showingCalibration = true
                     }
+                    .buttonStyle(PorchlightTextButtonStyle())
+
+                    DisclosureGroup("Technical details", isExpanded: $showTechDetails) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            diagnosticLine("Apple Foundation Models", store.availabilityDetail)
+                            diagnosticLine("Cloud model (Remote Config)", store.remoteConfig.cloudModelName)
+                            diagnosticLine("Force cloud (Remote Config)", store.remoteConfig.forceCloud ? "on" : "off")
+                            diagnosticLine("Relay / Compute lending", "\(store.remoteConfig.relayEnabled ? "on" : "off") / \(store.remoteConfig.relayComputeLendingEnabled ? "on" : "off")")
+                            diagnosticLine("Conformal check / Alpha", "\(store.remoteConfig.conformalEnabled ? "on" : "off") / \(String(format: "%.2f", store.remoteConfig.conformalTargetAlpha))")
+                            diagnosticLine("Hazard routing", store.remoteConfig.hazardRoutingEnabled ? "on" : "off")
+                            diagnosticLine("Board ID", store.authService.boardId)
+                            diagnosticLine("Author UID", store.authService.uid ?? "signing in…")
+
+                            Button("Refresh Remote Config") {
+                                Task { await store.remoteConfig.refresh() }
+                            }
+                            .buttonStyle(PorchlightTextButtonStyle())
+                        }
+                        .padding(.top, 6)
+                    }
+                    .font(PorchlightFont.sans(13.5, weight: .semibold, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.ink2)
                 }
                 .padding(.vertical, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
