@@ -57,6 +57,7 @@ export interface CalibrationPanelProps {
   onMarkMatchedPair?: (needId: string, offerId: string) => Promise<void>;
   topology?: TopologyAnalysis | null;
   deviceKeyFingerprint?: string | null;
+  nowMs?: number;
 }
 
 const SPARKLINE_ALPHAS = [0.02, 0.05, 0.1, 0.15] as const;
@@ -131,8 +132,11 @@ export function CalibrationPanel({
   onMarkMatchedPair,
   topology = null,
   deviceKeyFingerprint = null,
+  nowMs,
 }: CalibrationPanelProps) {
   const titleId = useId();
+  const [fallbackNowMs] = useState(() => Date.now());
+  const effectiveNowMs = nowMs ?? fallbackNowMs;
   const [busySupplyId, setBusySupplyId] = useState<string | null>(null);
   const [matchedSupplyIds, setMatchedSupplyIds] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -150,8 +154,8 @@ export function CalibrationPanel({
 
   const supplyProposals = useMemo(() => {
     if (!map || !graph || placedCards.length === 0) return [];
-    return synthesizeSupplyChains(placedCards, map, graph, Date.now()).slice(0, 5);
-  }, [placedCards, map, graph]);
+    return synthesizeSupplyChains(placedCards, map, graph, effectiveNowMs).slice(0, 5);
+  }, [placedCards, map, graph, effectiveNowMs]);
 
   if (inline && !isOpen) return null;
 
@@ -436,22 +440,54 @@ export function CalibrationPanel({
 
         {isolatedIslands.length > 0 || criticalBridges.length > 0 ? (
           <ul className="ledger-bridges" role="list">
-            {isolatedIslands.map((island) => (
-              <li key={`island-${island.componentId}`} className="ledger-bridge-row">
+            {Array.from(
+              isolatedIslands.reduce((acc, island) => {
+                const label = island.streetNames.slice(0, 2).join(", ") || "Side street";
+                const key = label.toLowerCase();
+                const existing = acc.get(key);
+                if (existing) {
+                  existing.buildingCount += island.buildingCount;
+                  existing.criticalCount += island.criticalCardIds.length;
+                } else {
+                  acc.set(key, {
+                    key,
+                    label,
+                    buildingCount: island.buildingCount,
+                    criticalCount: island.criticalCardIds.length,
+                  });
+                }
+                return acc;
+              }, new Map<string, { key: string; label: string; buildingCount: number; criticalCount: number }>()).values(),
+            ).map((group) => (
+              <li key={`island-${group.key}`} className="ledger-bridge-row">
                 <span>
-                  <strong>Cut off:</strong>{" "}
-                  {island.streetNames.slice(0, 2).join(", ") || "Side street"}
+                  <strong>Cut off:</strong> {group.label}
                 </span>
                 <span>
-                  {island.buildingCount} {island.buildingCount === 1 ? "home" : "homes"}
-                  {island.criticalCardIds.length > 0
-                    ? ` · ${island.criticalCardIds.length} urgent`
-                    : ""}
+                  {group.buildingCount} {group.buildingCount === 1 ? "home" : "homes"}
+                  {group.criticalCount > 0 ? ` · ${group.criticalCount} urgent` : ""}
                 </span>
               </li>
             ))}
-            {criticalBridges.map((bridge) => (
-              <li key={`bridge-${bridge.edgeId}`} className="ledger-bridge-row">
+            {Array.from(
+              criticalBridges.reduce((acc, bridge) => {
+                const key = bridge.streetName.trim().toLowerCase();
+                const existing = acc.get(key);
+                if (existing) {
+                  existing.cutBuildingCount = Math.max(existing.cutBuildingCount, bridge.cutBuildingCount);
+                  existing.cutCriticalCount = Math.max(existing.cutCriticalCount, bridge.cutCriticalCount);
+                } else {
+                  acc.set(key, {
+                    key,
+                    streetName: bridge.streetName,
+                    cutBuildingCount: bridge.cutBuildingCount,
+                    cutCriticalCount: bridge.cutCriticalCount,
+                  });
+                }
+                return acc;
+              }, new Map<string, { key: string; streetName: string; cutBuildingCount: number; cutCriticalCount: number }>()).values(),
+            ).map((bridge) => (
+              <li key={`bridge-${bridge.key}`} className="ledger-bridge-row">
                 <span>
                   <strong>Single link:</strong> {bridge.streetName}
                 </span>

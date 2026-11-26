@@ -9,6 +9,7 @@ struct BoardScreen: View {
     @State private var showingMenu = false
     @State private var showingDemo = false
     @State private var showingBoards = false
+    @State private var showingCreateBoard = false
     @State private var showingLedger = false
     @State private var showingCarry = false
     @State private var carryInitialView: CarryInitialView = .hub
@@ -66,6 +67,7 @@ struct BoardScreen: View {
             BoardMenuSheet(
                 store: store,
                 onOpenBoards: { showingBoards = true },
+                onOpenCreateBoard: { showingCreateBoard = true },
                 onOpenLedger: { showingLedger = true },
                 onOpenYourName: { showingBoards = true },
                 onOpenDemo: { showingDemo = true }
@@ -74,10 +76,19 @@ struct BoardScreen: View {
             .presentationCornerRadius(26)
         }
         .sheet(isPresented: $showingBoards) {
-            FirstRunView(store: store) {
-                showingBoards = false
-            }
+            FirstRunView(
+                store: store,
+                onDone: { showingBoards = false },
+                onStartNewBoard: {
+                    showingBoards = false
+                    showingCreateBoard = true
+                }
+            )
             .presentationCornerRadius(26)
+        }
+        .sheet(isPresented: $showingCreateBoard) {
+            CreateBoardSheet(store: store)
+                .presentationCornerRadius(26)
         }
         .sheet(isPresented: $showingDemo) {
             DemoSheet(store: store)
@@ -126,11 +137,17 @@ struct BoardScreen: View {
     }
 
     private var header: some View {
+        let isInitialLoading = store.isLoadingBoard && store.cards.isEmpty && store.boardLoadError == nil
+        let isBlocked = store.boardLoadError != nil && store.cards.isEmpty
         let tally = DisplayHelpers.boardTally(store.cards)
         let needsNow = tally.needHelpNow
         let offers = tally.canShare
         let count = tally.litPorches
-        let title = "\(DisplayHelpers.formatCount(count)) \(count == 1 ? "porch" : "porches") lit tonight."
+        let title: String = if isInitialLoading || isBlocked {
+            store.boardMeta.name
+        } else {
+            "\(DisplayHelpers.formatCount(count)) \(count == 1 ? "porch" : "porches") lit tonight."
+        }
         let criticalTally = Text("\(needsNow) need help now.")
             .foregroundColor(needsNow > 0 ? PorchlightColor.nightCritical : PorchlightColor.mapText2)
         let offerTally = Text(offers == 1 ? "1 neighbor can share." : "\(offers) neighbors can share.")
@@ -169,11 +186,34 @@ struct BoardScreen: View {
                     .font(PorchlightFont.headline.monospacedDigit())
                     .accessibilityAddTraits(.isHeader)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(criticalTally) \(offerTally)")
-                        .font(PorchlightFont.sans(14.5, relativeTo: .subheadline).monospacedDigit())
+                    if isInitialLoading {
+                        Text("Connecting to \(store.boardMeta.name)…")
+                            .font(PorchlightFont.sans(14.5, relativeTo: .subheadline))
+                            .foregroundStyle(PorchlightColor.mapText2)
+                    } else if isBlocked {
+                        Text("Board unavailable")
+                            .font(PorchlightFont.sans(14.5, relativeTo: .subheadline))
+                            .foregroundStyle(PorchlightColor.nightCritical)
+                    } else {
+                        Text("\(criticalTally) \(offerTally)")
+                            .font(PorchlightFont.sans(14.5, relativeTo: .subheadline).monospacedDigit())
+                    }
                     if let islands = store.topologyAnalysis?.isolatedIslands, !islands.isEmpty {
+                        let headerIslands: [IsolatedIsland] = {
+                            var seen = Set<String>()
+                            var picked: [IsolatedIsland] = []
+                            for island in islands {
+                                let key = (island.streetNames.first ?? "An area").lowercased()
+                                if seen.insert(key).inserted {
+                                    picked.append(island)
+                                    if picked.count == 2 { break }
+                                }
+                            }
+                            return picked
+                        }()
+                        let extraCount = max(0, islands.count - headerIslands.count)
                         HStack(spacing: 8) {
-                            ForEach(islands.prefix(2), id: \.componentId) { island in
+                            ForEach(headerIslands, id: \.componentId) { island in
                                 Button {
                                     store.focusedDeadlineIds = nil
                                     store.focusedIsland = store.focusedIsland?.componentId == island.componentId ? nil : island
@@ -187,8 +227,8 @@ struct BoardScreen: View {
                                 }
                                 .buttonStyle(.plain)
                             }
-                            if islands.count > 2 {
-                                Text("and \(islands.count - 2) more places cut off")
+                            if extraCount > 0 {
+                                Text("and \(extraCount) \(extraCount == 1 ? "more place" : "more places") cut off")
                                     .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
                                     .foregroundStyle(PorchlightColor.mapText2)
                             }
@@ -240,6 +280,12 @@ struct BoardScreen: View {
             return store.effectiveOnDeviceStatus == .available
                 ? "No signal · sorting on this phone"
                 : "No signal · saving notes"
+        }
+        if store.boardLoadError != nil && store.cards.isEmpty {
+            return "Could not connect"
+        }
+        if store.isLoadingBoard && store.cards.isEmpty {
+            return "Connecting…"
         }
         return store.effectiveOnDeviceStatus == .available
             ? "Up to date · phone ready"
@@ -319,6 +365,17 @@ struct BoardScreen: View {
                     .font(PorchlightFont.sans(14.5))
                     .foregroundStyle(PorchlightColor.ink2)
                     .padding(.vertical, 24)
+            } else if let loadError = store.boardLoadError, store.cards.isEmpty && store.pendingPosts.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(loadError)
+                        .font(PorchlightFont.sans(14.5, relativeTo: .body))
+                        .foregroundStyle(PorchlightColor.critical)
+                    Button("Try again") {
+                        store.retryBoardConnection()
+                    }
+                    .buttonStyle(PorchlightTextButtonStyle())
+                }
+                .padding(.vertical, 24)
             } else if sections.isEmpty && !showPendingPosts {
                 emptyState
             } else {

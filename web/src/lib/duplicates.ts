@@ -220,15 +220,12 @@ export async function checkDuplicateForDraft(
 
   let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
   try {
-    const runner: DuplicateModelRunner =
-      runModel ??
-      (async (p, allowCloud) => {
-        const { runDuplicateInference } = await import("./structurer");
-        return runDuplicateInference(p, allowCloud);
-      });
+    if (!runModel) {
+      return null;
+    }
 
     const result = await Promise.race([
-      runner(prompt, effectiveOnline),
+      runModel(prompt, effectiveOnline),
       new Promise<null>((resolve) => {
         timeoutHandle = setTimeout(() => resolve(null), timeoutMs);
       }),

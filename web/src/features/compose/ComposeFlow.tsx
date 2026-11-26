@@ -34,6 +34,7 @@ import { ON_DEVICE_MAX_CHARS, routeNote } from "../../lib/router";
 import {
   PHOTO_OFFLINE_NO_MODEL_MESSAGE,
   readPhotoNotes,
+  runDuplicateInference,
   structureNote,
 } from "../../lib/structurer";
 import {
@@ -215,6 +216,7 @@ export interface ComposeFlowProps {
   photoOnDeviceStatus: OnDeviceStatus | null;
   isOnline: boolean;
   simulatedOffline: boolean;
+  demoMode?: boolean;
   forceCloud?: boolean;
   calibrationProfile?: CalibrationProfileDoc | null;
   conformalEnabled?: boolean;
@@ -248,6 +250,7 @@ export function ComposeFlow({
   photoOnDeviceStatus,
   isOnline,
   simulatedOffline,
+  demoMode = false,
   forceCloud = false,
   calibrationProfile = null,
   conformalEnabled = true,
@@ -472,6 +475,25 @@ export function ComposeFlow({
     }
   }
 
+  async function handleLoadDemoPhoto() {
+    if (preparingPhoto || submitting) return;
+    setFormError(null);
+    setPhotoNotice(null);
+    try {
+      const response = await fetch("/demo-corkboard.jpg");
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const blob = await response.blob();
+      const file = new File([blob], "demo-corkboard.jpg", {
+        type: blob.type || "image/jpeg",
+      });
+      await handleSelectedPhotoFile(file);
+    } catch {
+      setFormError("Couldn't load the sample paper board photo. Upload a photo or type a note.");
+    }
+  }
+
   function handlePhotoInputChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -559,6 +581,7 @@ export function ComposeFlow({
           onDeviceStatus: effectiveStatus,
           isOnline,
           simulatedOffline,
+          runModel: runDuplicateInference,
         }).then((match) => {
           if (!match || reviewSessionIdRef.current !== sessionId) return;
           setDuplicateByKey((prev) => ({ ...prev, [key]: match }));
@@ -1288,6 +1311,48 @@ export function ComposeFlow({
             </p>
 
           </div>
+
+          {demoMode && !draftText.trim() && !photoPreviewUrl && (
+            <div className="compose-demo-samples" role="region" aria-label="Sample crisis notes">
+              <p className="compose-demo-samples__label">Try a sample</p>
+              <div className="compose-demo-samples__list">
+                <button
+                  type="button"
+                  className="compose-demo-chip"
+                  disabled={preparingPhoto || submitting}
+                  onClick={() => {
+                    onDraftTextChange(
+                      "Need 2 cases of water at 22 Pine St, family of 4. My dad has 2 hours of oxygen battery left. I can lend a chainsaw too.",
+                    );
+                    if (formError) setFormError(null);
+                  }}
+                >
+                  Oxygen + chainsaw (split)
+                </button>
+                <button
+                  type="button"
+                  className="compose-demo-chip"
+                  disabled={preparingPhoto || submitting}
+                  onClick={() => {
+                    onDraftTextChange(
+                      "Culvert bridge on Whitson Ave washed out, road closed to cars and foot traffic.",
+                    );
+                    if (formError) setFormError(null);
+                  }}
+                >
+                  Bridge washout (hazard)
+                </button>
+                <button
+                  type="button"
+                  className="compose-demo-chip"
+                  disabled={preparingPhoto || submitting}
+                  onClick={() => void handleLoadDemoPhoto()}
+                >
+                  Sample paper board (photo)
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             id={gpsCheckboxId}

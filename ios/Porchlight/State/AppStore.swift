@@ -25,9 +25,11 @@ final class AppStore {
     private var briefListener: ListenerRegistration?
     private var matchesListener: ListenerRegistration?
     private var reviewsListener: ListenerRegistration?
+    private var loadWatchdogTask: Task<Void, Never>?
     private var started = false
     private var dismissedSuggestionIds: Set<String> = []
     private var pendingMergeCardIds: Set<String> = []
+    private let demoClockAnchorMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
 
     private(set) var boardMeta: BoardMeta
     private(set) var cards: [CardDoc] = []
@@ -37,6 +39,7 @@ final class AppStore {
     private(set) var reviewsByCardId: [String: ReviewDoc] = [:]
     private(set) var isLoadingBoard: Bool = true
     private(set) var isFromCache: Bool = false
+    private(set) var boardLoadError: String? = nil
     private(set) var onDeviceStatus: OnDeviceStatus = .unavailable
     private(set) var availabilityDetail: String = ""
     private(set) var mergeSuggestions: [MergeSuggestion] = []
@@ -194,11 +197,42 @@ final class AppStore {
         networkMonitor.start()
         remoteConfig.start()
         refreshOnDeviceAvailability()
-        subscribeToActiveBoard()
-        authService.start { [weak self] _ in
-            guard let self else { return }
-            self.subscribeToActiveBoard()
-            self.triggerPendingQueueIfReady()
+        if authService.uid != nil || isEffectivelyOffline {
+            subscribeToActiveBoard()
+        }
+        authService.start(
+            onUserReady: { [weak self] _ in
+                guard let self else { return }
+                if self.cardsListener == nil || self.boardLoadError != nil || self.cards.isEmpty {
+                    self.subscribeToActiveBoard()
+                }
+                self.triggerPendingQueueIfReady()
+            },
+            onAuthError: { [weak self] errorMessage in
+                guard let self else { return }
+                guard !self.isEffectivelyOffline, self.cards.isEmpty else { return }
+                self.loadWatchdogTask?.cancel()
+                self.isLoadingBoard = false
+                self.boardLoadError = DisplayHelpers.classifyBoardLoadError(errorMessage)
+            }
+        )
+    }
+
+    func retryBoardConnection() {
+        boardLoadError = nil
+        isLoadingBoard = true
+        if authService.uid == nil && !isEffectivelyOffline {
+            Task {
+                await authService.signInAnonymouslyIfNeeded()
+                if let authErr = authService.authError, self.authService.uid == nil {
+                    self.isLoadingBoard = false
+                    self.boardLoadError = DisplayHelpers.classifyBoardLoadError(authErr)
+                } else {
+                    self.subscribeToActiveBoard()
+                }
+            }
+        } else {
+            subscribeToActiveBoard()
         }
     }
 
@@ -252,6 +286,35 @@ final class AppStore {
         }
     }
 
+    func createAndSwitchToBoard(
+        boardId: String,
+        name: String,
+        area: String,
+        center: MapLatLng,
+        processed: ProcessOverpassResult
+    ) async -> Bool {
+        guard let uid = await resolveAuthorUid() else {
+            errorMessage = "Sign-in is not ready yet. Connect briefly or try again."
+            return false
+        }
+        do {
+            try await repository.createMapBoard(
+                boardId: boardId,
+                name: name,
+                area: area,
+                center: center,
+                processed: processed,
+                uid: uid
+            )
+            authService.setBoardId(boardId)
+            subscribeToActiveBoard()
+            return true
+        } catch {
+            errorMessage = "Could not save board: \(error.localizedDescription)"
+            return false
+        }
+    }
+
     func subscribeToActiveBoard() {
         boardMetaListener?.remove()
         cardsListener?.remove()
@@ -260,6 +323,7 @@ final class AppStore {
         briefListener?.remove()
         matchesListener?.remove()
         reviewsListener?.remove()
+        loadWatchdogTask?.cancel()
 
         let boardId = authService.boardId
         boardMeta = BoardMeta.empty(boardId: boardId)
@@ -274,7 +338,23 @@ final class AppStore {
         recomputeMapPhysics(rebuildBaseGraph: true)
         streetLastHeardMs = [:]
         isLoadingBoard = true
+        boardLoadError = nil
         errorMessage = nil
+
+        if !isEffectivelyOffline {
+            loadWatchdogTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(12))
+                guard !Task.isCancelled, let self else { return }
+                if self.isLoadingBoard && self.cards.isEmpty && self.boardLoadError == nil {
+                    self.isLoadingBoard = false
+                    if let authErr = self.authService.authError {
+                        self.boardLoadError = DisplayHelpers.classifyBoardLoadError(authErr)
+                    } else {
+                        self.boardLoadError = "Can't reach the board yet. Check your connection or device verification, then try again."
+                    }
+                }
+            }
+        }
 
         Task {
             await repository.ensureBoardDoc(boardId: boardId, isOffline: isEffectivelyOffline)
@@ -284,7 +364,17 @@ final class AppStore {
         }
 
         boardMetaListener = repository.subscribeBoardMeta(boardId: boardId) { [weak self] meta in
-            self?.boardMeta = meta
+            guard let self else { return }
+            let demoChanged = meta.isDemo != self.boardMeta.isDemo
+            self.boardMeta = meta
+            if demoChanged && !self.cards.isEmpty {
+                self.cards = SurvivalClock.rebaseDemoDeadlines(
+                    boardId: boardId,
+                    cards: self.cards,
+                    anchorNowMs: self.demoClockAnchorMs,
+                    isDemoBoard: meta.isDemo
+                )
+            }
         }
 
         calibrationListener = repository.subscribeCalibrationProfiles(boardId: boardId) { [weak self] profiles in
@@ -314,19 +404,29 @@ final class AppStore {
             boardId: boardId,
             onData: { [weak self] cards, fromCache in
                 guard let self else { return }
-                self.cards = cards
+                let anchoredCards = SurvivalClock.rebaseDemoDeadlines(
+                    boardId: boardId,
+                    cards: cards,
+                    anchorNowMs: self.demoClockAnchorMs,
+                    isDemoBoard: self.boardMeta.isDemo
+                )
+                self.cards = anchoredCards
                 self.recomputeMapPhysics(rebuildBaseGraph: false)
                 self.isFromCache = fromCache
-                self.isLoadingBoard = false
+                if !fromCache || !cards.isEmpty || self.isEffectivelyOffline {
+                    self.loadWatchdogTask?.cancel()
+                    self.isLoadingBoard = false
+                    self.boardLoadError = nil
+                }
                 if !fromCache {
                     let heardNow = Int64(Date().timeIntervalSince1970 * 1000)
-                    self.recordStreetTelemetry(for: cards, heardAtMs: heardNow)
+                    self.recordStreetTelemetry(for: anchoredCards, heardAtMs: heardNow)
                 }
-                self.pruneStaleSuggestions(against: cards)
+                self.pruneStaleSuggestions(against: anchoredCards)
                 if self.relayService.isRunning {
                     self.relayService.notifyLocalCardsChanged()
                 }
-                let cardIds = Set(cards.map(\.id))
+                let cardIds = Set(anchoredCards.map(\.id))
                 let readyMergeIds = self.pendingMergeCardIds.intersection(cardIds)
                 if !readyMergeIds.isEmpty {
                     self.pendingMergeCardIds.subtract(readyMergeIds)
@@ -338,8 +438,9 @@ final class AppStore {
             },
             onError: { [weak self] error in
                 guard let self else { return }
+                self.loadWatchdogTask?.cancel()
                 self.isLoadingBoard = false
-                self.errorMessage = "Could not load board: \(error.localizedDescription)"
+                self.boardLoadError = DisplayHelpers.classifyBoardLoadError(error.localizedDescription)
             }
         )
 
@@ -354,7 +455,13 @@ final class AppStore {
                 }
             },
             onError: { [weak self] error in
-                self?.logger.warning("Posts subscription error: \(error.localizedDescription, privacy: .public)")
+                guard let self else { return }
+                self.logger.warning("Posts subscription error: \(error.localizedDescription, privacy: .public)")
+                if self.cards.isEmpty && self.isLoadingBoard {
+                    self.loadWatchdogTask?.cancel()
+                    self.isLoadingBoard = false
+                    self.boardLoadError = DisplayHelpers.classifyBoardLoadError(error.localizedDescription)
+                }
             }
         )
     }

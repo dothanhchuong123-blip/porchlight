@@ -220,9 +220,17 @@ struct BoardMeta: Equatable, Sendable {
     let name: String
     let area: String?
     let streetNames: [String]
+    let isDemo: Bool
+
+    init(name: String, area: String?, streetNames: [String], isDemo: Bool = false) {
+        self.name = name
+        self.area = area
+        self.streetNames = streetNames
+        self.isDemo = isDemo
+    }
 
     static func empty(boardId: String) -> BoardMeta {
-        BoardMeta(name: DisplayHelpers.formatBoardName(boardId), area: nil, streetNames: [])
+        BoardMeta(name: DisplayHelpers.formatBoardName(boardId), area: nil, streetNames: [], isDemo: false)
     }
 }
 

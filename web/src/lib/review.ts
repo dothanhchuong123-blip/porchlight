@@ -480,9 +480,8 @@ export async function processSecondOpinions(
 
   const runner: CloudReviewBatchRunner =
     runCloudBatch ??
-    (async (prompt) => {
-      const { runCloudReviewBatch } = await import("./structurer");
-      return runCloudReviewBatch(prompt);
+    (async () => {
+      throw new Error("runCloudBatch runner is required");
     });
 
   const batches = batchReviewCards(claimedCards, batchSize);
@@ -734,9 +733,8 @@ export async function runCloudDistillation(
     if (shouldDistill) {
       const runner: CloudDistillationRunner =
         runDistillBatch ??
-        (async (prompt) => {
-          const { runCloudDistillationBatch } = await import("./structurer");
-          return runCloudDistillationBatch(prompt);
+        (async () => {
+          throw new Error("runDistillBatch runner is required");
         });
       const prompt = buildDistillationPrompt(highLossSamples);
       const res = await runner(prompt);

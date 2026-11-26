@@ -1,8 +1,13 @@
-import { verifyCardSignatures, verifyEd25519Signature } from "./cardCrypto";
+import {
+  CALIBRATION_DOMAIN_PREFIX,
+  canonicalCalibrationPayloadJSON,
+  verifyCardSignatures,
+  verifyEd25519Signature,
+} from "./cardCrypto";
+export { CALIBRATION_DOMAIN_PREFIX, canonicalCalibrationPayloadJSON };
 import type {
   CalibrationProfileDoc,
   CardDoc,
-  DistilledPatch,
   ReviewDoc,
   StructuredCardDraft,
   Urgency,
@@ -23,7 +28,6 @@ export const MAX_CONFORMAL_THRESHOLD = 0.92;
 export const DEFAULT_MIN_CALIBRATION_SAMPLES = 10;
 export const DEFAULT_ACI_STEP_SIZE = 0.05;
 export const DEFAULT_TARGET_ALPHA = 0.05;
-export const CALIBRATION_DOMAIN_PREFIX = "porchlight:cal:v1:";
 
 export interface NonConformityBreakdown {
   quoteDeficit: number;
@@ -523,62 +527,6 @@ export function computeRiskCoverageCurve(
       criticalRecall: calibrated.criticalRecall,
     };
   });
-}
-
-function formatFixed6(value: number): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  const scaled = Math.round(safe * 1_000_000);
-  const sign = scaled < 0 ? "-" : "";
-  const abs = Math.abs(scaled);
-  const whole = Math.floor(abs / 1_000_000);
-  const frac = String(abs % 1_000_000).padStart(6, "0");
-  return `${sign}${whole}.${frac}`;
-}
-
-function canonicalDistilledPatchJSON(patch: DistilledPatch): string {
-  return (
-    "{" +
-    `"expectedCategory":${JSON.stringify(patch.expectedCategory)},` +
-    `"expectedKind":${JSON.stringify(patch.expectedKind)},` +
-    `"expectedUrgency":${JSON.stringify(patch.expectedUrgency)},` +
-    `"patternLabel":${JSON.stringify(patch.patternLabel)},` +
-    `"rationale":${JSON.stringify(patch.rationale)},` +
-    `"syntheticExampleInput":${JSON.stringify(patch.syntheticExampleInput)}` +
-    "}"
-  );
-}
-
-/**
- * Domain-separated canonical JSON for CalibrationProfileDoc, matching Swift `ConformalCalibrator`
- * byte-for-byte with alphabetical keys, explicit fixed(6) numbers, and zero whitespace.
- */
-export function canonicalCalibrationPayloadJSON(
-  profile: Omit<CalibrationProfileDoc, "signerKey" | "sig">,
-): string {
-  const criticalRecallJSON =
-    profile.criticalRecall !== null && Number.isFinite(profile.criticalRecall)
-      ? formatFixed6(profile.criticalRecall)
-      : "null";
-  const patchesJSON =
-    "[" + profile.patches.map(canonicalDistilledPatchJSON).join(",") + "]";
-
-  return (
-    CALIBRATION_DOMAIN_PREFIX +
-    "{" +
-    `"criticalRecall":${criticalRecallJSON},` +
-    `"empiricalRisk":${formatFixed6(profile.empiricalRisk)},` +
-    `"isWarmStart":${profile.isWarmStart ? "true" : "false"},` +
-    `"modelFamily":${JSON.stringify(profile.modelFamily)},` +
-    `"onDeviceCoverage":${formatFixed6(profile.onDeviceCoverage)},` +
-    `"patches":${patchesJSON},` +
-    `"sampleCount":${Math.trunc(profile.sampleCount)},` +
-    `"signerUid":${JSON.stringify(profile.signerUid)},` +
-    `"targetAlpha":${formatFixed6(profile.targetAlpha)},` +
-    `"threshold":${formatFixed6(profile.threshold)},` +
-    `"updatedAtMs":${Math.trunc(profile.updatedAtMs)},` +
-    `"version":${Math.trunc(profile.version)}` +
-    "}"
-  );
 }
 
 /**

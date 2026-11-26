@@ -489,21 +489,54 @@ struct CalibrationSheet: View {
             } else {
                 VStack(spacing: 0) {
                     HairlineDivider()
-                    ForEach(islands, id: \.componentId) { island in
-                        let streets = island.streetNames.prefix(2).joined(separator: ", ")
+                    let groupedIslands: [(id: String, label: String, buildings: Int, critical: Int)] = {
+                        var order: [String] = []
+                        var map: [String: (label: String, buildings: Int, critical: Int)] = [:]
+                        for island in islands {
+                            let streets = island.streetNames.prefix(2).joined(separator: ", ")
+                            let label = streets.isEmpty ? "Side street" : streets
+                            let key = label.lowercased()
+                            if var existing = map[key] {
+                                existing.buildings += island.buildingCount
+                                existing.critical += island.criticalCardIds.count
+                                map[key] = existing
+                            } else {
+                                order.append(key)
+                                map[key] = (label, island.buildingCount, island.criticalCardIds.count)
+                            }
+                        }
+                        return order.compactMap { k in map[k].map { (k, $0.label, $0.buildings, $0.critical) } }
+                    }()
+                    let groupedBridges: [(id: String, street: String, buildings: Int, critical: Int)] = {
+                        var order: [String] = []
+                        var map: [String: (street: String, buildings: Int, critical: Int)] = [:]
+                        for bridge in bridges {
+                            let key = bridge.streetName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                            if var existing = map[key] {
+                                existing.buildings = max(existing.buildings, bridge.cutBuildingCount)
+                                existing.critical = max(existing.critical, bridge.cutCriticalCount)
+                                map[key] = existing
+                            } else {
+                                order.append(key)
+                                map[key] = (bridge.streetName, bridge.cutBuildingCount, bridge.cutCriticalCount)
+                            }
+                        }
+                        return order.compactMap { k in map[k].map { (k, $0.street, $0.buildings, $0.critical) } }
+                    }()
+                    ForEach(groupedIslands, id: \.id) { group in
                         metricRow(
-                            "Cut off: \(streets.isEmpty ? "Side street" : streets)",
-                            value: "\(island.buildingCount) homes" +
-                                (island.criticalCardIds.isEmpty ? "" : " · \(island.criticalCardIds.count) urgent"),
-                            valueColor: island.criticalCardIds.isEmpty ? PorchlightColor.ink2 : PorchlightColor.critical
+                            "Cut off: \(group.label)",
+                            value: "\(group.buildings) homes" +
+                                (group.critical > 0 ? " · \(group.critical) urgent" : ""),
+                            valueColor: group.critical == 0 ? PorchlightColor.ink2 : PorchlightColor.critical
                         )
                     }
-                    ForEach(bridges, id: \.edgeId) { bridge in
+                    ForEach(groupedBridges, id: \.id) { bridge in
                         metricRow(
-                            "Single link: \(bridge.streetName)",
-                            value: "Sole route for \(bridge.cutBuildingCount) homes" +
-                                (bridge.cutCriticalCount > 0 ? " · \(bridge.cutCriticalCount) urgent" : ""),
-                            valueColor: bridge.cutCriticalCount > 0 ? PorchlightColor.critical : PorchlightColor.ink2
+                            "Single link: \(bridge.street)",
+                            value: "Sole route for \(bridge.buildings) homes" +
+                                (bridge.critical > 0 ? " · \(bridge.critical) urgent" : ""),
+                            valueColor: bridge.critical > 0 ? PorchlightColor.critical : PorchlightColor.ink2
                         )
                     }
                 }

@@ -54,4 +54,27 @@ function porchlightServiceWorkerPlugin(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), porchlightServiceWorkerPlugin()],
+  build: {
+    chunkSizeWarningLimit: 600,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'react-vendor',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: 'firebase-firestore',
+              test: /[\\/]node_modules[\\/](@firebase[\\/]firestore|firebase[\\/]firestore)[\\/]/,
+            },
+            {
+              name: 'firebase-core',
+              test: /[\\/]node_modules[\\/](@firebase|firebase)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
 })

@@ -40,6 +40,8 @@
 	<string>Porchlight uses the camera to scan animated optical QR codes from nearby devices when there is no cell service.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Porchlight uses the local network to swap neighborhood notices with nearby phones when there is no cell service.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Porchlight uses your location once to download nearby OpenStreetMap streets and buildings when you start a new board.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Porchlight uses the microphone to listen for neighborhood notices shared by sound or walkie-talkie when there is no cell service.</string>
 	<key>UIAppFonts</key>

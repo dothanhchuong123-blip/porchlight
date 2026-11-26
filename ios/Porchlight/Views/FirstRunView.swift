@@ -3,6 +3,7 @@ import SwiftUI
 struct FirstRunView: View {
     @Bindable var store: AppStore
     var onDone: (() -> Void)? = nil
+    var onStartNewBoard: (() -> Void)? = nil
 
     @State private var nameInput: String = ""
     @State private var boardInput: String = DisplayHelpers.defaultBoardId
@@ -112,6 +113,17 @@ struct FirstRunView: View {
                     .accessibilityIdentifier("firstrun-submit-button")
                     .buttonStyle(PorchlightButtonStyle())
                     .disabled(isSaving)
+
+                if let onStartNewBoard {
+                    Button("Start a board here") {
+                        onStartNewBoard()
+                    }
+                    .buttonStyle(PorchlightButtonStyle(primary: false))
+                } else {
+                    Text("You can also start a board for your own street from Menu → Start a board here.")
+                        .font(PorchlightFont.sans(12.5, relativeTo: .caption))
+                        .foregroundStyle(PorchlightColor.ink3)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 24)

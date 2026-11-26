@@ -23,7 +23,11 @@ const CalibrationPanel = lazy(() =>
     default: m.CalibrationPanel,
   })),
 );
-import { CreateBoard } from "./features/create/CreateBoard";
+const CreateBoard = lazy(() =>
+  import("./features/create/CreateBoard").then((m) => ({
+    default: m.CreateBoard,
+  })),
+);
 import {
   analyzeTopology,
   applyHazardsToGraph,
@@ -73,6 +77,7 @@ import {
 import { recordRecentBoard } from "./lib/boards";
 import { getOrCreateDeviceEd25519Identity } from "./lib/cardCrypto";
 import { verifyCalibrationProfileSignature } from "./lib/conformal";
+import { CONNECTION_TIMEOUT_MS, deriveConnectionState } from "./lib/connectionState";
 import {
   computeBrief,
   computeReviewTally,
@@ -101,10 +106,12 @@ import {
 } from "./lib/remoteConfig";
 import {
   runCloudDistillationBatch,
+  runCloudReviewBatch,
   runCloudSituationBrief,
   structureNoteInCloud,
   structureNoteOnDeviceOnly,
 } from "./lib/structurer";
+import { rebaseDemoDeadlines } from "./lib/survivalClock";
 import type {
   BoardFilter,
   BoardMeta,
@@ -230,7 +237,16 @@ export default function App() {
   });
   const [cardsFromCache, setCardsFromCache] = useState(true);
   const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
-  const [initialCacheTimedOut, setInitialCacheTimedOut] = useState(false);
+  const [connectionTimedOut, setConnectionTimedOut] = useState(false);
+  const navigatorOnlineRef = useRef(navigatorOnline);
+  const simulatedOfflineRef = useRef(simulatedOffline);
+  const hasConnectedOnceRef = useRef(hasConnectedOnce);
+
+  useEffect(() => {
+    navigatorOnlineRef.current = navigatorOnline;
+    simulatedOfflineRef.current = simulatedOffline;
+    hasConnectedOnceRef.current = hasConnectedOnce;
+  }, [navigatorOnline, simulatedOffline, hasConnectedOnce]);
 
   const [filter, setFilter] = useState<BoardFilter>("all");
   const [selectedRef, setSelectedRef] = useState<SelectedRef>(null);
@@ -241,7 +257,8 @@ export default function App() {
   const [draftText, setDraftText] = useState("");
   const [optimisticItems, setOptimisticItems] = useState<OptimisticStructuringItem[]>([]);
   const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(null);
-  const [clockTick, setClockTick] = useState(0);
+  const [demoClockAnchorMs] = useState<number>(() => Date.now());
+  const [clockNowMs, setClockNowMs] = useState<number>(() => Date.now());
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [undoStatusAction, setUndoStatusAction] = useState<{
@@ -289,21 +306,33 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (hasConnectedOnce || !cardsFromCache) {
+    if (!user || !cardsFromCache || simulatedOffline || !navigatorOnline || connectionTimedOut) {
       return;
     }
-    const timer = window.setTimeout(() => setInitialCacheTimedOut(true), 2500);
+    const timer = window.setTimeout(() => setConnectionTimedOut(true), CONNECTION_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
-  }, [hasConnectedOnce, cardsFromCache]);
+  }, [user, cardsFromCache, simulatedOffline, navigatorOnline, connectionTimedOut]);
 
-  const isOffline =
-    simulatedOffline ||
-    !navigatorOnline ||
-    (cardsFromCache && (hasConnectedOnce || initialCacheTimedOut));
+  const connectionState = deriveConnectionState({
+    navigatorOnline,
+    simulatedOffline,
+    hasConnectedOnce,
+    cardsFromCache,
+    connectionTimedOut,
+    hasBoardError: Boolean(boardError),
+  });
+  const isOffline = connectionState === "offline";
+  const isConnecting = connectionState === "connecting";
+
+  useEffect(() => {
+    if (isOffline && boardLoading) {
+      setBoardLoading(false);
+    }
+  }, [isOffline, boardLoading]);
 
 
   useEffect(() => {
-    const timer = window.setInterval(() => setClockTick((n) => n + 1), 30_000);
+    const timer = window.setInterval(() => setClockNowMs(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -349,6 +378,11 @@ export default function App() {
     setCarryOpen(false);
     setLedgerOpen(false);
     setStreetLastHeardMs(new Map());
+    setCardsFromCache(true);
+    setHasConnectedOnce(false);
+    setConnectionTimedOut(false);
+    setBoardLoading(true);
+    setBoardError(null);
   }, [boardId]);
 
   useEffect(() => {
@@ -374,6 +408,7 @@ export default function App() {
         setCardsFromCache(fromCache);
         if (!fromCache) {
           setHasConnectedOnce(true);
+          setConnectionTimedOut(false);
           const heardNow = Date.now();
           setLastSyncedAtMs(heardNow);
           if (nextCards.length > 0) {
@@ -389,7 +424,15 @@ export default function App() {
             });
           }
         }
-        setBoardLoading(false);
+        const awaitingServerOnColdCache =
+          fromCache &&
+          nextCards.length === 0 &&
+          !hasConnectedOnceRef.current &&
+          navigatorOnlineRef.current &&
+          !simulatedOfflineRef.current;
+        if (!awaitingServerOnColdCache) {
+          setBoardLoading(false);
+        }
         setBoardError(null);
       },
       () => {
@@ -445,6 +488,10 @@ export default function App() {
     () => posts.filter((post) => post.aiSource === "pending"),
     [posts],
   );
+  const unsentPendingCount = useMemo(
+    () => pendingPosts.filter((post) => post.hasPendingWrites).length,
+    [pendingPosts],
+  );
 
   useEffect(() => {
     if (!user || isOffline) return;
@@ -485,9 +532,14 @@ export default function App() {
     };
   }, [user, isOffline, boardId, boardName, boardMeta?.streetNames, pendingPosts, pendingStore, tabClientId]);
 
+  const anchoredCards = useMemo(
+    () => rebaseDemoDeadlines(boardId, cards, demoClockAnchorMs, Boolean(boardMeta?.isDemo || demoMode)),
+    [boardId, cards, demoClockAnchorMs, boardMeta?.isDemo, demoMode],
+  );
+
   const { visible: visibleCards, reportsByCardId } = useMemo(
-    () => foldDuplicates(cards),
-    [cards],
+    () => foldDuplicates(anchoredCards),
+    [anchoredCards],
   );
 
   useEffect(() => {
@@ -516,6 +568,7 @@ export default function App() {
       streetNames: boardMeta.streetNames,
       clientId: tabClientId,
       store: reviewStore,
+      runCloudBatch: runCloudReviewBatch,
       inFlightCardIds: inFlightReviewCardIdsRef.current,
       failedInSessionCardIds: failedInSessionReviewCardIdsRef.current,
     }).then((summary) => {
@@ -576,7 +629,7 @@ export default function App() {
     if (selectedRef.type === "card") {
       const foundVisible = visibleCards.find((c) => c.id === selectedRef.id);
       if (foundVisible) return { type: "card", card: foundVisible };
-      const rawCard = cards.find((c) => c.id === selectedRef.id);
+      const rawCard = anchoredCards.find((c) => c.id === selectedRef.id);
       if (rawCard?.duplicateOf) {
         const original = visibleCards.find((c) => c.id === rawCard.duplicateOf);
         if (original) return { type: "card", card: original };
@@ -589,9 +642,9 @@ export default function App() {
     }
     const convertedCard =
       visibleCards.find((c) => c.postId === selectedRef.id) ??
-      cards.find((c) => c.postId === selectedRef.id);
+      anchoredCards.find((c) => c.postId === selectedRef.id);
     return convertedCard ? { type: "card", card: convertedCard } : null;
-  }, [selectedRef, visibleCards, cards, pendingPosts]);
+  }, [selectedRef, visibleCards, anchoredCards, pendingPosts]);
 
   const mobileComposeDialogRef = useModalDialog({
     isOpen: !isDesktop && mobileComposeOpen,
@@ -629,6 +682,7 @@ export default function App() {
         await setFirestoreNetworkEnabled(false);
       } else {
         setHasConnectedOnce(false);
+        setConnectionTimedOut(false);
         await setFirestoreNetworkEnabled(true);
       }
     } catch {
@@ -1047,10 +1101,9 @@ export default function App() {
   );
 
   const lastSyncedLabel = useMemo(() => {
-    void clockTick;
     if (lastSyncedAtMs === null) return null;
-    return formatRelativeTime(lastSyncedAtMs);
-  }, [lastSyncedAtMs, clockTick]);
+    return formatRelativeTime(lastSyncedAtMs, clockNowMs);
+  }, [lastSyncedAtMs, clockNowMs]);
 
   const reviewTally = useMemo(() => {
     const visibleReviews: ReviewDoc[] = [];
@@ -1062,8 +1115,8 @@ export default function App() {
   }, [visibleCards, reviewsByCardId]);
 
   const { litPorches, needHelpNow: criticalCount, canShare: sharingCount } = useMemo(
-    () => computeBoardTally(cards),
-    [cards],
+    () => computeBoardTally(anchoredCards),
+    [anchoredCards],
   );
   const porchHeadline = `${formatCount(litPorches)} ${litPorches === 1 ? "porch" : "porches"} lit tonight.`;
 
@@ -1139,6 +1192,7 @@ export default function App() {
     photoOnDeviceStatus: ai.photoStatus,
     isOnline: navigatorOnline,
     simulatedOffline,
+    demoMode,
     forceCloud: runtimeConfig.forceCloud,
     calibrationProfile: calibrationByFamily.merged["gemini-nano"] ?? null,
     conformalEnabled: runtimeConfig.conformalEnabled,
@@ -1336,20 +1390,28 @@ export default function App() {
     [boardId, isOffline],
   );
 
-  const clockNowMs = useMemo(() => {
-    void clockTick;
-    void visibleCards;
-    return Date.now();
-  }, [clockTick, visibleCards]);
-
   const carryCount = useMemo(
     () => visibleCards.filter((card) => card.status !== "resolved").length,
     [visibleCards],
   );
 
-  const isolatedIslands = topology?.isolatedIslands ?? [];
-  const headerIslands = isolatedIslands.slice(0, 2);
-  const extraIslandCount = Math.max(0, isolatedIslands.length - 2);
+  const isolatedIslands = useMemo(
+    () => topology?.isolatedIslands ?? [],
+    [topology],
+  );
+  const headerIslands = useMemo(() => {
+    const seen = new Set<string>();
+    const picked: IsolatedIsland[] = [];
+    for (const island of isolatedIslands) {
+      const key = (island.streetNames[0] ?? "An area").trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      picked.push(island);
+      if (picked.length === 2) break;
+    }
+    return picked;
+  }, [isolatedIslands]);
+  const extraIslandCount = Math.max(0, isolatedIslands.length - headerIslands.length);
 
   const handleFocusIsland = useCallback((island: IsolatedIsland) => {
     setFocusedDeadlineIds(null);
@@ -1394,6 +1456,9 @@ export default function App() {
     [handleClockSelectCard, isDesktop],
   );
 
+  const isInitialEmptyLoading =
+    boardLoading && visibleCards.length === 0 && pendingPosts.length === 0 && !boardError;
+
   const nightHeaderEl = (
     <header className="night-header">
       <div className="night-header__top">
@@ -1410,15 +1475,24 @@ export default function App() {
             ai.status === "available" ? (
               <>No signal · sorting <b>on this phone</b></>
             ) : "No signal · saving notes"
+          ) : isConnecting ? (
+            "Connecting…"
           ) : lastSyncedLabel ? `Updated ${lastSyncedLabel}` : "Up to date"}
         </span>
       </div>
-      <h1 className="night-header__title">{porchHeadline}</h1>
+      <h1 className="night-header__title">{isInitialEmptyLoading ? boardName : porchHeadline}</h1>
       <div className="night-header__status">
-        <b>{criticalCount} {criticalCount === 1 ? "needs" : "need"} help now.</b>
-        {" "}{sharingCount} {sharingCount === 1 ? "neighbor" : "neighbors"} can share.
-        {headerIslands.map((island) => {
+        {isInitialEmptyLoading ? (
+          <span>Connecting to {boardName}…</span>
+        ) : (
+          <>
+            <b>{criticalCount} {criticalCount === 1 ? "needs" : "need"} help now.</b>
+            {" "}{sharingCount} {sharingCount === 1 ? "neighbor" : "neighbors"} can share.
+          </>
+        )}
+        {headerIslands.map((island, idx) => {
           const street = island.streetNames[0] ?? "An area";
+          const isLastWithExtra = idx === headerIslands.length - 1 && extraIslandCount > 0;
           return (
             <span key={island.componentId}>
               {" "}
@@ -1430,21 +1504,21 @@ export default function App() {
               >
                 {street} is cut off
               </button>
-              .
+              {isLastWithExtra ? "" : "."}
             </span>
           );
         })}
         {extraIslandCount > 0 && (
           <>
             {", and "}
-            {extraIslandCount} {extraIslandCount === 1 ? "more place" : "more places"} cut off
+            {extraIslandCount} {extraIslandCount === 1 ? "more place" : "more places"} cut off.
           </>
         )}
         {unplacedCount > 0 && (
           <>
             {" "}
             <button type="button" className="night-header__inline-link" onClick={handleJumpToUnplaced}>
-              {unplacedCount} {unplacedCount === 1 ? "post" : "posts"} without a street
+              {unplacedCount} {unplacedCount === 1 ? "post" : "posts"} off the map
             </button>
           </>
         )}
@@ -1460,11 +1534,13 @@ export default function App() {
 
   if (isCreateMode) {
     return (
-      <CreateBoard
-        isOnline={navigatorOnline && !simulatedOffline}
-        authorUid={user?.uid ?? null}
-        returnBoardId={returnBoardId}
-      />
+      <Suspense fallback={<div className="loading-state">Loading board builder…</div>}>
+        <CreateBoard
+          isOnline={navigatorOnline && !simulatedOffline}
+          authorUid={user?.uid ?? null}
+          returnBoardId={returnBoardId}
+        />
+      </Suspense>
     );
   }
 
@@ -1486,6 +1562,7 @@ export default function App() {
               variant="night"
               isOffline={isOffline}
               simulatedOffline={simulatedOffline}
+              pendingCount={unsentPendingCount}
               errorMessage={errorMessage}
               onDismissError={() => setErrorMessage(null)}
             />
@@ -1493,6 +1570,7 @@ export default function App() {
               <NightMap
                 boardName={boardName}
                 map={effectiveMap}
+                radiusM={boardMeta?.radiusM ?? null}
                 placedCards={placedCards}
                 selectedCardId={selectedItem?.type === "card" ? selectedItem.card.id : null}
                 dimmedCardIds={dimmedCardIds}
@@ -1640,6 +1718,7 @@ export default function App() {
                     onMarkMatchedPair={handleMarkMatchedPair}
                     topology={topology}
                     deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
+                    nowMs={clockNowMs}
                   />
                 </Suspense>
               )}
@@ -1706,6 +1785,7 @@ export default function App() {
                     onStartCompose={handleStartCompose}
                     loading={boardLoading}
                     errorMessage={boardError}
+                    nowMs={clockNowMs}
                     onRetry={() => {
                       setBoardLoading(true);
                       setBoardError(null);
@@ -1742,6 +1822,7 @@ export default function App() {
             isOffline={isOffline}
             showOffline={false}
             simulatedOffline={simulatedOffline}
+            pendingCount={unsentPendingCount}
             errorMessage={errorMessage}
             onDismissError={() => setErrorMessage(null)}
           />
@@ -1752,6 +1833,7 @@ export default function App() {
               <NightMap
                 boardName={boardName}
                 map={effectiveMap}
+                radiusM={boardMeta?.radiusM ?? null}
                 placedCards={placedCards}
                 selectedCardId={
                   !showingList && selectedItem?.type === "card" ? selectedItem.card.id : null
@@ -1848,6 +1930,7 @@ export default function App() {
                   onStartCompose={handleStartCompose}
                   loading={boardLoading}
                   errorMessage={boardError}
+                  nowMs={clockNowMs}
                   onRetry={() => {
                     setBoardLoading(true);
                     setBoardError(null);
@@ -1893,13 +1976,19 @@ export default function App() {
             boardName={boardName}
             postCount={visibleCards.length}
             isOffline={isOffline}
+            isConnecting={isConnecting}
+            isLoading={boardLoading}
             simulatedOffline={simulatedOffline}
+            carryCount={carryCount}
+            onOpenCarry={openCarryHub}
+            onOpenLedger={openLedger}
             onOpenMenu={() => setBoardMenuOpen(true)}
           />
 
           <StatusBanners
             isOffline={isOffline}
             simulatedOffline={simulatedOffline}
+            pendingCount={unsentPendingCount}
             errorMessage={errorMessage}
             onDismissError={() => setErrorMessage(null)}
           />
@@ -1930,6 +2019,7 @@ export default function App() {
                 onStartCompose={handleStartCompose}
                 loading={boardLoading}
                 errorMessage={boardError}
+                nowMs={clockNowMs}
                 onRetry={() => {
                   setBoardLoading(true);
                   setBoardError(null);
@@ -2227,6 +2317,7 @@ export default function App() {
                 onMarkMatchedPair={handleMarkMatchedPair}
                 topology={topology}
                 deviceKeyFingerprint={deviceIdentity?.publicKeyBase64.slice(0, 12) ?? null}
+                nowMs={clockNowMs}
               />
             </Suspense>
           )}

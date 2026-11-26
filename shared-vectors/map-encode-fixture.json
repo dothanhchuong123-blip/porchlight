@@ -1,0 +1,152 @@
+{
+  "center": {
+    "lat": 35.601,
+    "lng": -82.3985
+  },
+  "osm": {
+    "elements": [
+      {
+        "type": "way",
+        "id": 101,
+        "tags": {
+          "highway": "residential",
+          "name": "Whitson Ave"
+        },
+        "geometry": [
+          {
+            "lat": 35.601,
+            "lon": -82.4005
+          },
+          {
+            "lat": 35.601,
+            "lon": -82.3965
+          }
+        ]
+      },
+      {
+        "type": "way",
+        "id": 102,
+        "tags": {
+          "highway": "secondary",
+          "name": "Park St"
+        },
+        "geometry": [
+          {
+            "lat": 35.5995,
+            "lon": -82.3985
+          },
+          {
+            "lat": 35.6025,
+            "lon": -82.3985
+          }
+        ]
+      },
+      {
+        "type": "way",
+        "id": 201,
+        "tags": {
+          "building": "house",
+          "addr:housenumber": "100",
+          "addr:street": "Whitson Ave"
+        },
+        "geometry": [
+          {
+            "lat": 35.6012,
+            "lon": -82.3992
+          },
+          {
+            "lat": 35.6012,
+            "lon": -82.399
+          },
+          {
+            "lat": 35.60135,
+            "lon": -82.399
+          },
+          {
+            "lat": 35.60135,
+            "lon": -82.3992
+          },
+          {
+            "lat": 35.6012,
+            "lon": -82.3992
+          }
+        ]
+      },
+      {
+        "type": "node",
+        "id": 301,
+        "lat": 35.6018,
+        "lon": -82.3983,
+        "tags": {
+          "addr:housenumber": "204",
+          "addr:street": "Park St"
+        }
+      }
+    ]
+  },
+  "expected": {
+    "streets": [
+      {
+        "id": "st-park-street",
+        "name": "Park St",
+        "normalizedKey": "park street",
+        "roadClass": "secondary",
+        "polylines": [
+          "0,332,0,-664"
+        ]
+      },
+      {
+        "id": "st-whitson-avenue",
+        "name": "Whitson Ave",
+        "normalizedKey": "whitson avenue",
+        "roadClass": "residential",
+        "polylines": [
+          "-362,0,724,0"
+        ]
+      }
+    ],
+    "buildings": [
+      {
+        "id": "b-201",
+        "ring": "-127,-44,36,0,0,-33,-36,0",
+        "cx": -54.3,
+        "cy": -30.4,
+        "areaM2": 300,
+        "houseNumber": 100,
+        "houseNumberText": "100",
+        "addrStreet": "Whitson Ave",
+        "streetId": "st-whitson-avenue",
+        "distToStreetM": 30.4,
+        "side": -1,
+        "streetPosM": 126.7
+      }
+    ],
+    "addresses": [
+      {
+        "id": "a-node-301",
+        "x": 18.1,
+        "y": -88.4,
+        "houseNumber": 204,
+        "houseNumberText": "204",
+        "addrStreet": "Park St",
+        "streetId": "st-park-street",
+        "distToStreetM": 18.1,
+        "side": 1,
+        "streetPosM": 254.4
+      }
+    ],
+    "bounds": {
+      "minX": -181,
+      "minY": -166,
+      "maxX": 181,
+      "maxY": 166
+    },
+    "encoding": "q0.5-delta-v1",
+    "attribution": "© OpenStreetMap contributors"
+  },
+  "expectedStreetNames": [
+    "Park St",
+    "Whitson Ave"
+  ],
+  "expectedRadiusM": 600
+}

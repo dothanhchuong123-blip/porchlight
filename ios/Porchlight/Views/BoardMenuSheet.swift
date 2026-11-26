@@ -5,6 +5,7 @@ struct BoardMenuSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let onOpenBoards: () -> Void
+    let onOpenCreateBoard: () -> Void
     let onOpenLedger: () -> Void
     let onOpenYourName: () -> Void
     let onOpenDemo: () -> Void
@@ -22,6 +23,13 @@ struct BoardMenuSheet: View {
                 menuRow(label: "Boards", value: store.boardMeta.name) {
                     dismiss()
                     onOpenBoards()
+                }
+
+                HairlineDivider()
+
+                menuRow(label: "Start a board here", value: "New map") {
+                    dismiss()
+                    onOpenCreateBoard()
                 }
 
                 HairlineDivider()

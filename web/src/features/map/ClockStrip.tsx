@@ -6,7 +6,7 @@ import type { CardDoc } from "../../lib/types";
 const TWELVE_HOURS_MS = 12 * 3_600_000;
 const AXIS_LEFT_PX = 46;
 const AXIS_RIGHT_PAD_PX = 44;
-const MIN_TICK_SEPARATION_PX = 44;
+const MIN_TICK_SEPARATION_PX = 76;
 
 export interface ClockStripProps {
   cards: readonly CardDoc[];
@@ -103,7 +103,9 @@ export function ClockStrip({
     const axisRight = Math.max(AXIS_LEFT_PX + 80, stripWidth - AXIS_RIGHT_PAD_PX);
     const axisSpan = Math.max(80, axisRight - AXIS_LEFT_PX);
     const placed: PlacedCluster[] = [];
-    const minWindowX = overdue.length > 0 ? AXIS_LEFT_PX + MIN_TICK_SEPARATION_PX : AXIS_LEFT_PX + 12;
+    const minWindowX = overdue.length > 0
+      ? Math.min(axisRight - 40, AXIS_LEFT_PX + 104)
+      : AXIS_LEFT_PX + 12;
     const maxWindowX = beyondWindow.length > 0 ? axisRight - MIN_TICK_SEPARATION_PX : axisRight;
 
     for (const { card, remainingMs } of inWindow) {
@@ -121,7 +123,7 @@ export function ClockStrip({
         last.label = `${formatItemTitle(first)} +${last.cards.length - 1}`;
         last.ariaLabel = `${last.cards.length} urgent deadlines near ${streetOf(first.locationHint)} starting with ${first.deadline?.resourceLabel ?? "deadline"} in ${formatClockDuration(Math.max(0, first.deadline!.deadlineAtMs - nowMs))}`;
       } else {
-        const row: 1 | 2 = placed.length % 2 === 0 ? 1 : 2;
+        const row: 1 | 2 = (placed.length + (overdue.length > 0 ? 1 : 0)) % 2 === 0 ? 1 : 2;
         const crit = card.urgency === "critical" || remainingMs <= 2 * 3_600_000;
         const dur = formatClockDuration(remainingMs);
         placed.push({
@@ -136,7 +138,7 @@ export function ClockStrip({
       }
     }
     return placed;
-  }, [inWindow, overdue.length, beyondWindow.length, stripWidth]);
+  }, [inWindow, overdue.length, beyondWindow.length, stripWidth, nowMs]);
 
   if (deadlineCards.length === 0) {
     return null;

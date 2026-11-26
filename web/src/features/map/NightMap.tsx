@@ -3,6 +3,8 @@ import { getMarginBadge } from "../../lib/display";
 import { formatRelativeTime } from "../../lib/format";
 import {
   MAP_ATTRIBUTION,
+  MAP_RADIUS_M,
+  pointAlongStreet,
   type DecodedBuilding,
   type DecodedMap,
   type DecodedStreet,
@@ -41,6 +43,7 @@ export interface PlacedCardItem {
 export interface NightMapProps {
   boardName: string;
   map: DecodedMap;
+  radiusM?: number | null;
   placedCards: readonly PlacedCardItem[];
   selectedCardId: string | null;
   dimmedCardIds?: ReadonlySet<string>;
@@ -78,6 +81,7 @@ interface StreetLightSegment {
   paths: string[];
   points: XY[];
   midPoint: XY;
+  anchorPoint: XY;
 }
 
 interface FocusTarget {
@@ -141,6 +145,7 @@ function clampToRadius(bounds: MapBounds, radiusM: number): MapBounds {
 export function NightMap({
   boardName,
   map,
+  radiusM = null,
   placedCards,
   selectedCardId,
   dimmedCardIds,
@@ -151,7 +156,7 @@ export function NightMap({
   topology = null,
   focusedIsland = null,
   streetLastHeardMs,
-  nowMs = Date.now(),
+  nowMs,
   hideKey = false,
   walkingTour = null,
   matchedCardId,
@@ -169,8 +174,12 @@ export function NightMap({
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const itemRefs = useRef<Map<string, SVGGElement>>(new Map());
+  const [fallbackNowMs] = useState(() => Date.now());
+  const effectiveNowMs = nowMs ?? fallbackNowMs;
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 390, h: 520 });
-  const renderStartRef = useRef<number>(typeof performance !== "undefined" ? performance.now() : 0);
+  const [mountPerfMs] = useState<number>(() =>
+    typeof performance !== "undefined" ? performance.now() : 0,
+  );
   const reportedRef = useRef(false);
   const [firstRenderMs, setFirstRenderMs] = useState<number | null>(null);
 
@@ -192,17 +201,22 @@ export function NightMap({
   useLayoutEffect(() => {
     if (reportedRef.current) return;
     reportedRef.current = true;
-    const elapsed = Math.max(0.1, performance.now() - renderStartRef.current);
+    const elapsed = Math.max(0.1, performance.now() - mountPerfMs);
     setFirstRenderMs(Number(elapsed.toFixed(1)));
     onFirstRenderMs?.(elapsed);
-  }, [map, onFirstRenderMs]);
+  }, [map, mountPerfMs, onFirstRenderMs]);
 
   const { buildingGroups, litBuildingIds, streetPlacements, focusTargets } = useMemo(() => {
     const byBuilding = new Map<
       string,
       { cards: CardDoc[]; precisions: Array<"gps" | "address" | "estimated"> }
     >();
-    const sPlacements: StreetLightSegment[] = [];
+    const rawStreetPlacements: Array<{
+      card: CardDoc;
+      street: DecodedStreet;
+      from: number;
+      to: number;
+    }> = [];
 
     for (const { card, placement } of placedCards) {
       if (placement.kind === "house") {
@@ -213,19 +227,38 @@ export function NightMap({
       } else if (placement.kind === "street") {
         const street = map.streetById.get(placement.streetId);
         if (!street) continue;
-        const lines = extractStreetSubpath(street, placement.from, placement.to);
-        const flatPts = lines.flat();
-        const midPoint =
-          flatPts.length > 0 ? flatPts[Math.floor(flatPts.length / 2)] : ([0, 0] as XY);
-        sPlacements.push({
-          card,
-          street,
-          paths: lines.map(polylineToSvgPath).filter(Boolean),
-          points: flatPts,
-          midPoint,
-        });
+        rawStreetPlacements.push({ card, street, from: placement.from, to: placement.to });
       }
     }
+
+    // Distribute markers evenly along a street when multiple notices share the same street
+    // (especially important on streets-only maps with 0 buildings).
+    const rawByStreet = new Map<string, number>();
+    for (const item of rawStreetPlacements) {
+      rawByStreet.set(item.street.id, (rawByStreet.get(item.street.id) ?? 0) + 1);
+    }
+    const seenByStreet = new Map<string, number>();
+    const sPlacements: StreetLightSegment[] = rawStreetPlacements.map((item) => {
+      const lines = extractStreetSubpath(item.street, item.from, item.to);
+      const flatPts = lines.flat();
+      const midPoint =
+        flatPts.length > 0 ? flatPts[Math.floor(flatPts.length / 2)] : ([0, 0] as XY);
+      const totalOnStreet = rawByStreet.get(item.street.id) ?? 1;
+      const idxOnStreet = seenByStreet.get(item.street.id) ?? 0;
+      seenByStreet.set(item.street.id, idxOnStreet + 1);
+      const frac = totalOnStreet <= 1 ? 0.5 : (idxOnStreet + 1) / (totalOnStreet + 1);
+      const anchorPosM = item.from + (item.to - item.from) * frac;
+      const anchorPoint =
+        item.street.totalLengthM > 0 ? pointAlongStreet(item.street, anchorPosM) : midPoint;
+      return {
+        card: item.card,
+        street: item.street,
+        paths: lines.map(polylineToSvgPath).filter(Boolean),
+        points: flatPts,
+        midPoint,
+        anchorPoint,
+      };
+    });
 
     const groups: BuildingLightGroup[] = [];
     const litIds = new Set<string>();
@@ -268,8 +301,8 @@ export function NightMap({
       targets.push({
         key: `sp-${sp.card.id}`,
         card: sp.card,
-        x: sp.midPoint[0],
-        y: sp.midPoint[1],
+        x: sp.anchorPoint[0],
+        y: sp.anchorPoint[1],
       });
     }
 
@@ -294,10 +327,12 @@ export function NightMap({
     };
   }, [placedCards, map, selectedCardId]);
 
+  const mapWindowRadiusM = Math.max(300, Math.min(750, Math.round((radiusM ?? MAP_RADIUS_M) * 1.25)));
+
   const aspect = size.w / Math.max(1, size.h);
   const wholeBoardViewBox = useMemo(() => {
     const bBounds = computeBuildingBounds(map);
-    const clippedMap = clampToRadius(map.bounds, 750);
+    const clippedMap = clampToRadius(map.bounds, mapWindowRadiusM);
     const merged: MapBounds = {
       minX: Math.min(bBounds.minX, clippedMap.minX),
       minY: Math.min(bBounds.minY, clippedMap.minY),
@@ -305,7 +340,7 @@ export function NightMap({
       maxY: Math.max(bBounds.maxY, clippedMap.maxY),
     };
     return fitBoundsToViewBox(merged, aspect, 40);
-  }, [map, aspect]);
+  }, [map, aspect, mapWindowRadiusM]);
 
   const initialViewBox: ViewBoxRect = useMemo(() => {
     let minX = Number.POSITIVE_INFINITY;
@@ -327,9 +362,9 @@ export function NightMap({
       expand(g.building.bbox.maxX, g.building.bbox.maxY);
     }
     for (const sp of streetPlacements) {
-      // Clamp distant road ends to the 750 m neighborhood window so the initial frame stays readable.
+      // Clamp distant road ends to the neighborhood radius window so the initial frame stays readable.
       for (const pt of sp.points) {
-        if (Math.abs(pt[0]) <= 750 && Math.abs(pt[1]) <= 750) {
+        if (Math.abs(pt[0]) <= mapWindowRadiusM && Math.abs(pt[1]) <= mapWindowRadiusM) {
           expand(pt[0], pt[1]);
         }
       }
@@ -339,7 +374,7 @@ export function NightMap({
       return fitBoundsToViewBox({ minX, minY, maxX, maxY }, aspect, 80);
     }
     return wholeBoardViewBox;
-  }, [buildingGroups, streetPlacements, aspect, wholeBoardViewBox]);
+  }, [buildingGroups, streetPlacements, aspect, wholeBoardViewBox, mapWindowRadiusM]);
 
   const maxViewW = wholeBoardViewBox.w;
   const minViewW = Math.max(60, Math.min(initialViewBox.w, wholeBoardViewBox.w) / 6);
@@ -452,7 +487,7 @@ export function NightMap({
     for (const sp of streetPlacements) {
       if (sp.card.id === selectedCardId) {
         for (const pt of sp.points) {
-          if (Math.abs(pt[0]) <= 750 && Math.abs(pt[1]) <= 750) {
+          if (Math.abs(pt[0]) <= mapWindowRadiusM && Math.abs(pt[1]) <= mapWindowRadiusM) {
             expand(pt[0], pt[1]);
           }
         }
@@ -477,7 +512,7 @@ export function NightMap({
         animateViewBox(fitBoundsToViewBox({ minX, minY, maxX, maxY }, aspect, padM));
       }
     }
-  }, [selectedCardId, activeRoute, bottomSheetOpen, buildingGroups, streetPlacements, aspect, animateViewBox]);
+  }, [selectedCardId, activeRoute, bottomSheetOpen, buildingGroups, streetPlacements, aspect, animateViewBox, mapWindowRadiusM]);
 
   useEffect(() => {
     if (!focusedIsland || !hazardGraph) return;
@@ -754,6 +789,7 @@ export function NightMap({
     [orderedStreets, defaultMetresPerPx],
   );
 
+  const focusedIslandId = focusedIsland?.componentId ?? null;
   const {
     regularUnlitBuildingsD,
     islandUnlitBuildingsD,
@@ -804,18 +840,32 @@ export function NightMap({
 
     const tags: Array<{ id: number; text: string; x: number; y: number }> = [];
     if (topology) {
-      for (const isl of topology.isolatedIslands) {
+      const hasBuildings = map.buildings.length > 0;
+      const sourceIslands = focusedIslandId !== null
+        ? topology.isolatedIslands.filter((isl) => isl.componentId === focusedIslandId)
+        : topology.isolatedIslands.filter((isl) => !hasBuildings || isl.buildingCount > 0);
+      const minSepX = 95 * effectiveMetresPerPx;
+      const minSepY = 24 * effectiveMetresPerPx;
+
+      for (const isl of sourceIslands) {
         const box = boundsByComp.get(isl.componentId);
         const anchor: XY | null = box
           ? [(box.minX + box.maxX) * 0.5, box.minY - 8 * currentMetresPerPx]
           : isl.nearestSeveredEdgeMidpoint;
         if (!anchor) continue;
+        if (focusedIslandId === null) {
+          const collides = tags.some(
+            (other) => Math.abs(other.x - anchor[0]) < minSepX && Math.abs(other.y - anchor[1]) < minSepY,
+          );
+          if (collides) continue;
+        }
         tags.push({
           id: isl.componentId,
           text: `Cut off · ${isl.buildingCount} ${isl.buildingCount === 1 ? "home" : "homes"}`,
           x: anchor[0],
           y: anchor[1],
         });
+        if (focusedIslandId === null && tags.length >= 2) break;
       }
     }
 
@@ -824,7 +874,7 @@ export function NightMap({
       islandUnlitBuildingsD: combineBuildingPaths(islandOnly),
       islandTags: tags,
     };
-  }, [map.buildings, litBuildingIds, topology, hazardGraph, currentMetresPerPx]);
+  }, [map.buildings, litBuildingIds, topology, hazardGraph, currentMetresPerPx, effectiveMetresPerPx, focusedIslandId]);
 
   const streetLabels = useMemo(
     () => computeStreetLabels(map, defaultMetresPerPx),
@@ -961,8 +1011,8 @@ export function NightMap({
           {streetLabels.map((lbl) => {
             const lastHeard = streetLastHeardMs?.get(lbl.streetId);
             const staleHours =
-              lastHeard !== undefined && nowMs - lastHeard > 2 * 3_600_000
-                ? Math.max(2, Math.floor((nowMs - lastHeard) / 3_600_000))
+              lastHeard !== undefined && effectiveNowMs - lastHeard > 2 * 3_600_000
+                ? Math.max(2, Math.floor((effectiveNowMs - lastHeard) / 3_600_000))
                 : null;
             const displayText = staleHours !== null ? `${lbl.text} · no word ${staleHours}h` : lbl.text;
             return (
@@ -984,20 +1034,35 @@ export function NightMap({
             );
           })}
 
-          {islandTags.map((tag) => (
-            <text
-              key={`island-tag-${tag.id}`}
-              x={tag.x}
-              y={tag.y}
-              textAnchor="middle"
-              fontFamily="var(--font-sans)"
-              fontWeight={600}
-              fontSize={9.5 * effectiveMetresPerPx}
-              fill="var(--map-hazard)"
-            >
-              {tag.text}
-            </text>
-          ))}
+          {islandTags.map((tag) => {
+            const fontSize = 9.5 * effectiveMetresPerPx;
+            const boxW = (tag.text.length * 5.6 + 10) * effectiveMetresPerPx;
+            const boxH = 15 * effectiveMetresPerPx;
+            return (
+              <g key={`island-tag-${tag.id}`}>
+                <rect
+                  x={tag.x - boxW * 0.5}
+                  y={tag.y - boxH + 3.5 * effectiveMetresPerPx}
+                  width={boxW}
+                  height={boxH}
+                  rx={3 * effectiveMetresPerPx}
+                  fill="var(--map-night)"
+                  fillOpacity={0.9}
+                />
+                <text
+                  x={tag.x}
+                  y={tag.y}
+                  textAnchor="middle"
+                  fontFamily="var(--font-sans)"
+                  fontWeight={600}
+                  fontSize={fontSize}
+                  fill="var(--map-hazard)"
+                >
+                  {tag.text}
+                </text>
+              </g>
+            );
+          })}
         </g>
 
         {/* Layer 4: Street-only placements (2px colored line over the road) */}
@@ -1010,6 +1075,13 @@ export function NightMap({
             const isDimmed = !isSelected && !isMatched &&
               (selectedCardId !== null || Boolean(dimmedCardIds?.has(sp.card.id)));
             const color = getStreetStrokeColor(sp.card);
+            const paint = getBuildingPaint(sp.card);
+            const isCriticalLit =
+              sp.card.status !== "resolved" &&
+              sp.card.kind === "need" &&
+              sp.card.urgency === "critical";
+            const markerSize = (isSelected ? 11 : 9) * effectiveMetresPerPx;
+            const halfMarker = markerSize * 0.5;
             return (
               <g
                 key={key}
@@ -1034,8 +1106,8 @@ export function NightMap({
                 onKeyUp={(e) => handlePlacementKeyUp(e, sp.card)}
               >
                 <circle
-                  cx={sp.midPoint[0]}
-                  cy={sp.midPoint[1]}
+                  cx={sp.anchorPoint[0]}
+                  cy={sp.anchorPoint[1]}
                   r={hitRadiusM}
                   fill="transparent"
                 />
@@ -1075,13 +1147,37 @@ export function NightMap({
                       d={d}
                       fill="none"
                       stroke={color}
-                      strokeWidth={isSelected ? 3 : 2}
+                      strokeWidth={isSelected ? 3.5 : 2.5}
                       vectorEffect="non-scaling-stroke"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
                   </g>
                 ))}
+                {(isCriticalLit || isSelected) && (
+                  <rect
+                    x={sp.anchorPoint[0] - halfMarker - 1.5 * effectiveMetresPerPx}
+                    y={sp.anchorPoint[1] - halfMarker - 1.5 * effectiveMetresPerPx}
+                    width={markerSize + 3 * effectiveMetresPerPx}
+                    height={markerSize + 3 * effectiveMetresPerPx}
+                    rx={1.5 * effectiveMetresPerPx}
+                    fill="none"
+                    stroke="var(--map-text)"
+                    strokeWidth={isSelected ? 2 : 1.5}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                )}
+                <rect
+                  x={sp.anchorPoint[0] - halfMarker}
+                  y={sp.anchorPoint[1] - halfMarker}
+                  width={markerSize}
+                  height={markerSize}
+                  rx={1.5 * effectiveMetresPerPx}
+                  fill={paint.fill}
+                  stroke={isCriticalLit ? "var(--map-night)" : isSelected ? "var(--map-text)" : paint.stroke}
+                  strokeWidth={isSelected ? 2 : 1.5}
+                  vectorEffect="non-scaling-stroke"
+                />
               </g>
             );
           })}
@@ -1531,6 +1627,12 @@ export function NightMap({
                 </svg>
               </span>
               <span>Walking stop</span>
+
+              {map.buildings.length === 0 && (
+                <span style={{ gridColumn: "1 / -1", color: "var(--map-text-2)", fontSize: "0.75rem" }}>
+                  Streets-only map (no building footprints in OpenStreetMap here)
+                </span>
+              )}
             </div>
           )}
           <button

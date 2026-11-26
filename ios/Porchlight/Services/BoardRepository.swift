@@ -52,8 +52,9 @@ final class BoardRepository {
             let streetNames = (data["streetNames"] as? [Any])?
                 .compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty } ?? []
+            let isDemo = (data["isDemo"] as? Bool) ?? false
             Task { @MainActor in
-                onMeta(BoardMeta(name: name, area: area, streetNames: streetNames))
+                onMeta(BoardMeta(name: name, area: area, streetNames: streetNames, isDemo: isDemo))
             }
         }
     }
@@ -127,6 +128,33 @@ final class BoardRepository {
             return nil
         }
         return try? HazardGraph.decodeMapV1(data: data)
+    }
+
+    func createMapBoard(
+        boardId: String,
+        name: String,
+        area: String,
+        center: MapLatLng,
+        processed: ProcessOverpassResult,
+        uid: String
+    ) async throws {
+        let boardRef = db.collection("boards").document(boardId)
+        let mapRef = boardRef.collection("map").document("v1")
+        let batch = db.batch()
+        batch.setData([
+            "name": name,
+            "area": area,
+            "center": ["lat": center.lat, "lng": center.lng],
+            "radiusM": processed.radiusM,
+            "createdBy": uid,
+            "createdAt": FieldValue.serverTimestamp(),
+            "mapVersion": 1,
+            "streetNames": processed.streetNames,
+            "source": "openstreetmap",
+            "osmFetchedAt": Int64(Date().timeIntervalSince1970 * 1000),
+        ], forDocument: boardRef)
+        batch.setData(MapBuilder.toFirestoreDictionary(processed.encoded), forDocument: mapRef)
+        try await batch.commit()
     }
 
     func subscribeCalibrationProfiles(
