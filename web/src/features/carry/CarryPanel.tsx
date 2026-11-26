@@ -24,7 +24,7 @@ import {
 import {
   createQrCameraScanner,
   encodeQrAlphanumeric,
-  isNativeBarcodeDetectorAvailable,
+  isCameraQrScanningAvailable,
   renderQrToCanvas,
 } from "../../lib/qrBridge";
 import type {
@@ -639,7 +639,7 @@ export function CarryPanel({
     decoderRef.current = new FountainDecoder();
     lastBlockAtRef.current = 0;
 
-    if (!isNativeBarcodeDetectorAvailable()) {
+    if (!isCameraQrScanningAvailable()) {
       setPictureAlert({
         kind: "camera_unsupported",
         message:

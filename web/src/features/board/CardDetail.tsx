@@ -99,7 +99,6 @@ export function CardDetail({
   const activeCard = selected.type === "card" ? selected.card : null;
 
   useEffect(() => {
-    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(id);
   }, [activeCard?.id]);

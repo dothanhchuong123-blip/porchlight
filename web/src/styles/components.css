@@ -2231,3 +2231,55 @@ button.callout-row > span:last-child {
 .compose-engine {
   transition: background-color 300ms var(--view-ease), color 300ms var(--view-ease);
 }
+
+/* ---------- Demo 1-tap sample chips ---------- */
+.compose-demo-samples {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-control);
+  background-color: var(--paper-2);
+}
+
+.compose-demo-samples__label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.compose-demo-samples__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.compose-demo-chip {
+  min-height: var(--tap-min);
+  padding: 8px 12px;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.compose-demo-chip:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+.compose-demo-chip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.compose-demo-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

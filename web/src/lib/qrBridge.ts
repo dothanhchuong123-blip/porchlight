@@ -1,3 +1,4 @@
+import jsQR from "jsqr";
 import { encodeBlock } from "./reedSolomon";
 
 const ALPHANUMERIC_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
@@ -509,6 +510,24 @@ export function isNativeBarcodeDetectorAvailable(): boolean {
   return typeof globalThis !== "undefined" && "BarcodeDetector" in globalThis;
 }
 
+export function isCameraQrScanningAvailable(): boolean {
+  return typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
+}
+
+/**
+ * Pure-JS fallback QR decoder using `jsqr` so camera scanning works in browsers
+ * without `window.BarcodeDetector` (Safari, Firefox, Windows/Linux Chrome).
+ */
+export function decodeQrFromRgba(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): string | null {
+  if (width <= 0 || height <= 0 || data.length < width * height * 4) return null;
+  const decoded = jsQR(data, width, height, { inversionAttempts: "dontInvert" });
+  return decoded?.data ?? null;
+}
+
 export function createQrCameraScanner(
   videoEl: HTMLVideoElement,
   onCode: (rawValue: string) => void,
@@ -518,6 +537,8 @@ export function createQrCameraScanner(
   let stream: MediaStream | null = null;
   let rafId = 0;
   let lastScanMs = 0;
+  let offscreenCanvas: HTMLCanvasElement | null = null;
+  let offscreenCtx: CanvasRenderingContext2D | null = null;
 
   const stop = () => {
     stopped = true;
@@ -531,16 +552,18 @@ export function createQrCameraScanner(
       }
       stream = null;
     }
+    offscreenCtx = null;
+    offscreenCanvas = null;
   };
 
-  const Ctor = (globalThis as unknown as { BarcodeDetector?: BarcodeDetectorConstructorLike })
-    .BarcodeDetector;
-  if (!Ctor || typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-    onError?.("Native QR camera scanner is unavailable in this browser.");
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    onError?.("Camera access is unavailable in this browser.");
     return { stop };
   }
 
-  const detector = new Ctor({ formats: ["qr_code"] });
+  const Ctor = (globalThis as unknown as { BarcodeDetector?: BarcodeDetectorConstructorLike })
+    .BarcodeDetector;
+  const detector = Ctor ? new Ctor({ formats: ["qr_code"] }) : null;
 
   void navigator.mediaDevices
     .getUserMedia({ video: { facingMode: "environment" }, audio: false })
@@ -555,13 +578,41 @@ export function createQrCameraScanner(
 
       const tick = async (now: number) => {
         if (stopped) return;
-        if (now - lastScanMs >= 90 && videoEl.readyState >= 2) {
+        const scanIntervalMs = detector ? 90 : 100;
+        if (now - lastScanMs >= scanIntervalMs && videoEl.readyState >= 2) {
           lastScanMs = now;
           try {
-            const barcodes = await detector.detect(videoEl);
-            for (const item of barcodes) {
-              if (item.rawValue) {
-                onCode(item.rawValue);
+            if (detector) {
+              const barcodes = await detector.detect(videoEl);
+              for (const item of barcodes) {
+                if (item.rawValue) {
+                  onCode(item.rawValue);
+                }
+              }
+            } else {
+              const vw = videoEl.videoWidth;
+              const vh = videoEl.videoHeight;
+              if (vw > 0 && vh > 0) {
+                const maxDim = 720;
+                const scale = Math.min(1, maxDim / Math.max(vw, vh));
+                const cw = Math.max(1, Math.round(vw * scale));
+                const ch = Math.max(1, Math.round(vh * scale));
+                if (!offscreenCanvas) {
+                  offscreenCanvas = document.createElement("canvas");
+                  offscreenCtx = offscreenCanvas.getContext("2d", { willReadFrequently: true });
+                }
+                if (offscreenCanvas.width !== cw || offscreenCanvas.height !== ch) {
+                  offscreenCanvas.width = cw;
+                  offscreenCanvas.height = ch;
+                }
+                if (offscreenCtx) {
+                  offscreenCtx.drawImage(videoEl, 0, 0, cw, ch);
+                  const imageData = offscreenCtx.getImageData(0, 0, cw, ch);
+                  const raw = decodeQrFromRgba(imageData.data, cw, ch);
+                  if (raw) {
+                    onCode(raw);
+                  }
+                }
               }
             }
           } catch {

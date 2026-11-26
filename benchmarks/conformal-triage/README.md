@@ -15,21 +15,20 @@ Reproducible evaluation harness for **Moonshot 11: Zero-Logit Conformal Risk Con
 
 ### Offline Deterministic Replay (`--mode=replay`)
 
-Evaluates the exact CRC threshold calibration, Risk–Coverage curve across `α ∈ {0.02, 0.05, 0.10, 0.15}`, static length-heuristic baseline (`length > 1200`), pre- vs. post-distillation coverage uplift, and signal ablation (`no_cue`, `no_quote`) across 10 50/50 calibration/held-out splits:
+Evaluates the exact CRC threshold calibration, Risk–Coverage curve across `α ∈ {0.02, 0.05, 0.10, 0.15}`, static length-heuristic baseline (`length > 1200`), pre- vs. post-distillation coverage uplift, and signal ablation (`no_cue`, `no_quote`) across 10 50/50 calibration/held-out splits using the deterministic offline CI snapshot of pre-recorded outputs in `dataset.json`:
 
 ```bash
 node benchmarks/conformal-triage/run-benchmark.ts --mode=replay
 ```
 
+Writes `results/risk_coverage.csv` and `results/summary.md`.
+
 ### Live Gemini Evaluation (`--mode=live`)
 
-Requires `GEMINI_API_KEY` in the environment to query live Gemini responses:
+Requires `GEMINI_API_KEY` in the environment. Runs all `100` notes (or `--limit=<N>`) end-to-end through the live Gemini API (`--model=gemini-3.5-flash-lite` by default) for both pre-distillation and post-distillation prompts (plus reversed-street self-probes when triggered), validates outputs with `validateStructuredOutput`, and scores the live predictions:
 
 ```bash
-GEMINI_API_KEY="..." node benchmarks/conformal-triage/run-benchmark.ts --mode=live
+GEMINI_API_KEY="..." node benchmarks/conformal-triage/run-benchmark.ts --mode=live --model=gemini-3.5-flash-lite
 ```
 
-## Outputs
-
-- `results/risk_coverage.csv`: machine-readable metrics per strategy and target `α`.
-- `results/summary.md`: human-readable summary table of held-out marginal risk, on-device coverage, cloud deferral rate, and critical recall.
+Writes `results/live_outputs.json`, `results/live_risk_coverage.csv`, and `results/live_summary.md` without overwriting the deterministic CI replay snapshot.

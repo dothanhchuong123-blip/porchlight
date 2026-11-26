@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import vectors from "../../../shared-vectors/zero-radio-vectors.json";
 import { FountainEncoder } from "./fountain";
-import { encodeQrAlphanumeric, renderQrToCanvas } from "./qrBridge";
+import { decodeQrFromRgba, encodeQrAlphanumeric, renderQrToCanvas } from "./qrBridge";
 import { hexToBytes } from "./zeroRadioLending";
 
 function fromHex(hex: string): Uint8Array {
@@ -77,5 +77,37 @@ describe("qrBridge pure-TS ISO 18004 QR Alphanumeric encoder", () => {
   it("rejects non-alphanumeric QR characters cleanly", () => {
     expect(() => encodeQrAlphanumeric("lowercase_invalid")).toThrow();
     expect(() => encodeQrAlphanumeric("")).toThrow();
+  });
+
+  it("decodes an encoded LT-Fountain QR matrix back via pure-JS decodeQrFromRgba fallback", () => {
+    const payload = fromHex(vectors.fountain.payloadHex);
+    const encoder = new FountainEncoder(payload, 0x1234);
+    const droplet = encoder.nextDroplet();
+    const matrix = encodeQrAlphanumeric(droplet.base45);
+
+    const quiet = 4;
+    const modulePx = 4;
+    const dim = (matrix.size + quiet * 2) * modulePx;
+    const rgba = new Uint8ClampedArray(dim * dim * 4);
+    rgba.fill(255); // Light background (#ffffff)
+
+    for (let r = 0; r < matrix.size; r += 1) {
+      for (let c = 0; c < matrix.size; c += 1) {
+        if (matrix.modules[r * matrix.size + c] !== 1) continue;
+        const startY = (r + quiet) * modulePx;
+        const startX = (c + quiet) * modulePx;
+        for (let dy = 0; dy < modulePx; dy += 1) {
+          for (let dx = 0; dx < modulePx; dx += 1) {
+            const idx = ((startY + dy) * dim + (startX + dx)) * 4;
+            rgba[idx] = 26;
+            rgba[idx + 1] = 24;
+            rgba[idx + 2] = 20;
+            rgba[idx + 3] = 255;
+          }
+        }
+      }
+    }
+
+    expect(decodeQrFromRgba(rgba, dim, dim)).toBe(droplet.base45);
   });
 });

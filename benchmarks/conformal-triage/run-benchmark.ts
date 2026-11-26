@@ -37,6 +37,89 @@ import type {
   StructuredCardDraft,
   Urgency,
 } from "../../web/src/lib/types.ts";
+import type { ValidationResult } from "../../web/src/lib/validator.ts";
+
+const DEFAULT_LIVE_MODEL = "gemini-3.5-flash-lite";
+const LIVE_CONCURRENCY = 3;
+
+function buildBaseStructurerSystemPrompt(physicsPromptFragment: string): string {
+  return `You split short messages from disaster-affected neighbors into 1 to 4 structured board cards inside { "items": [...] }.
+
+Rules:
+- Split distinct needs, offers, or updates into separate items (max 4). Never merge two different people or locations into one item.
+- kind: "need" if someone needs help or items, "offer" if someone can give help or items, else "info".
+- category: one of water, food, medical, power, shelter, transport, rescue, supplies, other.
+- urgency: "critical" only for immediate danger to life (trapped, cannot breathe, insulin or oxygen running out today, medical emergency). "high" for urgent needs within a day. Otherwise "normal".
+- summary: neutral, factual, max 80 characters. Do not add advice. Do not invent facts.
+- locationHint: copy only the place relevant to that item; null if none.
+- street: if Known streets are provided, pick the exact official street name from that list that matches the place (for example mapping "elm road" or "the road by the creek" to the official name, e.g. "Elm Rd" or "Bee Tree Road"); else null.
+- peopleCount: integer only if stated or clearly implied for that item; else null.
+- quote: copy the shortest exact words from the message that state this item (no rewording); null if none.
+
+Examples:
+Input: "Mrs. Lopez on Elm Rd needs her insulin kept cold, power out since Tuesday. I have a generator at 14 Oak St."
+Output: {"items":[{"kind":"need","category":"medical","urgency":"critical","summary":"Needs insulin kept cold after power outage","peopleCount":1,"locationHint":"Elm Rd","street":null,"quote":"needs her insulin kept cold"},{"kind":"offer","category":"power","urgency":"normal","summary":"Generator available to share","peopleCount":null,"locationHint":"14 Oak St","street":null,"quote":"I have a generator"}]}
+
+Input: "Bridge on the road by the creek is washed out, passable only on foot."
+Known streets: Bee Tree Road, Park Street, Whitson Avenue
+Output: {"items":[{"kind":"info","category":"transport","urgency":"high","summary":"Bridge on the road by the creek washed out, foot traffic only","peopleCount":null,"locationHint":"the road by the creek","street":"Bee Tree Road","quote":"Bridge on the road by the creek is washed out","hazard":{"blockage":"vehicle_only","quote":"washed out, passable only on foot"},"deadline":null,"supplyCapability":null}]}
+
+${physicsPromptFragment}`;
+}
+
+function buildLiveResponseSchema(typesMod: typeof import("../../web/src/lib/types.ts")) {
+  return {
+    type: "OBJECT",
+    properties: {
+      items: {
+        type: "ARRAY",
+        minItems: 1,
+        maxItems: 4,
+        items: {
+          type: "OBJECT",
+          properties: {
+            kind: { type: "STRING", enum: [...typesMod.KINDS] },
+            category: { type: "STRING", enum: [...typesMod.CATEGORIES] },
+            urgency: { type: "STRING", enum: [...typesMod.URGENCIES] },
+            summary: { type: "STRING" },
+            peopleCount: { type: "INTEGER", nullable: true },
+            locationHint: { type: "STRING", nullable: true },
+            street: { type: "STRING", nullable: true },
+            quote: { type: "STRING", nullable: true },
+            hazard: {
+              type: "OBJECT",
+              nullable: true,
+              properties: {
+                blockage: { type: "STRING", enum: [...typesMod.CARD_HAZARD_BLOCKAGES] },
+                quote: { type: "STRING" },
+              },
+            },
+            deadline: {
+              type: "OBJECT",
+              nullable: true,
+              properties: {
+                hoursRemaining: { type: "NUMBER" },
+                resourceLabel: { type: "STRING" },
+                quote: { type: "STRING" },
+              },
+            },
+            supplyCapability: {
+              type: "OBJECT",
+              nullable: true,
+              properties: {
+                item: { type: "STRING" },
+                capacityCount: { type: "INTEGER" },
+                quote: { type: "STRING" },
+              },
+            },
+          },
+          required: ["kind", "category", "urgency", "summary"],
+        },
+      },
+    },
+    required: ["items"],
+  };
+}
 
 interface GroundTruthItem {
   kind: Kind;
@@ -186,15 +269,108 @@ function evaluateDraftVsGroundTruth(
   return { loss: maxLoss, isCriticalGroundTruth, predictedCritical };
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function callLiveGeminiStructurer(
+  entry: DatasetEntry,
+  knownStreets: readonly string[],
+  systemPrompt: string,
+  responseSchema: object,
+  validateOutput: (rawJsonText: string, rawText?: string, knownStreets?: readonly string[]) => ValidationResult,
+  apiKey: string,
+  modelName: string,
+): Promise<{ items: StructuredCardDraft[]; rawTextResponse: string; warnings: string[] }> {
+  const cappedStreets = knownStreets.map((s) => s.trim()).filter(Boolean).slice(0, 80);
+  const streetBlock = cappedStreets.length > 0 ? `\nKnown streets: ${cappedStreets.join(", ")}` : "";
+  const userPrompt = `Message: """${entry.rawText.slice(0, 2000)}"""${streetBlock}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            responseSchema,
+          },
+        }),
+      });
+      if (res.status === 429 || res.status >= 500) {
+        const body = await res.text().catch(() => "");
+        lastErr = new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
+        if (attempt < 3) {
+          await sleep(600 * 2 ** attempt);
+          continue;
+        }
+        throw lastErr;
+      }
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`Live Gemini API returned HTTP ${res.status}: ${body.slice(0, 300)}`);
+      }
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+      const validated = validateOutput(text, entry.rawText, cappedStreets);
+      if (!validated.ok) {
+        return { items: [], rawTextResponse: text, warnings: [validated.reason] };
+      }
+      return { items: validated.items, rawTextResponse: text, warnings: validated.warnings };
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 3) {
+        await sleep(600 * 2 ** attempt);
+        continue;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  async function worker(): Promise<void> {
+    while (true) {
+      const idx = nextIdx;
+      nextIdx += 1;
+      if (idx >= items.length) return;
+      results[idx] = await fn(items[idx], idx);
+    }
+  }
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
 async function main(): Promise<void> {
   const modeArg = process.argv.find((arg) => arg.startsWith("--mode="));
   const mode = modeArg ? modeArg.split("=")[1] : "replay";
   if (mode !== "replay" && mode !== "live") {
     throw new Error(`Unsupported mode "${mode}". Use --mode=replay or --mode=live.`);
   }
+  const modelArg = process.argv.find((arg) => arg.startsWith("--model="));
+  const modelName = modelArg?.split("=")[1]?.trim() || DEFAULT_LIVE_MODEL;
+  const limitArg = process.argv.find((arg) => arg.startsWith("--limit="));
+  const rawLimit = limitArg ? Number(limitArg.split("=")[1]) : NaN;
 
   const conformal = await import("../../web/src/lib/conformal.ts");
   const distiller = await import("../../web/src/lib/distiller.ts");
+  const physicsExtractor = await import("../../web/src/lib/physicsExtractor.ts");
+  const typesMod = await import("../../web/src/lib/types.ts");
+  const validator = await import("../../web/src/lib/validator.ts");
 
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const datasetPath = path.join(scriptDir, "dataset.json");
@@ -204,69 +380,11 @@ async function main(): Promise<void> {
     throw new Error(`Expected 100 dataset entries, found ${dataset.entries.length}`);
   }
 
-  if (mode === "live") {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    if (!apiKey) {
-      throw new Error(
-        "GEMINI_API_KEY is required for --mode=live. Run with --mode=replay for deterministic offline CI evaluation.",
-      );
-    }
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const sample = dataset.entries[0];
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: `Classify disaster note into JSON { "items": [{ "kind", "category", "urgency", "summary", "peopleCount", "locationHint", "street", "quote" }] }.\nKnown streets: ${sample.knownStreets.join(", ")}\nNote: ${sample.rawText}`,
-              },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      throw new Error(`Live Gemini API probe returned HTTP ${res.status}`);
-    }
-    console.info(`Live Gemini probe succeeded (${res.status}) on ${sample.id}; continuing evaluation.`);
-  }
-
-  function evaluateVariant(variant: "preDistill" | "postDistill"): EvaluatedSample[] {
-    return dataset.entries.map((entry) => {
-      const pred = entry.replay[variant];
-      const fast = conformal.computeNonConformityScore(entry.rawText, pred.items, {
-        knownStreets: entry.knownStreets,
-      });
-      const useSelfProbe =
-        pred.selfProbeItems !== undefined &&
-        conformal.shouldRunSelfProbe(fast.score, entry.knownStreets.length);
-      const full = conformal.computeNonConformityScore(entry.rawText, pred.items, {
-        knownStreets: entry.knownStreets,
-        selfProbeDrafts: useSelfProbe ? pred.selfProbeItems : undefined,
-      });
-      const truth = evaluateDraftVsGroundTruth(entry, pred.items, conformal.computeTriageLoss);
-      return {
-        id: entry.id,
-        slice: entry.slice,
-        length: entry.rawText.trim().length,
-        score: full.score,
-        fastScore: fast.score,
-        quoteDeficit: full.breakdown.quoteDeficit,
-        cueDeficit: full.breakdown.cueDeficit,
-        complexityRisk: full.breakdown.complexityRisk,
-        loss: truth.loss,
-        isCriticalGroundTruth: truth.isCriticalGroundTruth,
-        predictedCritical: truth.predictedCritical,
-      };
-    });
-  }
-
-  const preSamples = evaluateVariant("preDistill");
-  const postSamples = evaluateVariant("postDistill");
+  const entryLimit =
+    Number.isFinite(rawLimit) && rawLimit >= 2
+      ? Math.min(dataset.entries.length, Math.floor(rawLimit))
+      : dataset.entries.length;
+  const activeEntries = dataset.entries.slice(0, entryLimit);
 
   const distilledPromptBlock = distiller.formatDistilledPromptBlock(
     distiller.scrubAndValidatePatches(
@@ -301,11 +419,198 @@ async function main(): Promise<void> {
     ),
   );
 
+  interface LiveVariantRecord {
+    id: string;
+    preDistill: {
+      items: StructuredCardDraft[];
+      selfProbeItems?: StructuredCardDraft[];
+      warnings: string[];
+    };
+    postDistill: {
+      items: StructuredCardDraft[];
+      selfProbeItems?: StructuredCardDraft[];
+      warnings: string[];
+    };
+  }
+
+  let preSamples: EvaluatedSample[];
+  let postSamples: EvaluatedSample[];
+
+  if (mode === "live") {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+      throw new Error(
+        "GEMINI_API_KEY is required for --mode=live. Run with --mode=replay for deterministic offline CI evaluation.",
+      );
+    }
+    const basePrompt = buildBaseStructurerSystemPrompt(physicsExtractor.PHYSICS_PROMPT_FRAGMENT);
+    const postDistillPrompt = `${basePrompt}\n\n${distilledPromptBlock}`;
+    const responseSchema = buildLiveResponseSchema(typesMod);
+    console.info(
+      `[conformal-triage] running live evaluation across ${activeEntries.length} entries using ${modelName} (concurrency=${LIVE_CONCURRENCY})...`,
+    );
+
+    const liveRecords = await mapWithConcurrency(
+      activeEntries,
+      LIVE_CONCURRENCY,
+      async (entry, idx): Promise<LiveVariantRecord> => {
+        const pre = await callLiveGeminiStructurer(
+          entry,
+          entry.knownStreets,
+          basePrompt,
+          responseSchema,
+          validator.validateStructuredOutput,
+          apiKey,
+          modelName,
+        );
+        const preFast = conformal.computeNonConformityScore(entry.rawText, pre.items, {
+          knownStreets: entry.knownStreets,
+        });
+        let preSelfProbe: StructuredCardDraft[] | undefined;
+        if (conformal.shouldRunSelfProbe(preFast.score, entry.knownStreets.length)) {
+          const probeRes = await callLiveGeminiStructurer(
+            entry,
+            [...entry.knownStreets].reverse(),
+            basePrompt,
+            responseSchema,
+            validator.validateStructuredOutput,
+            apiKey,
+            modelName,
+          );
+          preSelfProbe = probeRes.items;
+        }
+
+        const post = await callLiveGeminiStructurer(
+          entry,
+          entry.knownStreets,
+          postDistillPrompt,
+          responseSchema,
+          validator.validateStructuredOutput,
+          apiKey,
+          modelName,
+        );
+        const postFast = conformal.computeNonConformityScore(entry.rawText, post.items, {
+          knownStreets: entry.knownStreets,
+        });
+        let postSelfProbe: StructuredCardDraft[] | undefined;
+        if (conformal.shouldRunSelfProbe(postFast.score, entry.knownStreets.length)) {
+          const probeRes = await callLiveGeminiStructurer(
+            entry,
+            [...entry.knownStreets].reverse(),
+            postDistillPrompt,
+            responseSchema,
+            validator.validateStructuredOutput,
+            apiKey,
+            modelName,
+          );
+          postSelfProbe = probeRes.items;
+        }
+
+        if ((idx + 1) % 10 === 0 || idx + 1 === activeEntries.length) {
+          console.info(`[conformal-triage] live progress: ${idx + 1}/${activeEntries.length}`);
+        }
+        return {
+          id: entry.id,
+          preDistill: {
+            items: pre.items,
+            ...(preSelfProbe ? { selfProbeItems: preSelfProbe } : {}),
+            warnings: pre.warnings,
+          },
+          postDistill: {
+            items: post.items,
+            ...(postSelfProbe ? { selfProbeItems: postSelfProbe } : {}),
+            warnings: post.warnings,
+          },
+        };
+      },
+    );
+
+    const resultsDir = path.join(scriptDir, "results");
+    fs.mkdirSync(resultsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(resultsDir, "live_outputs.json"),
+      JSON.stringify(
+        {
+          model: modelName,
+          timestamp: new Date().toISOString(),
+          entryCount: activeEntries.length,
+          records: liveRecords,
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    const scoreLive = (variant: "preDistill" | "postDistill"): EvaluatedSample[] =>
+      activeEntries.map((entry, idx) => {
+        const pred = liveRecords[idx][variant];
+        const fast = conformal.computeNonConformityScore(entry.rawText, pred.items, {
+          knownStreets: entry.knownStreets,
+        });
+        const full = conformal.computeNonConformityScore(entry.rawText, pred.items, {
+          knownStreets: entry.knownStreets,
+          selfProbeDrafts: pred.selfProbeItems,
+        });
+        const truth = evaluateDraftVsGroundTruth(entry, pred.items, conformal.computeTriageLoss);
+        return {
+          id: entry.id,
+          slice: entry.slice,
+          length: entry.rawText.trim().length,
+          score: full.score,
+          fastScore: fast.score,
+          quoteDeficit: full.breakdown.quoteDeficit,
+          cueDeficit: full.breakdown.cueDeficit,
+          complexityRisk: full.breakdown.complexityRisk,
+          loss: truth.loss,
+          isCriticalGroundTruth: truth.isCriticalGroundTruth,
+          predictedCritical: truth.predictedCritical,
+        };
+      });
+
+    preSamples = scoreLive("preDistill");
+    postSamples = scoreLive("postDistill");
+  } else {
+    const evaluateVariant = (variant: "preDistill" | "postDistill"): EvaluatedSample[] =>
+      activeEntries.map((entry) => {
+        const pred = entry.replay[variant];
+        const fast = conformal.computeNonConformityScore(entry.rawText, pred.items, {
+          knownStreets: entry.knownStreets,
+        });
+        const useSelfProbe =
+          pred.selfProbeItems !== undefined &&
+          conformal.shouldRunSelfProbe(fast.score, entry.knownStreets.length);
+        const full = conformal.computeNonConformityScore(entry.rawText, pred.items, {
+          knownStreets: entry.knownStreets,
+          selfProbeDrafts: useSelfProbe ? pred.selfProbeItems : undefined,
+        });
+        const truth = evaluateDraftVsGroundTruth(entry, pred.items, conformal.computeTriageLoss);
+        return {
+          id: entry.id,
+          slice: entry.slice,
+          length: entry.rawText.trim().length,
+          score: full.score,
+          fastScore: fast.score,
+          quoteDeficit: full.breakdown.quoteDeficit,
+          cueDeficit: full.breakdown.cueDeficit,
+          complexityRisk: full.breakdown.complexityRisk,
+          loss: truth.loss,
+          isCriticalGroundTruth: truth.isCriticalGroundTruth,
+          predictedCritical: truth.predictedCritical,
+        };
+      });
+
+    preSamples = evaluateVariant("preDistill");
+    postSamples = evaluateVariant("postDistill");
+  }
+
   const alphas = [0.02, 0.05, 0.1, 0.15];
+  const nEntries = activeEntries.length;
+  const calCount = Math.floor(nEntries / 2);
   const splits: number[][] = [
-    Array.from({ length: 100 }, (_, i) => i), // canonical first-50 / last-50 split
+    Array.from({ length: nEntries }, (_, i) => i), // canonical first-half / second-half split
     ...Array.from({ length: 9 }, (_, seedIdx) =>
-      shuffledIndices(100, mulberry32(4200 + seedIdx)),
+      shuffledIndices(nEntries, mulberry32(4200 + seedIdx)),
     ),
   ];
 
@@ -322,8 +627,8 @@ async function main(): Promise<void> {
     let critRecallSum = 0;
 
     for (const order of splits) {
-      const calIdx = order.slice(0, 50);
-      const testIdx = order.slice(50, 100);
+      const calIdx = order.slice(0, calCount);
+      const testIdx = order.slice(calCount, nEntries);
       const calPairs: CalibrationPair[] = calIdx.map((idx) => ({
         score: samples[idx].score,
         loss: samples[idx].loss,
@@ -434,10 +739,13 @@ async function main(): Promise<void> {
     ].join(","),
   );
 
-  const csvPath = path.join(resultsDir, "risk_coverage.csv");
+  const csvFilename = mode === "live" ? "live_risk_coverage.csv" : "risk_coverage.csv";
+  const summaryFilename = mode === "live" ? "live_summary.md" : "summary.md";
+
+  const csvPath = path.join(resultsDir, csvFilename);
   fs.writeFileSync(csvPath, `${csvHeader}\n${csvLines.join("\n")}\n`, "utf8");
 
-  const sliceCounts = dataset.entries.reduce<Record<string, number>>((acc, e) => {
+  const sliceCounts = activeEntries.reduce<Record<string, number>>((acc, e) => {
     acc[e.slice] = (acc[e.slice] ?? 0) + 1;
     return acc;
   }, {});
@@ -449,12 +757,18 @@ async function main(): Promise<void> {
     )
     .join("\n");
 
+  const modeNote =
+    mode === "live"
+      ? `Live Gemini evaluation (\`${modelName}\`, \`${activeEntries.length}\` notes × pre/post-distillation + self-probe)`
+      : `Offline deterministic CI snapshot over pre-recorded outputs (\`${activeEntries.length}\` notes)`;
+
   const summaryMd = `# Conformal Triage Benchmark Summary (\`--mode=${mode}\`)
 
-- **Dataset:** 100 annotated crisis notes across 5 slices (${Object.entries(sliceCounts)
+- **Protocol:** ${modeNote}
+- **Dataset:** ${activeEntries.length} annotated crisis notes across 5 slices (${Object.entries(sliceCounts)
     .map(([k, v]) => `${k}=${v}`)
     .join(", ")})
-- **Evaluation Protocol:** 10 splits (first-50/last-50 canonical split + 9 deterministic random 50/50 splits)
+- **Evaluation Protocol:** 10 splits (first-half/second-half canonical split + 9 deterministic random 50/50 splits)
 - **Distilled Prompt Block Length:** ${distilledPromptBlock.length} / ${distiller.DISTILLED_PROMPT_MAX_CHARS} chars
 
 | Strategy | Target α | Mean λ | Held-out Risk | On-Device Coverage | Cloud Deferral | Critical Recall |
@@ -462,11 +776,11 @@ async function main(): Promise<void> {
 ${tableRows}
 `;
 
-  const summaryPath = path.join(resultsDir, "summary.md");
+  const summaryPath = path.join(resultsDir, summaryFilename);
   fs.writeFileSync(summaryPath, summaryMd, "utf8");
 
   console.info(
-    `[conformal-triage] mode=${mode} entries=${dataset.entries.length} splits=${splits.length} wrote ${csvPath} & ${summaryPath}`,
+    `[conformal-triage] mode=${mode} entries=${activeEntries.length} splits=${splits.length} wrote ${csvPath} & ${summaryPath}`,
   );
 }
 

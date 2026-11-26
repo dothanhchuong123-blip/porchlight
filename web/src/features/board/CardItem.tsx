@@ -20,8 +20,9 @@ export interface CardItemProps {
 }
 
 export function CardItem({
-  card, post = null, extraReports, review, selected, hovered = false, onHover, onSelect, currentUid, nowMs = Date.now(),
+  card, post = null, extraReports, review, selected, hovered = false, onHover, onSelect, currentUid, nowMs,
 }: CardItemProps) {
+  const effectiveNowMs = nowMs ?? card.clientCreatedAt;
   const label = getMarginBadge(card);
   const displayRaw = formatDisplayRawText(card.rawText || card.summary);
   const footnote = selectRowFootnote(card, {
@@ -29,7 +30,7 @@ export function CardItem({
     post,
     extraReports,
     review,
-    nowMs,
+    nowMs: effectiveNowMs,
   });
   const footnoteColorClass =
     footnote.tone === "critical"
