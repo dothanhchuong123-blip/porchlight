@@ -83,7 +83,7 @@ async function main(): Promise<void> {
       name: "Swannanoa",
       area: "Swannanoa, NC",
       center,
-      radiusM: MAP_RADIUS_M,
+      radiusM: processed.radiusM,
       createdBy: uid,
       createdAt: serverTimestamp(),
       mapVersion: 1,

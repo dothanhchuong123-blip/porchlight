@@ -1,0 +1,91 @@
+{
+  "boardIdCases": [
+    {
+      "name": "Hội An, Đường Quảng Nam area",
+      "suffix": "a1b2",
+      "expectedBoardId": "hoi-an-duong-quang-nam-area-a1b2"
+    },
+    {
+      "name": "Friedrichstraße, Berlin",
+      "suffix": "k9m2",
+      "expectedBoardId": "friedrichstrasse-berlin-k9m2"
+    },
+    {
+      "name": "Nørrebro, Sønder Ærø",
+      "suffix": "n4p8",
+      "expectedBoardId": "norrebro-sonder-aero-n4p8"
+    },
+    {
+      "name": "渋谷区 明治通り",
+      "suffix": "j7q1",
+      "expectedBoardId": "board-j7q1"
+    },
+    {
+      "name": "شارع الحمرا",
+      "suffix": "r3t5",
+      "expectedBoardId": "board-r3t5"
+    }
+  ],
+  "verifyStreetCases": [
+    {
+      "query": "Anh Duc",
+      "knownStreets": ["Đường Anh Đức", "Đường Trần Phú", "Rue de Rivoli"],
+      "expected": "Đường Anh Đức"
+    },
+    {
+      "query": "Duong Anh Duc",
+      "knownStreets": ["Đường Anh Đức", "Đường Trần Phú"],
+      "expected": "Đường Anh Đức"
+    },
+    {
+      "query": "rue de Rivoli",
+      "knownStreets": ["Rue de Rivoli", "Avenue des Champs-Élysées"],
+      "expected": "Rue de Rivoli"
+    },
+    {
+      "query": "Rivoli",
+      "knownStreets": ["Rue de Rivoli", "Avenue des Champs-Élysées"],
+      "expected": "Rue de Rivoli"
+    },
+    {
+      "query": "Calle Alcala",
+      "knownStreets": ["Calle de Alcalá", "Avenida de América"],
+      "expected": "Calle de Alcalá"
+    },
+    {
+      "query": "via nazionale",
+      "knownStreets": ["Via Nazionale", "Corso Vittorio Emanuele"],
+      "expected": "Via Nazionale"
+    },
+    {
+      "query": "Avenida Paulista",
+      "knownStreets": ["Avenida Paulista", "Rua Augusta"],
+      "expected": "Avenida Paulista"
+    },
+    {
+      "query": "Friedrichstrasse",
+      "knownStreets": ["Friedrichstraße", "Unter den Linden"],
+      "expected": "Friedrichstraße"
+    },
+    {
+      "query": "Whitson Ave.",
+      "knownStreets": ["Whitson Avenue", "Park Street"],
+      "expected": "Whitson Avenue"
+    },
+    {
+      "query": "Whitson Road",
+      "knownStreets": ["Whitson Avenue", "Park Street"],
+      "expected": null
+    },
+    {
+      "query": "明治通り",
+      "knownStreets": ["明治通り", "表参道"],
+      "expected": "明治通り"
+    },
+    {
+      "query": "Đường",
+      "knownStreets": ["Đường Anh Đức", "Đường Trần Phú"],
+      "expected": null
+    }
+  ]
+}

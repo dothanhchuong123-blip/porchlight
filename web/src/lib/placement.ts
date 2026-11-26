@@ -142,9 +142,18 @@ function clampSpan(centerM: number, halfSpanM: number, totalLengthM: number): { 
   return to >= from ? { from, to } : { from: 0, to: totalLengthM };
 }
 
-const IN_BOUNDS_LIMIT_M = 650;
+function inBoundsLimitFromMap(bounds: DecodedMap["bounds"]): number {
+  const maxExtent = Math.max(
+    Math.abs(bounds.minX),
+    Math.abs(bounds.maxX),
+    Math.abs(bounds.minY),
+    Math.abs(bounds.maxY),
+  );
+  if (!Number.isFinite(maxExtent) || maxExtent <= 0) return 650;
+  return Math.max(300, Math.min(650, maxExtent));
+}
 
-function inBoundsStreetRange(street: DecodedStreet): { start: number; end: number } {
+function inBoundsStreetRange(street: DecodedStreet, limitM: number): { start: number; end: number } {
   let minPos = Number.POSITIVE_INFINITY;
   let maxPos = Number.NEGATIVE_INFINITY;
 
@@ -156,7 +165,7 @@ function inBoundsStreetRange(street: DecodedStreet): { start: number; end: numbe
         running += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
       }
       const [x, y] = line[i];
-      if (Math.abs(x) <= IN_BOUNDS_LIMIT_M && Math.abs(y) <= IN_BOUNDS_LIMIT_M) {
+      if (Math.abs(x) <= limitM && Math.abs(y) <= limitM) {
         if (running < minPos) minPos = running;
         if (running > maxPos) maxPos = running;
       }
@@ -319,7 +328,7 @@ export function placeCard(
   }
 
   // 4. Street only: highlight middle 40% of the in-bounds street length.
-  const range = inBoundsStreetRange(matchedStreet);
+  const range = inBoundsStreetRange(matchedStreet, inBoundsLimitFromMap(map.bounds));
   const span = range.end - range.start;
   return {
     kind: "street",

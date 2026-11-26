@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import streetVectors from "../../../shared-vectors/street-matching-vectors.json";
 import {
   clampCardDraft,
   verifyQuote,
@@ -239,6 +240,12 @@ describe("verifyStreet abbreviations", () => {
   it("still rejects a different street or a bare name", () => {
     expect(verifyStreet("Whitson Road", streets)).toBeNull();
     expect(verifyStreet("Oak St", streets)).toBeNull();
+  });
+
+  it("matches shared multilingual street vectors", () => {
+    for (const c of streetVectors.verifyStreetCases) {
+      expect(verifyStreet(c.query, c.knownStreets)).toBe(c.expected);
+    }
   });
 });
 

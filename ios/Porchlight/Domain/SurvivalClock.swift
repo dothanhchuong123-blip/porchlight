@@ -19,6 +19,72 @@ enum SurvivalClock {
     static let msPerHour: Int64 = 3_600_000
     static let imminentWindowMs: Int64 = 2 * 3_600_000
     static let secondCheckMultiplier = 1.15
+    static let demoBoardId = "swannanoa-demo"
+    static let demoSeededDeadlineOffsetsMs: [String: Int64] = [
+        "seed-v2-insulin-past_0": -25 * msPerMinute,
+        "seed-v2-oxygen-imminent_0": 90 * msPerMinute,
+        "seed-v2-formula-window_0": 5 * msPerHour,
+        "seed-v2-propane-far_0": 18 * msPerHour,
+    ]
+
+    static func rebaseDemoDeadlines(boardId: String, cards: [CardDoc], anchorNowMs: Int64, isDemoBoard: Bool = false) -> [CardDoc] {
+        guard isDemoBoard || boardId == demoBoardId else { return cards }
+        return cards.map { card in
+            guard card.status != .resolved,
+                  let deadline = card.deadline,
+                  let offsetMs = demoSeededDeadlineOffsetsMs[card.id] else {
+                return card
+            }
+            return CardDoc(
+                id: card.id,
+                postId: card.postId,
+                rawText: card.rawText,
+                kind: card.kind,
+                category: card.category,
+                urgency: card.urgency,
+                summary: card.summary,
+                peopleCount: card.peopleCount,
+                locationHint: card.locationHint,
+                street: card.street,
+                duplicateOf: card.duplicateOf,
+                geo: card.geo,
+                status: card.status,
+                aiSource: card.aiSource,
+                routeCode: card.routeCode,
+                routeReason: card.routeReason,
+                fallbackReason: card.fallbackReason,
+                latencyMs: card.latencyMs,
+                modelVersion: card.modelVersion,
+                authorUid: card.authorUid,
+                authorName: card.authorName,
+                clientCreatedAt: card.clientCreatedAt,
+                createdAtMs: card.createdAtMs,
+                hasPendingWrites: card.hasPendingWrites,
+                authorKey: card.authorKey,
+                sig: card.sig,
+                relayedBy: card.relayedBy,
+                relayedByName: card.relayedByName,
+                relayHops: card.relayHops,
+                statusUpdatedAt: card.statusUpdatedAt,
+                sortedByName: card.sortedByName,
+                sortedByKey: card.sortedByKey,
+                sortedBySig: card.sortedBySig,
+                conformalScore: card.conformalScore,
+                conformalThreshold: card.conformalThreshold,
+                needsSecondCheck: card.needsSecondCheck,
+                deferredFromOnDevice: card.deferredFromOnDevice,
+                calibrationProfileVersion: card.calibrationProfileVersion,
+                hazard: card.hazard,
+                deadline: CardDeadline(
+                    hoursRemaining: deadline.hoursRemaining,
+                    deadlineAtMs: anchorNowMs + offsetMs,
+                    resourceLabel: deadline.resourceLabel,
+                    quote: deadline.quote
+                ),
+                supplyCapability: card.supplyCapability
+            )
+        }
+    }
 
     static func baseUrgencyScore(_ urgency: CardUrgency) -> Double {
         switch urgency {

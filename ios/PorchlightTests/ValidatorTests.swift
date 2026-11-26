@@ -209,6 +209,31 @@ final class ValidatorTests: XCTestCase {
         XCTAssertNil(Validator.verifyStreet("Oak St", knownStreets: streets))
     }
 
+    private struct StreetVectorFile: Decodable {
+        struct VerifyCase: Decodable {
+            let query: String
+            let knownStreets: [String]
+            let expected: String?
+        }
+        let verifyStreetCases: [VerifyCase]
+    }
+
+    func testSharedMultilingualStreetVectors() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("shared-vectors/street-matching-vectors.json")
+        let vectors = try JSONDecoder().decode(StreetVectorFile.self, from: Data(contentsOf: url))
+        for item in vectors.verifyStreetCases {
+            XCTAssertEqual(
+                Validator.verifyStreet(item.query, knownStreets: item.knownStreets),
+                item.expected,
+                "Failed for query: \(item.query)"
+            )
+        }
+    }
+
     func testFormatPlaceMatchesWeb() {
         XCTAssertEqual(DisplayHelpers.formatPlace(locationHint: "100 whitson", street: "Whitson Avenue"), "100 Whitson Avenue")
         XCTAssertEqual(DisplayHelpers.formatPlace(locationHint: "the road by the creek", street: "Bee Tree Road"), "Bee Tree Road")

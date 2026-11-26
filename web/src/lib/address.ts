@@ -1,20 +1,103 @@
+import { foldLatinAccents } from "./textNormalize.ts";
+
 const SUFFIX_EXPANSIONS: Record<string, string> = {
   rd: "road",
   st: "street",
+  str: "street",
   ln: "lane",
   ct: "court",
   dr: "drive",
   ave: "avenue",
   av: "avenue",
+  avda: "avenida",
   blvd: "boulevard",
+  bd: "boulevard",
   hwy: "highway",
   pl: "place",
   cir: "circle",
   ter: "terrace",
   pkwy: "parkway",
+  trl: "trail",
+  tr: "trail",
 };
 
-const SUFFIX_CANONICAL = new Set(Object.values(SUFFIX_EXPANSIONS));
+const STREET_TYPE_TOKENS = new Set([
+  // English
+  "road",
+  "street",
+  "lane",
+  "court",
+  "drive",
+  "avenue",
+  "boulevard",
+  "highway",
+  "place",
+  "circle",
+  "terrace",
+  "parkway",
+  "trail",
+  "way",
+  // Vietnamese
+  "duong",
+  "pho",
+  "hem",
+  "ngo",
+  "ql",
+  // French
+  "rue",
+  "impasse",
+  "allee",
+  "chemin",
+  "cours",
+  "quai",
+  "passage",
+  "square",
+  "route",
+  // Spanish / Portuguese
+  "calle",
+  "avenida",
+  "rua",
+  "paseo",
+  "plaza",
+  "carrer",
+  "camino",
+  "travessa",
+  "estrada",
+  // Italian
+  "via",
+  "viale",
+  "corso",
+  "piazza",
+  "vicolo",
+  "largo",
+  "strada",
+  // German
+  "strasse",
+  "weg",
+  "platz",
+  "gasse",
+  "ring",
+]);
+
+const STREET_CONNECTORS = new Set([
+  "de",
+  "du",
+  "des",
+  "la",
+  "le",
+  "les",
+  "del",
+  "della",
+  "di",
+  "da",
+  "do",
+  "dos",
+  "das",
+  "van",
+  "von",
+  "d",
+  "l",
+]);
 
 const DIRECTION_EXPANSIONS: Record<string, string> = {
   n: "north",
@@ -26,6 +109,7 @@ const DIRECTION_EXPANSIONS: Record<string, string> = {
 const DIRECTION_CANONICAL = new Set(Object.values(DIRECTION_EXPANSIONS));
 
 const ORDINAL_RE = /^\d+(?:st|nd|rd|th)\b/i;
+const TRAILING_NUM_ROUTE_PREFIX_RE = /\b(?:highway|hwy|route|rt|us|nc|sr|cr|interstate|ql|i)$/i;
 
 export interface ParsedAddress {
   number: number | null;
@@ -34,14 +118,14 @@ export interface ParsedAddress {
 }
 
 /**
- * Lower-cases a street name, strips punctuation, and expands standard
- * street suffixes and compass directions into canonical token form.
+ * Accent-folds Latin characters, lower-cases, strips punctuation (preserving Unicode letters/digits),
+ * and expands standard street abbreviations and compass directions.
  */
 export function normalizeStreetName(name: string): string {
-  const cleaned = name
+  const cleaned = foldLatinAccents(name)
     .toLowerCase()
     .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
   if (!cleaned) return "";
 
@@ -53,6 +137,30 @@ export function normalizeStreetName(name: string): string {
   });
 
   return expanded.join(" ");
+}
+
+export function getStreetTypeToken(tokens: readonly string[]): string | null {
+  if (tokens.length === 0) return null;
+  const last = tokens[tokens.length - 1];
+  if (STREET_TYPE_TOKENS.has(last)) return last;
+  const first = tokens[0];
+  if (STREET_TYPE_TOKENS.has(first)) return first;
+  return null;
+}
+
+export function extractStreetCoreTokens(tokens: readonly string[]): string[] {
+  let start = 0;
+  let end = tokens.length;
+  while (start < end && (STREET_TYPE_TOKENS.has(tokens[start]) || DIRECTION_CANONICAL.has(tokens[start]))) {
+    start += 1;
+  }
+  while (end > start && (STREET_TYPE_TOKENS.has(tokens[end - 1]) || DIRECTION_CANONICAL.has(tokens[end - 1]))) {
+    end -= 1;
+  }
+  const sliced = tokens.slice(start, end);
+  if (sliced.length === 0) return [];
+  const filtered = sliced.filter((t) => !STREET_CONNECTORS.has(t));
+  return filtered.length > 0 ? filtered : sliced;
 }
 
 function cleanStreetPhrase(raw: string): string | null {
@@ -83,7 +191,7 @@ function cleanStreetPhrase(raw: string): string | null {
 
   if (!text) return null;
   // Reject bare numbers or lone punctuation after stripping.
-  if (/^\d+[a-z]?$/i.test(text)) return null;
+  if (/^\d+\p{L}?$/iu.test(text)) return null;
   return text;
 }
 
@@ -148,20 +256,32 @@ export function parseAddress(locationHint: string | null | undefined): ParsedAdd
     }
   }
 
+  const cleanedPhrase = cleanStreetPhrase(trimmed);
+  if (cleanedPhrase) {
+    const trailingMatch = cleanedPhrase.match(/^(.+?)\s+(\d{1,6})(?:-?([A-Za-z]))?$/);
+    if (trailingMatch) {
+      const prefix = trailingMatch[1]?.trim() ?? "";
+      const num = Number.parseInt(trailingMatch[2] ?? "", 10);
+      if (
+        prefix &&
+        Number.isFinite(num) &&
+        num > 0 &&
+        !TRAILING_NUM_ROUTE_PREFIX_RE.test(prefix)
+      ) {
+        return {
+          number: num,
+          unit: trailingMatch[3] ? trailingMatch[3].toUpperCase() : null,
+          streetText: prefix,
+        };
+      }
+    }
+  }
+
   return {
     number: null,
     unit: null,
-    streetText: cleanStreetPhrase(trimmed),
+    streetText: cleanedPhrase,
   };
-}
-
-function getSuffixToken(tokens: readonly string[]): string | null {
-  for (let i = tokens.length - 1; i >= 0; i -= 1) {
-    if (SUFFIX_CANONICAL.has(tokens[i])) {
-      return tokens[i];
-    }
-  }
-  return null;
 }
 
 function tokenOverlap(aTokens: readonly string[], bTokens: readonly string[]): number {
@@ -173,7 +293,11 @@ function tokenOverlap(aTokens: readonly string[], bTokens: readonly string[]): n
   for (const tok of aSet) {
     if (bSet.has(tok)) {
       shared += 1;
-      if (!SUFFIX_CANONICAL.has(tok) && !DIRECTION_CANONICAL.has(tok)) {
+      if (
+        !STREET_TYPE_TOKENS.has(tok) &&
+        !DIRECTION_CANONICAL.has(tok) &&
+        !STREET_CONNECTORS.has(tok)
+      ) {
         sharedCore += 1;
       }
     }
@@ -183,8 +307,9 @@ function tokenOverlap(aTokens: readonly string[], bTokens: readonly string[]): n
 }
 
 /**
- * Matches a parsed street string against map streets using normalized token overlap >= 0.6,
- * breaking ties by exact suffix match.
+ * Matches a parsed street string against map streets using accent-insensitive normalized token
+ * or core-token overlap (tolerant of prefix or suffix street types such as "Đường" or "Rue"),
+ * breaking ties by exact street-type match.
  */
 export function matchStreet<T extends { normalizedKey: string }>(
   streetText: string | null | undefined,
@@ -196,36 +321,44 @@ export function matchStreet<T extends { normalizedKey: string }>(
 
   const queryTokens = queryNorm.split(" ").filter(Boolean);
   if (queryTokens.length === 0) return null;
-  const querySuffix = getSuffixToken(queryTokens);
+  const queryType = getStreetTypeToken(queryTokens);
+  const queryCore = extractStreetCoreTokens(queryTokens);
 
   let best: T | null = null;
   let bestScore = 0;
-  let bestExactSuffix = false;
+  let bestExactType = false;
   let bestExactKey = false;
   let bestLenDiff = Number.POSITIVE_INFINITY;
 
   for (const street of streets) {
     if (!street.normalizedKey) continue;
-    const candidateTokens = street.normalizedKey.split(" ").filter(Boolean);
-    const score = tokenOverlap(queryTokens, candidateTokens);
-    if (score < 0.6) continue;
+    const candTokens = normalizeStreetName(street.normalizedKey).split(" ").filter(Boolean);
+    const fullScore = tokenOverlap(queryTokens, candTokens);
+    const candCore = extractStreetCoreTokens(candTokens);
+    const coreScore =
+      queryCore.length > 0 && candCore.length > 0 ? tokenOverlap(queryCore, candCore) : 0;
 
-    const candidateSuffix = getSuffixToken(candidateTokens);
-    const exactSuffix = querySuffix !== null && candidateSuffix === querySuffix;
-    const exactKey = street.normalizedKey === queryNorm;
-    const lenDiff = Math.abs(candidateTokens.length - queryTokens.length);
+    const passesFull = fullScore >= 0.6;
+    const passesCore = coreScore >= 0.8;
+    if (!passesFull && !passesCore) continue;
+
+    const score = Math.max(fullScore, coreScore * 0.99);
+    const candType = getStreetTypeToken(candTokens);
+    const exactType = queryType !== null && candType === queryType;
+    const exactKey = normalizeStreetName(street.normalizedKey) === queryNorm;
+    const lenDiff = Math.abs(candTokens.length - queryTokens.length);
 
     const isBetter =
       score > bestScore + 1e-9 ||
       (Math.abs(score - bestScore) <= 1e-9 &&
         ((exactKey && !bestExactKey) ||
-          (exactKey === bestExactKey && exactSuffix && !bestExactSuffix) ||
-          (exactKey === bestExactKey && exactSuffix === bestExactSuffix && lenDiff < bestLenDiff)));
+          (exactKey === bestExactKey && exactType && !bestExactType) ||
+          (exactKey === bestExactKey && exactType === bestExactType && lenDiff < bestLenDiff)));
 
     if (isBetter) {
       best = street;
       bestScore = score;
-      bestExactSuffix = exactSuffix;
+      bestExactType = exactType;
       bestExactKey = exactKey;
       bestLenDiff = lenDiff;
     }

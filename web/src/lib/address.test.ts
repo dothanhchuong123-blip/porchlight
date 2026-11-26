@@ -115,4 +115,38 @@ describe("matchStreet", () => {
     expect(matchStreet("Road", streets)).toBeNull();
     expect(matchStreet(null, streets)).toBeNull();
   });
+
+  it("matches multilingual and accent-folded street names with prefix types", () => {
+    const intlStreets = [
+      { id: "v1", name: "Đường Anh Đức", normalizedKey: normalizeStreetName("Đường Anh Đức") },
+      { id: "f1", name: "Rue de Rivoli", normalizedKey: normalizeStreetName("Rue de Rivoli") },
+      { id: "s1", name: "Calle de Alcalá", normalizedKey: normalizeStreetName("Calle de Alcalá") },
+      { id: "i1", name: "Via Nazionale", normalizedKey: normalizeStreetName("Via Nazionale") },
+      { id: "g1", name: "Friedrichstraße", normalizedKey: normalizeStreetName("Friedrichstraße") },
+      { id: "j1", name: "明治通り", normalizedKey: normalizeStreetName("明治通り") },
+    ];
+
+    expect(matchStreet("Anh Duc", intlStreets)?.id).toBe("v1");
+    expect(matchStreet("Duong Anh Duc", intlStreets)?.id).toBe("v1");
+    expect(matchStreet("rue de Rivoli", intlStreets)?.id).toBe("f1");
+    expect(matchStreet("Rivoli", intlStreets)?.id).toBe("f1");
+    expect(matchStreet("Calle Alcala", intlStreets)?.id).toBe("s1");
+    expect(matchStreet("Nazionale", intlStreets)?.id).toBe("i1");
+    expect(matchStreet("Friedrichstrasse", intlStreets)?.id).toBe("g1");
+    expect(matchStreet("明治通り", intlStreets)?.id).toBe("j1");
+    expect(matchStreet("Đường", intlStreets)).toBeNull();
+  });
+
+  it("parses trailing house numbers in European/Vietnamese addresses", () => {
+    expect(parseAddress("Rue de Rivoli 22")).toEqual({
+      number: 22,
+      unit: null,
+      streetText: "Rue de Rivoli",
+    });
+    expect(parseAddress("Old US 70")).toEqual({
+      number: null,
+      unit: null,
+      streetText: "Old US 70",
+    });
+  });
 });

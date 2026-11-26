@@ -1,3 +1,4 @@
+import { extractStreetCoreTokens, getStreetTypeToken, normalizeStreetName as normalizeAddressStreetName } from "./address";
 import { extractValidatedPhysics } from "./physicsExtractor";
 import {
   CATEGORIES,
@@ -82,32 +83,9 @@ export function normalizePeopleCount(raw: unknown): number | null {
   return Math.min(rounded, MAX_PEOPLE_COUNT);
 }
 
-const STREET_SUFFIXES: Record<string, string> = {
-  ave: "avenue", av: "avenue", avenue: "avenue",
-  st: "street", str: "street", street: "street",
-  rd: "road", road: "road",
-  dr: "drive", drive: "drive",
-  ln: "lane", lane: "lane",
-  ct: "court", court: "court",
-  pl: "place", place: "place",
-  blvd: "boulevard", boulevard: "boulevard",
-  hwy: "highway", highway: "highway",
-  cir: "circle", circle: "circle",
-  trl: "trail", tr: "trail", trail: "trail",
-  pkwy: "parkway", parkway: "parkway",
-  ter: "terrace", terrace: "terrace",
-  way: "way",
-};
-
-/** Lowercase, drop punctuation, and expand a trailing street-type abbreviation ("Whitson Ave." -> "whitson avenue"). */
+/** Accent-folds, lowercases, drops punctuation, and expands street-type abbreviations ("Whitson Ave." -> "whitson avenue"). */
 export function normalizeStreetName(raw: string): string {
-  const words = raw.toLowerCase().replace(/[.,]/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  if (words.length > 1) {
-    const last = words[words.length - 1];
-    const expanded = STREET_SUFFIXES[last];
-    if (expanded) words[words.length - 1] = expanded;
-  }
-  return words.join(" ");
+  return normalizeAddressStreetName(raw);
 }
 
 /** Returns the official street name from knownStreets that the model's answer refers to, or null. */
@@ -120,13 +98,39 @@ export function verifyStreet(
   }
   const needle = normalizeStreetName(raw);
   if (!needle) return null;
+
   for (const street of knownStreets) {
     const clean = street.trim();
     if (clean && normalizeStreetName(clean) === needle) {
       return clean;
     }
   }
-  return null;
+
+  const needleTokens = needle.split(" ").filter(Boolean);
+  const needleType = getStreetTypeToken(needleTokens);
+  const needleCore = extractStreetCoreTokens(needleTokens);
+  if (needleCore.length === 0) return null;
+  const needleCoreKey = needleCore.join(" ");
+
+  let matched: string | null = null;
+  for (const street of knownStreets) {
+    const clean = street.trim();
+    if (!clean) continue;
+    const candTokens = normalizeStreetName(clean).split(" ").filter(Boolean);
+    const candType = getStreetTypeToken(candTokens);
+    const candCore = extractStreetCoreTokens(candTokens);
+    if (candCore.join(" ") !== needleCoreKey) continue;
+    if (needleType && candType && needleType !== candType) continue;
+    if (matched !== null) {
+      // Ambiguous if multiple streets share the exact same core without matching type
+      if (needleType && candType === needleType) {
+        matched = clean;
+      }
+      continue;
+    }
+    matched = clean;
+  }
+  return matched;
 }
 
 export function clampCardDraft(

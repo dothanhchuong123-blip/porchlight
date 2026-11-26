@@ -1342,14 +1342,22 @@ enum HazardGraph {
 
     /// Places a card on a house building or street polyline in `map` from its normalized street and location hint.
     static func placeCard(_ card: CardDoc, map: DecodedNeighborhoodMap) -> MapPlacement {
-        let rawStreet = (card.street ?? card.locationHint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !rawStreet.isEmpty else { return .unplaced }
+        let namedStreets = map.streets.filter { !$0.unnamed && !$0.name.isEmpty }
+        let pool = namedStreets.isEmpty ? map.streets : namedStreets
 
-        let lowered = rawStreet.lowercased()
-        let matchedStreet = map.streets.first { street in
-            street.name.lowercased() == lowered ||
-                street.normalizedKey == lowered ||
-                lowered.contains(street.name.lowercased())
+        var matchedStreet: DecodedStreet?
+        if let rawStreet = card.street?.trimmingCharacters(in: .whitespacesAndNewlines), !rawStreet.isEmpty {
+            let norm = Validator.normalizeStreetName(rawStreet)
+            matchedStreet = pool.first { Validator.normalizeStreetName($0.name) == norm }
+                ?? Validator.matchStreet(rawStreet, in: pool) { $0.normalizedKey.isEmpty ? $0.name : $0.normalizedKey }
+        }
+        if matchedStreet == nil, let rawHint = card.locationHint?.trimmingCharacters(in: .whitespacesAndNewlines), !rawHint.isEmpty {
+            // Strip leading house number or prepositions before matching street phrase.
+            let stripped = rawHint
+                .replacingOccurrences(of: #"^(?:at|on|along)\s+(?:the\s+)?"#, with: "", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: #"^\d{1,6}[A-Za-z]?\s+"#, with: "", options: .regularExpression)
+            matchedStreet = Validator.matchStreet(stripped, in: pool) { $0.normalizedKey.isEmpty ? $0.name : $0.normalizedKey }
+                ?? Validator.matchStreet(rawHint, in: pool) { $0.normalizedKey.isEmpty ? $0.name : $0.normalizedKey }
         }
         guard let street = matchedStreet else { return .unplaced }
 
@@ -1362,6 +1370,7 @@ enum HazardGraph {
             }
         }
 
-        return .street(streetId: street.id, from: 0, to: street.totalLengthM)
+        let spanLen = street.totalLengthM
+        return .street(streetId: street.id, from: spanLen * 0.3, to: spanLen * 0.7)
     }
 }

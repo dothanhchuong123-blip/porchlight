@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import mapEncodeFixture from "../../../shared-vectors/map-encode-fixture.json";
 import swannanoaFixtureRaw from "./__fixtures__/swannanoa-overpass.json";
+import { buildBoardId } from "./geocoder.ts";
 import {
   buildOverpassQuery,
   decodeCoords,
   decodeMapV1,
   encodeCoords,
+  fetchOverpassMap,
   MAX_MAP_BYTES,
+  MIN_MAP_RADIUS_M,
   pointInPolygon,
   processOverpassData,
   projectLatLng,
@@ -13,6 +17,9 @@ import {
   unprojectXY,
   type OverpassResponse,
 } from "./mapdata.ts";
+import { placeCard } from "./placement.ts";
+import type { CardDoc } from "./types.ts";
+import { verifyStreet } from "./validator.ts";
 
 const SWANNANOA_CENTER = { lat: 35.6010, lng: -82.3985 };
 
@@ -156,5 +163,208 @@ describe("processOverpassData on Swannanoa fixture", () => {
     const result = processOverpassData({ elements }, SWANNANOA_CENTER);
     expect(result.serializedBytes).toBeLessThan(MAX_MAP_BYTES);
     expect(result.encoded.buildings.length).toBe(0);
+  });
+
+  it("caps buildings nearest center and shrinks radius for huge dense city fixtures to stay <= 700 KB", () => {
+    const elements: OverpassResponse["elements"] = [];
+    // 40 dense streets
+    for (let s = 0; s < 40; s += 1) {
+      const offset = -0.0045 + s * 0.00022;
+      elements.push({
+        type: "way",
+        id: 100 + s,
+        tags: { highway: s % 5 === 0 ? "service" : "residential", name: s % 5 === 0 ? "" : `Rue ${s}` },
+        geometry: [
+          { lat: 48.8566 + offset, lon: 2.3522 - 0.006 },
+          { lat: 48.8566 + offset, lon: 2.3522 + 0.006 },
+        ],
+      });
+    }
+    // 4500 multi-vertex buildings (~12x12m each, > 40 m2) exceeding 1.5 MB uncompressed
+    for (let i = 0; i < 4500; i += 1) {
+      const row = Math.floor(i / 68);
+      const col = i % 68;
+      const lat = 48.8515 + row * 0.00016;
+      const lon = 2.345 + col * 0.00021;
+      const pts = [];
+      for (let v = 0; v < 8; v += 1) {
+        const ang = (v / 8) * Math.PI * 2;
+        pts.push({
+          lat: lat + Math.sin(ang) * 0.00006,
+          lon: lon + Math.cos(ang) * 0.00008,
+        });
+      }
+      pts.push(pts[0]);
+      elements.push({
+        type: "way",
+        id: 10_000 + i,
+        tags: { building: "apartments", "addr:housenumber": String((i % 200) + 1) },
+        geometry: pts,
+      });
+    }
+
+    const result = processOverpassData({ elements }, { lat: 48.8566, lng: 2.3522 });
+    expect(result.serializedBytes).toBeLessThanOrEqual(MAX_MAP_BYTES);
+    expect(result.radiusM).toBeGreaterThanOrEqual(MIN_MAP_RADIUS_M);
+    expect(result.radiusM).toBeLessThanOrEqual(600);
+    // Kept buildings must stay near center
+    for (const b of result.encoded.buildings) {
+      expect(Math.hypot(b.cx, b.cy)).toBeLessThanOrEqual(result.radiusM * 1.05 + 1);
+    }
+  });
+
+  it("matches shared cross-platform map-encode-fixture.json exactly", () => {
+    const result = processOverpassData(
+      mapEncodeFixture.osm as unknown as OverpassResponse,
+      mapEncodeFixture.center,
+    );
+    expect(result.encoded).toEqual(mapEncodeFixture.expected);
+    expect(result.streetNames).toEqual(mapEncodeFixture.expectedStreetNames);
+    expect(result.radiusM).toBe(mapEncodeFixture.expectedRadiusM);
+  });
+});
+
+describe("fetchOverpassMap", () => {
+  it("retries on 502 and falls back to mirror endpoint", async () => {
+    const calledUrls: string[] = [];
+    const progressMessages: string[] = [];
+    let callIdx = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      calledUrls.push(String(url));
+      callIdx += 1;
+      if (callIdx === 1) {
+        return new Response("Bad Gateway", { status: 502 });
+      }
+      return new Response(JSON.stringify({ elements: [{ type: "way", id: 1 }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const data = await fetchOverpassMap(SWANNANOA_CENTER, 600, undefined, {
+      endpoints: ["https://primary.example/api", "https://mirror.example/api"],
+      retryDelaysMs: [1, 1],
+      fetchFn: fetchMock as unknown as typeof fetch,
+      onProgress: (msg) => progressMessages.push(msg),
+    });
+
+    expect(data.elements).toHaveLength(1);
+    expect(calledUrls).toEqual(["https://primary.example/api", "https://mirror.example/api"]);
+    expect(progressMessages.length).toBeGreaterThan(0);
+  });
+
+  it("respects AbortSignal during retry backoff", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn(async () => new Response("Service Unavailable", { status: 503 }));
+
+    const promise = fetchOverpassMap(SWANNANOA_CENTER, 600, controller.signal, {
+      endpoints: ["https://primary.example/api", "https://mirror.example/api"],
+      retryDelaysMs: [5000, 5000],
+      fetchFn: fetchMock as unknown as typeof fetch,
+    });
+
+    setTimeout(() => controller.abort(), 15);
+    await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("global board pipelines (Paradise, dense city, non-English)", () => {
+  it("builds valid board IDs, <=700 KB maps, street matches, and placements across scenarios", () => {
+    const scenarios = [
+      {
+        label: "Paradise, CA",
+        boardName: "Paradise, Pearson Rd area",
+        expectedIdPrefix: "paradise-pearson-rd-area-",
+        center: { lat: 39.7596, lng: -121.6219 },
+        streetName: "Pearson Road",
+        noteQuery: "Pearson Rd",
+        withBuildings: true,
+      },
+      {
+        label: "Paris Le Marais",
+        boardName: "Paris, Rue de Rivoli area",
+        expectedIdPrefix: "paris-rue-de-rivoli-area-",
+        center: { lat: 48.8566, lng: 2.3579 },
+        streetName: "Rue de Rivoli",
+        noteQuery: "rue de Rivoli",
+        withBuildings: true,
+      },
+      {
+        label: "Hội An",
+        boardName: "Hội An, Đường Anh Đức area",
+        expectedIdPrefix: "hoi-an-duong-anh-duc-area-",
+        center: { lat: 15.8801, lng: 108.338 },
+        streetName: "Đường Anh Đức",
+        noteQuery: "Anh Duc",
+        withBuildings: false,
+      },
+    ];
+
+    for (const sc of scenarios) {
+      const id = buildBoardId(sc.boardName, "a1b2");
+      expect(id).toBe(`${sc.expectedIdPrefix}a1b2`);
+
+      const elements: OverpassResponse["elements"] = [
+        {
+          type: "way",
+          id: 10,
+          tags: { highway: "residential", name: sc.streetName },
+          geometry: [
+            { lat: sc.center.lat, lon: sc.center.lng - 0.0015 },
+            { lat: sc.center.lat, lon: sc.center.lng + 0.0015 },
+          ],
+        },
+      ];
+      if (sc.withBuildings) {
+        elements.push({
+          type: "way",
+          id: 20,
+          tags: { building: "yes", "addr:street": sc.streetName, "addr:housenumber": "12" },
+          geometry: [
+            { lat: sc.center.lat + 0.0001, lon: sc.center.lng - 0.0001 },
+            { lat: sc.center.lat + 0.0001, lon: sc.center.lng + 0.0001 },
+            { lat: sc.center.lat + 0.00025, lon: sc.center.lng + 0.0001 },
+            { lat: sc.center.lat + 0.00025, lon: sc.center.lng - 0.0001 },
+            { lat: sc.center.lat + 0.0001, lon: sc.center.lng - 0.0001 },
+          ],
+        });
+      }
+
+      const processed = processOverpassData({ elements }, sc.center);
+      expect(processed.serializedBytes).toBeLessThanOrEqual(MAX_MAP_BYTES);
+
+      const decoded = decodeMapV1(processed.encoded);
+      const matched = verifyStreet(sc.noteQuery, processed.streetNames);
+      expect(matched).toBe(sc.streetName);
+
+      const card: CardDoc = {
+        id: "c-1",
+        postId: "p-1",
+        kind: "need",
+        category: "water",
+        urgency: "high",
+        peopleCount: 1,
+        street: matched,
+        locationHint: sc.withBuildings ? `12 ${sc.streetName}` : sc.streetName,
+        summary: "Need water",
+        status: "open",
+        aiSource: "cloud",
+        routeCode: "remote_config_force_cloud",
+        routeReason: "Cloud test",
+        fallbackReason: null,
+        latencyMs: 100,
+        modelVersion: "test",
+        rawText: `Need water on ${sc.noteQuery}`,
+        authorUid: "u-1",
+        authorName: "Neighbor",
+        clientCreatedAt: 1_700_000_000_000,
+        createdAtMs: 1_700_000_000_000,
+        hasPendingWrites: false,
+        statusUpdatedAt: 1_700_000_000_000,
+      };
+      const placement = placeCard(card, decoded);
+      expect(placement.kind).toBe(sc.withBuildings ? "house" : "street");
+    }
   });
 });

@@ -1,3 +1,5 @@
+import { foldLatinAccents } from "./textNormalize.ts";
+
 export interface NominatimAddressParts {
   road?: string;
   neighbourhood?: string;
@@ -58,7 +60,7 @@ export function formatSuggestedBoardName(place: NominatimPlace): string {
 }
 
 export function buildBoardId(name: string, randomSuffix?: string): string {
-  const slug = name
+  const slug = foldLatinAccents(name)
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -87,11 +89,14 @@ export async function geocodeAddress(query: string): Promise<GeocodedPlace> {
   }
 
   const url = `${NOMINATIM_BASE}/search?format=jsonv2&limit=1&addressdetails=1&q=${encodeURIComponent(trimmed)}`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (typeof window === "undefined") {
+    headers["User-Agent"] = "Porchlight/1.0";
+  }
+
   let res: Response;
   try {
-    res = await fetch(url, {
-      headers: { Accept: "application/json" },
-    });
+    res = await fetch(url, { headers });
   } catch {
     throw new Error("Couldn't look up that address right now. Check your signal and try again.");
   }
@@ -125,10 +130,12 @@ export async function geocodeAddress(query: string): Promise<GeocodedPlace> {
  */
 export async function reverseGeocodePlace(lat: number, lng: number): Promise<string> {
   const url = `${NOMINATIM_BASE}/reverse?format=jsonv2&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}&addressdetails=1`;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (typeof window === "undefined") {
+    headers["User-Agent"] = "Porchlight/1.0";
+  }
   try {
-    const res = await fetch(url, {
-      headers: { Accept: "application/json" },
-    });
+    const res = await fetch(url, { headers });
     if (!res.ok) return "My neighborhood";
     const data = (await res.json()) as NominatimPlace;
     return formatSuggestedBoardName(data);

@@ -1,12 +1,28 @@
 import { matchStreet, normalizeStreetName } from "./address.ts";
 
 export const MAP_RADIUS_M = 600;
+export const MIN_MAP_RADIUS_M = 300;
 export const MAX_MAP_BYTES = 700 * 1024;
 export const MAP_ENCODING_VERSION = "q0.5-delta-v1" as const;
 export const MAP_ATTRIBUTION = "© OpenStreetMap contributors" as const;
 
-export const OVERPASS_INTERPRETER_URL = "https://overpass-api.de/api/interpreter";
-const OVERPASS_RETRY_DELAY_MS = 3000;
+export const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+] as const;
+export const OVERPASS_INTERPRETER_URL = OVERPASS_ENDPOINTS[0];
+const OVERPASS_RETRY_DELAYS_MS = [2000, 5000] as const;
+const OVERPASS_ATTEMPT_TIMEOUT_MS = 28_000;
+const RETRYABLE_OVERPASS_STATUSES = new Set([429, 502, 503, 504]);
+
+export interface FetchOverpassOptions {
+  endpoints?: readonly string[];
+  retryDelaysMs?: readonly number[];
+  attemptTimeoutMs?: number;
+  fetchFn?: typeof fetch;
+  onProgress?: (message: string) => void;
+}
 
 export type RoadClass =
   | "primary"
@@ -162,6 +178,7 @@ export interface ProcessOverpassResult {
   encoded: EncodedMapV1;
   streetNames: string[];
   serializedBytes: number;
+  radiusM: number;
 }
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -202,10 +219,20 @@ export function buildOverpassQuery(center: LatLng, radiusM: number = MAP_RADIUS_
 out geom tags;`;
 }
 
+function createAbortError(): DOMException {
+  return new DOMException("Aborted", "AbortError");
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException
+    ? err.name === "AbortError"
+    : typeof err === "object" && err !== null && (err as { name?: unknown }).name === "AbortError";
+}
+
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new DOMException("Aborted", "AbortError"));
+      reject(createAbortError());
       return;
     }
     const timer = setTimeout(() => {
@@ -214,7 +241,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
-      reject(new DOMException("Aborted", "AbortError"));
+      reject(createAbortError());
     };
     signal?.addEventListener("abort", onAbort, { once: true });
   });
@@ -222,15 +249,24 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 /**
  * Fetches OSM streets, buildings, and addresses from Overpass API once per board creation.
- * Retries once after 3 seconds on HTTP 429 or 504.
+ * Retries on 429, 502, 503, 504, timeouts, and network errors with backoff and mirror fallback.
  */
 export async function fetchOverpassMap(
   center: LatLng,
   radiusM: number = MAP_RADIUS_M,
   signal?: AbortSignal,
+  options?: FetchOverpassOptions,
 ): Promise<OverpassResponse> {
+  if (signal?.aborted) {
+    throw createAbortError();
+  }
+
   const query = buildOverpassQuery(center, radiusM);
   const body = new URLSearchParams({ data: query });
+  const endpoints = options?.endpoints?.length ? options.endpoints : OVERPASS_ENDPOINTS;
+  const retryDelaysMs = options?.retryDelaysMs ?? OVERPASS_RETRY_DELAYS_MS;
+  const attemptTimeoutMs = options?.attemptTimeoutMs ?? OVERPASS_ATTEMPT_TIMEOUT_MS;
+  const fetchFn = options?.fetchFn ?? fetch;
 
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -240,27 +276,72 @@ export async function fetchOverpassMap(
     headers["User-Agent"] = "Porchlight/1.0";
   }
 
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const res = await fetch(OVERPASS_INTERPRETER_URL, {
-      method: "POST",
-      headers,
-      body,
-      signal,
-    });
+  const maxAttempts = Math.max(endpoints.length, retryDelaysMs.length + 1);
+  let lastError: Error = new Error("Overpass API request failed.");
 
-    if (res.ok) {
-      return (await res.json()) as OverpassResponse;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (signal?.aborted) {
+      throw createAbortError();
     }
 
-    if ((res.status === 429 || res.status === 504) && attempt === 0) {
-      await sleep(OVERPASS_RETRY_DELAY_MS, signal);
-      continue;
+    const endpoint = endpoints[attempt % endpoints.length];
+    if (attempt > 0) {
+      options?.onProgress?.("Map server busy — trying backup OpenStreetMap mirror…");
     }
 
-    throw new Error(`Overpass API request failed (${res.status}).`);
+    const attemptController = new AbortController();
+    let timedOut = false;
+    const onCallerAbort = () => attemptController.abort();
+    signal?.addEventListener("abort", onCallerAbort, { once: true });
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      attemptController.abort();
+    }, attemptTimeoutMs);
+
+    try {
+      const res = await fetchFn(endpoint, {
+        method: "POST",
+        headers,
+        body,
+        signal: attemptController.signal,
+      });
+
+      if (res.ok) {
+        const parsed = (await res.json()) as OverpassResponse;
+        if (parsed && Array.isArray(parsed.elements)) {
+          return parsed;
+        }
+        lastError = new Error("Overpass API returned an unexpected payload.");
+      } else {
+        lastError = new Error(`Overpass API request failed (${res.status}).`);
+        const retryable = RETRYABLE_OVERPASS_STATUSES.has(res.status) || res.status >= 500;
+        if (!retryable) {
+          throw lastError;
+        }
+      }
+    } catch (err) {
+      if (signal?.aborted) {
+        throw createAbortError();
+      }
+      if (isAbortError(err) && timedOut) {
+        lastError = new Error("Overpass API request timed out.");
+      } else if (err instanceof Error && err.message.startsWith("Overpass API request failed (4")) {
+        throw err;
+      } else {
+        lastError = err instanceof Error ? err : new Error("Overpass network error.");
+      }
+    } finally {
+      clearTimeout(timeoutId);
+      signal?.removeEventListener("abort", onCallerAbort);
+    }
+
+    if (attempt < maxAttempts - 1) {
+      const delayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] ?? 2000;
+      await sleep(delayMs, signal);
+    }
   }
 
-  throw new Error("Overpass API request failed.");
+  throw lastError;
 }
 
 /** Quantizes coordinates to 0.5 m integers and encodes as flat comma-separated deltas. */
@@ -763,12 +844,44 @@ function computeBbox(points: readonly XY[]): MapBounds {
   return { minX, minY, maxX, maxY };
 }
 
+interface BuildMapAttemptOptions {
+  simplifyToleranceM: number;
+  minBuildingAreaM2: number;
+  dropUnnamedRoads: boolean;
+  dropServiceRoads: boolean;
+  maxBuildings: number | null;
+  radiusM: number;
+  includeAddresses: boolean;
+  maxStreets: number | null;
+}
+
+function minDistSqToOrigin(polylines: readonly XY[][]): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const line of polylines) {
+    for (const [x, y] of line) {
+      const d = x * x + y * y;
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
 function buildMapAttempt(
   osm: OverpassResponse,
   center: LatLng,
-  simplifyToleranceM: number,
-  minBuildingAreaM2: number,
+  opts: BuildMapAttemptOptions,
 ): ProcessOverpassResult {
+  const {
+    simplifyToleranceM,
+    minBuildingAreaM2,
+    dropUnnamedRoads,
+    dropServiceRoads,
+    maxBuildings,
+    radiusM,
+    includeAddresses,
+    maxStreets,
+  } = opts;
+
   const streetBuckets = new Map<
     string,
     {
@@ -791,7 +904,7 @@ function buildMapAttempt(
     addrStreet: string | null;
   }
 
-  const rawBuildings: RawBuilding[] = [];
+  let rawBuildings: RawBuilding[] = [];
   const buildingWayIds = new Set<number>();
 
   interface RawAddressPoint {
@@ -803,6 +916,8 @@ function buildMapAttempt(
   }
 
   const rawAddrPoints: RawAddressPoint[] = [];
+  const clipToRadius = radiusM < MAP_RADIUS_M;
+  const buildingRadiusLimit = radiusM * 1.05;
 
   for (const el of osm.elements) {
     const tags = el.tags ?? {};
@@ -811,10 +926,11 @@ function buildMapAttempt(
       const roadClass = asRoadClass(tags.highway);
       if (!roadClass) continue;
       const rawName = tags.name?.trim() ?? "";
-      if (roadClass === "service" && !rawName) continue;
+      if (roadClass === "service" && (!rawName || dropServiceRoads)) continue;
+      if (!rawName && dropUnnamedRoads) continue;
 
       const pts = el.geometry.map((g) => projectLatLng(g.lat, g.lon, center));
-      const clippedPieces = clipPolylineToSquare(pts, MAP_RADIUS_M * 1.25);
+      const clippedPieces = clipPolylineToSquare(pts, radiusM * 1.25);
       if (clippedPieces.length === 0) continue;
 
       if (rawName) {
@@ -855,12 +971,14 @@ function buildMapAttempt(
     }
 
     if (el.type === "way" && tags.building && el.geometry && el.geometry.length >= 3) {
+      if (maxBuildings === 0) continue;
       buildingWayIds.add(el.id);
       const projected = el.geometry.map((g) => projectLatLng(g.lat, g.lon, center));
       const simplified = simplifyClosedRing(projected, simplifyToleranceM);
       if (simplified.length < 3) continue;
       const { areaM2, centroid } = polygonAreaAndCentroid(simplified);
       if (areaM2 < minBuildingAreaM2) continue;
+      if (clipToRadius && Math.hypot(centroid[0], centroid[1]) > buildingRadiusLimit) continue;
       const parsedNum = parseHouseNumber(tags["addr:housenumber"]);
       rawBuildings.push({
         id: `b-${el.id}`,
@@ -875,33 +993,47 @@ function buildMapAttempt(
     }
   }
 
-  for (const el of osm.elements) {
-    const tags = el.tags ?? {};
-    if (!tags["addr:housenumber"]) continue;
-    if (el.type === "way" && buildingWayIds.has(el.id)) continue;
+  if (maxBuildings !== null && rawBuildings.length > maxBuildings) {
+    rawBuildings = [...rawBuildings]
+      .sort(
+        (a, b) =>
+          a.centroid[0] * a.centroid[0] +
+          a.centroid[1] * a.centroid[1] -
+          (b.centroid[0] * b.centroid[0] + b.centroid[1] * b.centroid[1]),
+      )
+      .slice(0, maxBuildings);
+  }
 
-    const parsedNum = parseHouseNumber(tags["addr:housenumber"]);
-    if (!parsedNum) continue;
+  if (includeAddresses) {
+    for (const el of osm.elements) {
+      const tags = el.tags ?? {};
+      if (!tags["addr:housenumber"]) continue;
+      if (el.type === "way" && buildingWayIds.has(el.id)) continue;
 
-    let point: XY | null = null;
-    if (el.lat !== undefined && el.lon !== undefined) {
-      point = projectLatLng(el.lat, el.lon, center);
-    } else if (el.center) {
-      point = projectLatLng(el.center.lat, el.center.lon, center);
-    } else if (el.geometry && el.geometry.length > 0) {
-      const projected = el.geometry.map((g) => projectLatLng(g.lat, g.lon, center));
-      point = polygonAreaAndCentroid(projected).centroid;
+      const parsedNum = parseHouseNumber(tags["addr:housenumber"]);
+      if (!parsedNum) continue;
+
+      let point: XY | null = null;
+      if (el.lat !== undefined && el.lon !== undefined) {
+        point = projectLatLng(el.lat, el.lon, center);
+      } else if (el.center) {
+        point = projectLatLng(el.center.lat, el.center.lon, center);
+      } else if (el.geometry && el.geometry.length > 0) {
+        const projected = el.geometry.map((g) => projectLatLng(g.lat, g.lon, center));
+        point = polygonAreaAndCentroid(projected).centroid;
+      }
+
+      if (!point) continue;
+      if (clipToRadius && Math.hypot(point[0], point[1]) > buildingRadiusLimit) continue;
+
+      rawAddrPoints.push({
+        id: `a-${el.type}-${el.id}`,
+        point,
+        houseNumber: parsedNum.num,
+        houseNumberText: parsedNum.text,
+        addrStreet: tags["addr:street"]?.trim() || null,
+      });
     }
-
-    if (!point) continue;
-
-    rawAddrPoints.push({
-      id: `a-${el.type}-${el.id}`,
-      point,
-      houseNumber: parsedNum.num,
-      houseNumberText: parsedNum.text,
-      addrStreet: tags["addr:street"]?.trim() || null,
-    });
   }
 
   // Attach address points that fall inside a building; keep the rest standalone.
@@ -928,7 +1060,7 @@ function buildMapAttempt(
     }
   }
 
-  const encodedStreets: EncodedStreet[] = [];
+  let streetEntries: Array<{ encoded: EncodedStreet; distSq: number }> = [];
   let streetIdx = 0;
   for (const [bucketKey, bucket] of streetBuckets) {
     const stitched = stitchPolylines(bucket.rawPolylines);
@@ -953,9 +1085,21 @@ function buildMapAttempt(
     if (bucket.unnamed) {
       entry.unnamed = true;
     }
-    encodedStreets.push(entry);
+    streetEntries.push({ encoded: entry, distSq: minDistSqToOrigin(simplifiedLines) });
   }
 
+  if (maxStreets !== null && streetEntries.length > maxStreets) {
+    streetEntries = [...streetEntries]
+      .sort((a, b) => {
+        if (Boolean(a.encoded.unnamed) !== Boolean(b.encoded.unnamed)) {
+          return a.encoded.unnamed ? 1 : -1;
+        }
+        return a.distSq - b.distSq;
+      })
+      .slice(0, maxStreets);
+  }
+
+  const encodedStreets = streetEntries.map((item) => item.encoded);
   encodedStreets.sort((a, b) => {
     if (Boolean(a.unnamed) !== Boolean(b.unnamed)) return a.unnamed ? 1 : -1;
     return a.name.localeCompare(b.name);
@@ -1021,10 +1165,10 @@ function buildMapAttempt(
     for (const [x, y] of decodeCoords(b.ring)) expand(x, y);
   }
   if (!Number.isFinite(minX)) {
-    minX = -MAP_RADIUS_M;
-    minY = -MAP_RADIUS_M;
-    maxX = MAP_RADIUS_M;
-    maxY = MAP_RADIUS_M;
+    minX = -radiusM;
+    minY = -radiusM;
+    maxX = radiusM;
+    maxY = radiusM;
   }
 
   const encoded: EncodedMapV1 = {
@@ -1044,36 +1188,76 @@ function buildMapAttempt(
   const streetNames = decodedNamedStreets.map((s) => s.name);
   const serializedBytes = new TextEncoder().encode(JSON.stringify(encoded)).length;
 
-  return { encoded, streetNames, serializedBytes };
+  return { encoded, streetNames, serializedBytes, radiusM };
 }
 
 /**
- * Converts raw Overpass elements into a compact `q0.5-delta-v1` map under 700 KB.
+ * Converts raw Overpass elements into a compact `q0.5-delta-v1` map guaranteed ≤ 700 KB.
+ * Steps down in order: drop small buildings -> drop unnamed/service roads ->
+ * cap buildings nearest center -> shrink radius toward 300 m -> cap streets if still over.
  */
 export function processOverpassData(
   osm: OverpassResponse,
   center: LatLng,
+  initialRadiusM: number = MAP_RADIUS_M,
 ): ProcessOverpassResult {
-  const attempts: Array<{ simplifyM: number; minAreaM2: number }> = [
-    { simplifyM: 0.75, minAreaM2: 0 },
-    { simplifyM: 1.25, minAreaM2: 15 },
-    { simplifyM: 2.0, minAreaM2: 15 },
-    { simplifyM: 3.0, minAreaM2: 25 },
+  const startRadius = Math.max(MIN_MAP_RADIUS_M, initialRadiusM);
+  const shrunk480 = Math.max(MIN_MAP_RADIUS_M, Math.min(startRadius, 480));
+  const shrunk380 = Math.max(MIN_MAP_RADIUS_M, Math.min(startRadius, 380));
+  const shrunk300 = Math.min(startRadius, MIN_MAP_RADIUS_M);
+
+  const attempts: BuildMapAttemptOptions[] = [
+    // 1. Standard passes + dropping small buildings
+    { simplifyToleranceM: 0.75, minBuildingAreaM2: 0, dropUnnamedRoads: false, dropServiceRoads: false, maxBuildings: null, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 1.25, minBuildingAreaM2: 15, dropUnnamedRoads: false, dropServiceRoads: false, maxBuildings: null, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 2.0, minBuildingAreaM2: 25, dropUnnamedRoads: false, dropServiceRoads: false, maxBuildings: null, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    // 2. Drop unnamed & service roads
+    { simplifyToleranceM: 2.5, minBuildingAreaM2: 30, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: null, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    // 3. Cap buildings nearest centre
+    { simplifyToleranceM: 3.0, minBuildingAreaM2: 35, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 1500, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 3.0, minBuildingAreaM2: 35, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 1000, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 3.0, minBuildingAreaM2: 35, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 600, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 3.5, minBuildingAreaM2: 40, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 350, radiusM: startRadius, includeAddresses: true, maxStreets: null },
+    // 4. Shrink radius from 600 m toward 300 m
+    { simplifyToleranceM: 3.5, minBuildingAreaM2: 40, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 500, radiusM: shrunk480, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 3.5, minBuildingAreaM2: 40, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 350, radiusM: shrunk380, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 4.0, minBuildingAreaM2: 40, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 250, radiusM: shrunk300, includeAddresses: true, maxStreets: null },
+    { simplifyToleranceM: 4.0, minBuildingAreaM2: 40, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 100, radiusM: shrunk300, includeAddresses: false, maxStreets: null },
+    { simplifyToleranceM: 4.5, minBuildingAreaM2: 40, dropUnnamedRoads: true, dropServiceRoads: true, maxBuildings: 0, radiusM: shrunk300, includeAddresses: false, maxStreets: null },
   ];
 
-  let result: ProcessOverpassResult | null = null;
+  let finalResult: ProcessOverpassResult | null = null;
   for (const attempt of attempts) {
-    result = buildMapAttempt(osm, center, attempt.simplifyM, attempt.minAreaM2);
-    if (result.serializedBytes <= MAX_MAP_BYTES) {
+    finalResult = buildMapAttempt(osm, center, attempt);
+    if (finalResult.serializedBytes <= MAX_MAP_BYTES) {
       break;
     }
   }
 
-  const finalResult = result!;
+  // 5. Hard guarantee fallback: cap streets nearest centre if streets alone exceed MAX_MAP_BYTES.
+  if (finalResult && finalResult.serializedBytes > MAX_MAP_BYTES) {
+    for (const maxStreets of [250, 120, 60, 30, 10, 0]) {
+      finalResult = buildMapAttempt(osm, center, {
+        simplifyToleranceM: 5.0,
+        minBuildingAreaM2: 40,
+        dropUnnamedRoads: true,
+        dropServiceRoads: true,
+        maxBuildings: 0,
+        radiusM: shrunk300,
+        includeAddresses: false,
+        maxStreets,
+      });
+      if (finalResult.serializedBytes <= MAX_MAP_BYTES) {
+        break;
+      }
+    }
+  }
+
+  const out = finalResult!;
   console.info(
-    `[mapdata] serialized map: ${(finalResult.serializedBytes / 1024).toFixed(1)} KB (${finalResult.encoded.buildings.length} buildings, ${finalResult.encoded.streets.length} streets)`,
+    `[mapdata] serialized map: ${(out.serializedBytes / 1024).toFixed(1)} KB (${out.encoded.buildings.length} buildings, ${out.encoded.streets.length} streets, r=${out.radiusM}m)`,
   );
-  return finalResult;
+  return out;
 }
 
 /** Decodes a persisted `boards/{id}/map/v1` document into ready-to-render metre geometry. */

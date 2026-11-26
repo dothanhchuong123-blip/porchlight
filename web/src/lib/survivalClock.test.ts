@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { CardDoc } from "./types.ts";
 import {
   baseUrgencyScore,
   computeSurvivalDecayScore,
+  DEMO_BOARD_ID,
   evaluateSurvivalClock,
   formatClockDuration,
+  rebaseDemoDeadlines,
 } from "./survivalClock.ts";
 
 describe("survivalClock", () => {
@@ -81,5 +84,72 @@ describe("survivalClock", () => {
       label: null,
       urgencyScore: 2,
     });
+  });
+
+  it("rebases only unresolved seeded demo deadlines on swannanoa-demo", () => {
+    const makeCard = (
+      id: string,
+      overrides: Partial<CardDoc> = {},
+    ): CardDoc => ({
+      id,
+      postId: id.replace(/_0$/, ""),
+      rawText: "test note with 2 hours left",
+      kind: "need",
+      category: "medical",
+      urgency: "critical",
+      summary: "Summary",
+      peopleCount: 1,
+      locationHint: "100 Whitson Ave",
+      street: "Whitson Avenue",
+      duplicateOf: null,
+      geo: null,
+      status: "open",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "On-device model ready",
+      fallbackReason: null,
+      latencyMs: 100,
+      modelVersion: "gemini-nano",
+      authorUid: "u1",
+      authorName: "Tester",
+      clientCreatedAt: createdMs,
+      createdAtMs: createdMs,
+      hasPendingWrites: false,
+      deadline: {
+        hoursRemaining: 2,
+        deadlineAtMs: 1_000,
+        resourceLabel: "oxygen",
+        quote: "2 hours left",
+      },
+      ...overrides,
+    });
+
+    const anchorNowMs = 2_000_000_000_000;
+    const input: CardDoc[] = [
+      makeCard("seed-v2-insulin-past_0"),
+      makeCard("seed-v2-oxygen-imminent_0"),
+      makeCard("seed-v2-formula-window_0"),
+      makeCard("seed-v2-propane-far_0", { status: "resolved" }),
+      makeCard("user-card_0"),
+    ];
+
+    // Non-demo board leaves cards untouched
+    const otherBoard = rebaseDemoDeadlines("other-board", input, anchorNowMs);
+    expect(otherBoard).toBe(input);
+    expect(otherBoard[0].deadline?.deadlineAtMs).toBe(1_000);
+
+    // Any board flagged as isDemoBoard rebases unresolved seeded demo cards
+    const customDemoBoard = rebaseDemoDeadlines("paradise-demo", input, anchorNowMs, true);
+    expect(customDemoBoard[0].deadline?.deadlineAtMs).toBe(anchorNowMs - 25 * 60_000);
+    expect(customDemoBoard[1].deadline?.deadlineAtMs).toBe(anchorNowMs + 90 * 60_000);
+    expect(customDemoBoard[3].deadline?.deadlineAtMs).toBe(1_000);
+
+    // Default swannanoa-demo board rebases only unresolved seeded demo cards
+    const rebased = rebaseDemoDeadlines(DEMO_BOARD_ID, input, anchorNowMs);
+    expect(rebased[0].deadline?.deadlineAtMs).toBe(anchorNowMs - 25 * 60_000);
+    expect(rebased[1].deadline?.deadlineAtMs).toBe(anchorNowMs + 90 * 60_000);
+    expect(rebased[2].deadline?.deadlineAtMs).toBe(anchorNowMs + 5 * 3_600_000);
+    expect(rebased[3].deadline?.deadlineAtMs).toBe(1_000);
+    expect(rebased[4].deadline?.deadlineAtMs).toBe(1_000);
   });
 });

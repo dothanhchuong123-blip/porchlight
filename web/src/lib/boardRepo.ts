@@ -436,6 +436,7 @@ export function subscribeBoardMeta(
     mapVersion: null,
     streetNames: [],
     source: null,
+    isDemo: false,
   };
   return onSnapshot(
     doc(db, "boards", boardId),
@@ -453,6 +454,7 @@ export function subscribeBoardMeta(
         mapVersion: asNullableNumber(data.mapVersion),
         streetNames: parseStringArray(data.streetNames),
         source: asNullableString(data.source),
+        isDemo: data.isDemo === true,
       });
     },
     () => {

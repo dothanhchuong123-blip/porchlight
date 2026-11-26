@@ -170,4 +170,52 @@ final class PhysicsValidatorTests: XCTestCase {
         XCTAssertEqual(overdue.label, "Past stated oxygen tank window by 20m")
         XCTAssertEqual(overdue.urgencyScore, 46.0, accuracy: 1e-6)
     }
+
+    func testRebaseDemoDeadlinesOnlyAffectsUnresolvedSeededCardsOnDemoBoard() {
+        let anchorNowMs: Int64 = 2_000_000_000_000
+        func makeCard(id: String, status: CardStatus = .open) -> CardDoc {
+            CardDoc(
+                id: id,
+                postId: id,
+                rawText: "test note with 2 hours left",
+                kind: .need,
+                category: .medical,
+                urgency: .critical,
+                summary: "Summary",
+                status: status,
+                authorUid: "u1",
+                authorName: "Tester",
+                clientCreatedAt: createdMs,
+                deadline: CardDeadline(
+                    hoursRemaining: 2.0,
+                    deadlineAtMs: 1_000,
+                    resourceLabel: "oxygen",
+                    quote: "2 hours left"
+                )
+            )
+        }
+
+        let input = [
+            makeCard(id: "seed-v2-insulin-past_0"),
+            makeCard(id: "seed-v2-oxygen-imminent_0"),
+            makeCard(id: "seed-v2-formula-window_0"),
+            makeCard(id: "seed-v2-propane-far_0", status: .resolved),
+            makeCard(id: "user-card_0"),
+        ]
+
+        let nonDemo = SurvivalClock.rebaseDemoDeadlines(boardId: "other-board", cards: input, anchorNowMs: anchorNowMs)
+        XCTAssertEqual(nonDemo[0].deadline?.deadlineAtMs, 1_000)
+
+        let customDemo = SurvivalClock.rebaseDemoDeadlines(boardId: "paradise-demo", cards: input, anchorNowMs: anchorNowMs, isDemoBoard: true)
+        XCTAssertEqual(customDemo[0].deadline?.deadlineAtMs, anchorNowMs - 25 * 60_000)
+        XCTAssertEqual(customDemo[1].deadline?.deadlineAtMs, anchorNowMs + 90 * 60_000)
+        XCTAssertEqual(customDemo[3].deadline?.deadlineAtMs, 1_000)
+
+        let rebased = SurvivalClock.rebaseDemoDeadlines(boardId: SurvivalClock.demoBoardId, cards: input, anchorNowMs: anchorNowMs)
+        XCTAssertEqual(rebased[0].deadline?.deadlineAtMs, anchorNowMs - 25 * 60_000)
+        XCTAssertEqual(rebased[1].deadline?.deadlineAtMs, anchorNowMs + 90 * 60_000)
+        XCTAssertEqual(rebased[2].deadline?.deadlineAtMs, anchorNowMs + 5 * 3_600_000)
+        XCTAssertEqual(rebased[3].deadline?.deadlineAtMs, 1_000)
+        XCTAssertEqual(rebased[4].deadline?.deadlineAtMs, 1_000)
+    }
 }

@@ -98,6 +98,7 @@ export interface BoardMeta {
   mapVersion: number | null;
   streetNames: string[];
   source: string | null;
+  isDemo?: boolean;
 }
 
 export interface StructuredCardDraft {

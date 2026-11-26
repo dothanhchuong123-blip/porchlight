@@ -4,6 +4,43 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
 export const IMMINENT_WINDOW_MS = 2 * MS_PER_HOUR;
 export const SECOND_CHECK_MULTIPLIER = 1.15;
+export const DEMO_BOARD_ID = "swannanoa-demo";
+export const DEMO_SEEDED_DEADLINE_OFFSETS_MS: Readonly<Record<string, number>> = {
+  "seed-v2-insulin-past_0": -25 * MS_PER_MINUTE,
+  "seed-v2-oxygen-imminent_0": 90 * MS_PER_MINUTE,
+  "seed-v2-formula-window_0": 5 * MS_PER_HOUR,
+  "seed-v2-propane-far_0": 18 * MS_PER_HOUR,
+};
+
+/**
+ * Re-anchors the 4 seeded demo survival clocks on any demo-flagged board (or `swannanoa-demo`)
+ * relative to `anchorNowMs` so the Marey Clock Strip and orienteering windows stay live during judging.
+ */
+export function rebaseDemoDeadlines(
+  boardId: string,
+  cards: readonly CardDoc[],
+  anchorNowMs: number,
+  isDemoBoard = false,
+): CardDoc[] {
+  if (!isDemoBoard && boardId !== DEMO_BOARD_ID) {
+    return cards as CardDoc[];
+  }
+  let changed = false;
+  const rebased = cards.map((card) => {
+    if (card.status === "resolved" || !card.deadline) return card;
+    const offsetMs = DEMO_SEEDED_DEADLINE_OFFSETS_MS[card.id];
+    if (offsetMs === undefined) return card;
+    changed = true;
+    return {
+      ...card,
+      deadline: {
+        ...card.deadline,
+        deadlineAtMs: anchorNowMs + offsetMs,
+      },
+    };
+  });
+  return changed ? rebased : (cards as CardDoc[]);
+}
 
 export type SurvivalClockState = "none" | "ticking" | "imminent" | "overdue";
 

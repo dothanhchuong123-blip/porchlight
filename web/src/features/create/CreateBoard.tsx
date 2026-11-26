@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { createMapBoard } from "../../lib/boardRepo";
 import {
   buildBoardId,
@@ -32,6 +32,13 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
   const [creating, setCreating] = useState(false);
   const [progressText, setProgressText] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+    };
+  }, []);
 
   const boardId = useMemo(
     () => buildBoardId(boardName || "neighborhood", boardSuffix),
@@ -115,16 +122,38 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
       return;
     }
 
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setCreating(true);
     setProgressText("Downloading streets and buildings…");
     try {
-      const osm = await fetchOverpassMap(center, MAP_RADIUS_M);
+      let fetchRadiusM = MAP_RADIUS_M;
+      let osm;
+      try {
+        osm = await fetchOverpassMap(center, fetchRadiusM, controller.signal, {
+          onProgress: (msg) => setProgressText(msg),
+        });
+      } catch (firstErr) {
+        if (controller.signal.aborted) throw firstErr;
+        fetchRadiusM = 400;
+        setProgressText("Dense area or busy server — trying a closer 400 m view…");
+        osm = await fetchOverpassMap(center, fetchRadiusM, controller.signal, {
+          onProgress: (msg) => setProgressText(msg),
+        });
+      }
+
       const buildingEstimate = osm.elements.filter(
         (el) => el.type === "way" && Boolean(el.tags?.building),
       ).length;
-      setProgressText(`Drawing ${buildingEstimate} buildings…`);
+      setProgressText(
+        buildingEstimate > 0
+          ? `Drawing ${buildingEstimate} buildings…`
+          : "Drawing local streets…",
+      );
 
-      const processed = processOverpassData(osm, center);
+      const processed = processOverpassData(osm, center, fetchRadiusM);
       setProgressText("Saving the map to the board…");
 
       await createMapBoard({
@@ -132,7 +161,7 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
         name: cleanName.slice(0, 80),
         area: cleanName.slice(0, 80),
         center,
-        radiusM: MAP_RADIUS_M,
+        radiusM: processed.radiusM,
         uid: authorUid,
         encoded: processed.encoded,
         streetNames: processed.streetNames,
@@ -141,9 +170,14 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
 
       window.location.assign(`?board=${encodeURIComponent(boardId)}`);
     } catch (err) {
+      if (controller.signal.aborted) {
+        setProgressText(null);
+        setCreating(false);
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       setCreateError(
-        msg.includes("Overpass")
+        msg.includes("Overpass") || msg.includes("timed out")
           ? "OpenStreetMap didn't respond right now. Try again in a moment."
           : "Couldn't save the board right now. Check your signal and try again.",
       );
@@ -266,13 +300,14 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
 
               <div className="compose-actions">
                 <button type="submit" className="btn-primary" disabled={creating}>
-                  {createError ? "Retry" : creating ? "Creating…" : "Create board"}
+                  {createError ? "Try again" : creating ? "Creating…" : "Create board"}
                 </button>
                 <button
                   type="button"
                   className="btn-text"
                   disabled={creating}
                   onClick={() => {
+                    fetchAbortRef.current?.abort();
                     setCreateError(null);
                     setProgressText(null);
                     setStep("locate");
