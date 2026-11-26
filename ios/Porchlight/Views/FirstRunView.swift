@@ -95,19 +95,7 @@ struct FirstRunView: View {
                         )
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Sorting")
-                        .font(PorchlightFont.sans(11, weight: .medium, relativeTo: .caption2))
-                        .foregroundStyle(PorchlightColor.ink3)
-
-                    Text(sortingStatus)
-                        .font(PorchlightFont.sans(12, relativeTo: .caption))
-                        .foregroundStyle(PorchlightColor.ink2)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(PorchlightColor.paperRaised, in: .rect(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(PorchlightColor.rule, lineWidth: 1.5))
+                OfflineSortingStatusCard(availability: store.effectiveAppleIntelligenceAvailability)
 
                 Button(isSaving ? "Joining board…" : "Go to the board", action: submit)
                     .accessibilityIdentifier("firstrun-submit-button")
@@ -135,11 +123,6 @@ struct FirstRunView: View {
             }
             boardInput = store.authService.boardId
         }
-    }
-
-    private var sortingStatus: String {
-        if store.effectiveOnDeviceStatus == .available { return "This phone is ready to sort notes." }
-        return store.isEffectivelyOffline ? "Notes will wait for a signal to sort." : "The cloud can sort notes."
     }
 
     private func submit() {

@@ -278,18 +278,25 @@ struct BoardScreen: View {
     private var statusLine: String {
         if store.isEffectivelyOffline {
             return store.effectiveOnDeviceStatus == .available
-                ? "No signal · sorting on this phone"
-                : "No signal · saving notes"
+                ? "No signal · sorts offline"
+                : "No signal · saves offline"
         }
         if store.boardLoadError != nil && store.cards.isEmpty {
             return "Could not connect"
         }
         if store.isLoadingBoard && store.cards.isEmpty {
-            return "Connecting…"
+            return "Loading…"
         }
-        return store.effectiveOnDeviceStatus == .available
-            ? "Up to date · phone ready"
-            : "Up to date"
+        switch store.effectiveAppleIntelligenceAvailability {
+        case .ready:
+            return "Up to date · sorts offline"
+        case .downloading:
+            return "Up to date · downloading offline sorting"
+        case .turnedOffInSettings:
+            return "Up to date · offline sorting off"
+        case .deviceUnsupported:
+            return "Up to date · cloud sorting only"
+        }
     }
 
     private var filters: some View {
@@ -379,14 +386,11 @@ struct BoardScreen: View {
             } else if sections.isEmpty && !showPendingPosts {
                 emptyState
             } else {
-                if sections.contains(where: { $0.cards.contains { $0.aiSource == .onDevice } }) {
-                    HStack(spacing: 10) {
-                        OnDeviceEdge().frame(height: 16)
-                        Text("Amber edge: sorted on a phone, no signal needed")
-                            .font(PorchlightFont.sans(12.5, relativeTo: .caption))
-                            .foregroundStyle(PorchlightColor.ink3)
-                    }
-                    .padding(.top, 14)
+                if !sections.isEmpty {
+                    Text("Amber edge: sorted on a phone offline · Slate edge: sorted in the cloud")
+                        .font(PorchlightFont.sans(12.5, relativeTo: .caption))
+                        .foregroundStyle(PorchlightColor.ink3)
+                        .padding(.top, 14)
                 }
                 pendingSection(unsent)
                 ForEach(sections, id: \.name) { section in

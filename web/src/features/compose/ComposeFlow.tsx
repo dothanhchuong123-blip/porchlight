@@ -12,7 +12,14 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { NonConformityResult } from "../../lib/conformal";
-import { formatPlace, getMarginBadge, NO_STREET_LABEL, streetOf } from "../../lib/display";
+import {
+  formatCardSourceTag,
+  formatPlace,
+  formatSortResultBanner,
+  getMarginBadge,
+  NO_STREET_LABEL,
+  streetOf,
+} from "../../lib/display";
 import { checkDuplicateForDraft, type DuplicateMatch } from "../../lib/duplicates";
 import {
   CATEGORY_LABELS,
@@ -65,7 +72,8 @@ export type ComposeStep =
   | "photo-reading"
   | "photo-transcript"
   | "structuring"
-  | "review";
+  | "review"
+  | "queued";
 
 function readStoredUseGps(): boolean {
   try {
@@ -139,11 +147,6 @@ function readGpsPosition(): Promise<GpsReadResult> {
 
 function formatSeconds(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
-}
-
-function sortedStatus(group: Pick<ReviewNoteGroup, "aiSource" | "latencyMs">): string {
-  const place = group.aiSource === "on_device" ? "on this phone" : "in the cloud";
-  return `Sorted ${place} in ${formatSeconds(group.latencyMs)}`;
 }
 
 function isImageFile(file: File): boolean {
@@ -290,6 +293,7 @@ export function ComposeFlow({
   const [activeItemKey, setActiveItemKey] = useState<string | null>(null);
   const [activeTempId, setActiveTempId] = useState<string | null>(null);
   const [review, setReview] = useState<ReviewSession | null>(null);
+  const [queuedConfirmation, setQueuedConfirmation] = useState<{ rawText: string } | null>(null);
   const [editingKeys, setEditingKeys] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -375,6 +379,7 @@ export function ComposeFlow({
     }
     clearPhotoState();
     setReview(null);
+    setQueuedConfirmation(null);
     setDuplicateByKey({});
     setDismissedDuplicates({});
     setEditingKeys([]);
@@ -636,8 +641,8 @@ export function ComposeFlow({
         });
         clearPhotoState();
         onDraftTextChange("");
-        setStep("write");
-        onCancelMobile?.();
+        setQueuedConfirmation({ rawText: trimmed });
+        setStep("queued");
       } catch {
         setFormError("Couldn't save your note on this phone. Try again.");
       } finally {
@@ -722,8 +727,8 @@ export function ComposeFlow({
         });
         clearPhotoState();
         onDraftTextChange("");
-        setStep("write");
-        onCancelMobile?.();
+        setQueuedConfirmation({ rawText: trimmed });
+        setStep("queued");
       } catch {
         setStep("write");
         setFormError("Couldn't save your note on this phone. Try again.");
@@ -1652,18 +1657,22 @@ export function ComposeFlow({
         </div>
       )}
 
-      {step === "review" && review && (
+      {step === "review" && review && (() => {
+        const primaryGroup = review.groups[0];
+        const sortBanner = primaryGroup
+          ? formatSortResultBanner({
+              source: primaryGroup.aiSource,
+              latencyMs: primaryGroup.latencyMs,
+              routeCode: primaryGroup.routeCode,
+            })
+          : null;
+        return (
         <div className="compose-stack" aria-live="polite">
-          {review.inputKind === "typed" && review.groups[0] && (
-            <p className="compose-engine" data-source={review.groups[0].aiSource}>
-              {review.groups[0].aiSource === "on_device"
-                ? review.groups[0].items.some((i) => i.needsSecondCheck)
-                  ? !effectiveOnline
-                    ? "Posted from this phone. Marked for a second look."
-                    : "This phone sorted your note · marked for a second look."
-                  : "This phone sorted your note."
-                : "The cloud sorted your note."}
-            </p>
+          {sortBanner && (
+            <div className="sort-result-banner" data-tone={sortBanner.tone} role="status">
+              <span className={`source-tag source-tag--${sortBanner.tone}`}>{sortBanner.kicker}</span>
+              <p className="sort-result-banner__headline">{sortBanner.headline}</p>
+            </div>
           )}
           {review.inputKind === "photo" && (
             <p className="photo-status-line" data-source={review.readBy}>
@@ -1683,6 +1692,10 @@ export function ComposeFlow({
               activeItemKey && activeItemKey.startsWith(`${group.groupId}:`)
                 ? Number(activeItemKey.slice(group.groupId.length + 1))
                 : null;
+            const groupTag = formatCardSourceTag(
+              { aiSource: group.aiSource, authorUid: "self", sortedByName: null },
+              "self",
+            );
 
             return (
               <div key={group.groupId} className="review-group">
@@ -1696,7 +1709,7 @@ export function ComposeFlow({
                   rawText={group.rawText}
                   segments={segments}
                   source={group.aiSource}
-                  status={sortedStatus(group)}
+                  status=""
                   author={displayName || "Neighbor"}
                   tally={`${group.items.length} ${group.items.length === 1 ? "note" : "notes"} found`}
                   activeItem={activeItemInGroup}
@@ -1737,8 +1750,13 @@ export function ComposeFlow({
                         onBlur={() => setActiveItemKey(null)}
                       >
                         <div className="review-item__top">
-                          <span className={`notice-row__margin margin--${badge.tone}`}>
-                            <b className="review-item__number">{idx + 1}</b> {badge.word}
+                          <span className="notice-row__badges">
+                            <span className={`notice-row__margin margin--${badge.tone}`}>
+                              <b className="review-item__number">{idx + 1}</b> {badge.word}
+                            </span>
+                            <span className={`source-tag source-tag--${groupTag.tone}`}>
+                              {groupTag.label}
+                            </span>
                           </span>
                           <div className="review-item__actions">
                             <button
@@ -1991,7 +2009,52 @@ export function ComposeFlow({
 
           </div>
         </div>
-      )}
+        );
+      })()}
+
+      {step === "queued" && queuedConfirmation && (() => {
+        const queuedBanner = formatSortResultBanner({
+          source: "saved",
+          offlineQueued: true,
+        });
+        return (
+          <div className="compose-stack" aria-live="polite">
+            <div className="sort-result-banner" data-tone={queuedBanner.tone} role="status">
+              <span className={`source-tag source-tag--${queuedBanner.tone}`}>
+                {queuedBanner.kicker}
+              </span>
+              <p className="sort-result-banner__headline">{queuedBanner.headline}</p>
+            </div>
+            <div className="quoted-note">
+              <span className="quoted-note__label">Saved note</span>
+              <p>“{queuedConfirmation.rawText}”</p>
+            </div>
+            <div className="compose-actions compose-dock">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setQueuedConfirmation(null);
+                  setStep("write");
+                }}
+              >
+                Post another note
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  setQueuedConfirmation(null);
+                  setStep("write");
+                  onCancelMobile?.();
+                }}
+              >
+                Back to board
+              </button>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 }

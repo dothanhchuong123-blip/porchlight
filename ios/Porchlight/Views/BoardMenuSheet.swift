@@ -81,6 +81,9 @@ struct BoardMenuSheet: View {
                 }
 
                 HairlineDivider()
+
+                OfflineSortingStatusCard(availability: store.effectiveAppleIntelligenceAvailability)
+                    .padding(.top, 16)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)

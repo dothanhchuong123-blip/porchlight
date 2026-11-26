@@ -253,6 +253,24 @@ export default function App() {
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [desktopComposing, setDesktopComposing] = useState(false);
   const [composeStep, setComposeStep] = useState<ComposeStep>("write");
+  const [offlineBannerDismissed, setOfflineBannerDismissed] = useState(() => {
+    try {
+      return window.sessionStorage.getItem("porchlight.dismissOfflineBanner") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const handleDismissOfflineBanner = useCallback(() => {
+    setOfflineBannerDismissed(true);
+    try {
+      window.sessionStorage.setItem("porchlight.dismissOfflineBanner", "1");
+    } catch {
+      // Ignore private-mode storage errors.
+    }
+  }, []);
+  const showOfflineSetupBanner =
+    !offlineBannerDismissed &&
+    (ai.status === "downloadable" || ai.status === "downloading");
   const [mobileComposeOpen, setMobileComposeOpen] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [optimisticItems, setOptimisticItems] = useState<OptimisticStructuringItem[]>([]);
@@ -1761,8 +1779,16 @@ export default function App() {
                     onClose={() => setSelectedRef(null)}
                   />
                 ) : (
-                  <BoardView
-                    boardName={boardName}
+                  <>
+                    {showOfflineSetupBanner && (
+                      <OfflineAiStatus
+                        ai={ai}
+                        size="banner"
+                        onDismiss={handleDismissOfflineBanner}
+                      />
+                    )}
+                    <BoardView
+                      boardName={boardName}
                     cards={visibleCards}
                     postsById={postsById}
                     reportsByCardId={reportsByCardId}
@@ -1792,6 +1818,7 @@ export default function App() {
                       setSubscriptionEpoch((n) => n + 1);
                     }}
                   />
+                  </>
                 )
               )}
             </div>
@@ -1908,6 +1935,13 @@ export default function App() {
                     )}
                   </div>
                 )}
+                {showOfflineSetupBanner && (
+                  <OfflineAiStatus
+                    ai={ai}
+                    size="banner"
+                    onDismiss={handleDismissOfflineBanner}
+                  />
+                )}
                 <BoardView
                   boardName={boardName}
                   cards={visibleCards}
@@ -1995,6 +2029,13 @@ export default function App() {
 
           <main id="main-board" tabIndex={-1} className="app-main">
             {brief && <BriefBar lead={brief.lead} text={brief.text} />}
+            {showOfflineSetupBanner && (
+              <OfflineAiStatus
+                ai={ai}
+                size="banner"
+                onDismiss={handleDismissOfflineBanner}
+              />
+            )}
 
             <div className="workspace-grid">
               <BoardView
@@ -2221,6 +2262,7 @@ export default function App() {
         lockedByUrl={lockedByUrl}
         demoMode={demoMode}
         simulatedOffline={simulatedOffline}
+        ai={ai}
         onClose={() => setBoardMenuOpen(false)}
         onOpenBoards={() => setBoardsDialogOpen(true)}
         onOpenLedger={openLedger}

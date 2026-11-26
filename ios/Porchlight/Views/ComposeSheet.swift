@@ -57,7 +57,7 @@ struct ComposeSheet: View {
                     case let .sorting(route, phoneOnly):
                         noteBlock { plainNote }
                         sortingReadout(route: route, phoneOnly: phoneOnly)
-                    case let .review(items, source, _, _, _, latency, _):
+                    case let .review(items, source, routeCode, _, _, latency, _):
                         let effectiveAuthor = store.authService.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? (optionalName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Neighbor" : optionalName.trimmingCharacters(in: .whitespacesAndNewlines))
                             : store.authService.displayName
@@ -66,6 +66,7 @@ struct ComposeSheet: View {
                             author: effectiveAuthor,
                             items: items,
                             source: source,
+                            routeCode: routeCode,
                             isOffline: store.isEffectivelyOffline,
                             latency: latency,
                             isPosting: isPosting,
@@ -73,14 +74,32 @@ struct ComposeSheet: View {
                         )
                         .id(reviewID)
                     case .queuedNotice:
-                        noteBlock { plainNote }
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Waiting for a signal to sort")
-                                .font(PorchlightFont.title)
-                            Text("You can save your note now. It will sort in the cloud when there’s signal.")
-                                .font(PorchlightFont.sans(14.5))
+                        let queuedBanner = DisplayHelpers.formatSortResultBanner(
+                            source: .pending,
+                            offlineQueued: true
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(queuedBanner.kicker)
+                                .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+                                .tracking(0.8)
                                 .foregroundStyle(PorchlightColor.ink2)
+                            Text(queuedBanner.headline)
+                                .font(PorchlightFont.sans(16, weight: .bold, relativeTo: .body))
+                                .foregroundStyle(PorchlightColor.ink)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .padding(.leading, 14)
+                        .padding(.trailing, 12)
+                        .padding(.vertical, 12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PorchlightColor.paperRaised)
+                        .overlay(alignment: .leading) {
+                            Rectangle()
+                                .fill(PorchlightColor.ink3)
+                                .frame(width: 4)
+                                .accessibilityHidden(true)
+                        }
+                        noteBlock { plainNote }
                     }
                     if let localError {
                         Text(localError)
@@ -436,6 +455,7 @@ private struct ComposeReview: View {
     let author: String
     let items: [StructuredCardDraft]
     let source: AiSource
+    let routeCode: RouteCode
     let isOffline: Bool
     let latency: Int
     let isPosting: Bool
@@ -446,8 +466,47 @@ private struct ComposeReview: View {
 
     private var engine: Color { PorchlightColor.engine(source) }
 
+    private var sortBanner: DisplayHelpers.SortResultBanner {
+        DisplayHelpers.formatSortResultBanner(
+            source: source,
+            latencyMs: latency,
+            routeCode: routeCode
+        )
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        let banner = sortBanner
+        let bannerAccent: Color = banner.tone == .phone
+            ? PorchlightColor.lampEdge
+            : (banner.tone == .cloud ? PorchlightColor.cloudInk : PorchlightColor.ink3)
+        let kickerColor: Color = banner.tone == .phone
+            ? PorchlightColor.lampInk
+            : (banner.tone == .cloud ? PorchlightColor.cloudInk : PorchlightColor.ink2)
+
+        return VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(banner.kicker)
+                    .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+                    .tracking(0.8)
+                    .foregroundStyle(kickerColor)
+                Text(banner.headline)
+                    .font(PorchlightFont.sans(16, weight: .bold, relativeTo: .body).monospacedDigit())
+                    .foregroundStyle(PorchlightColor.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 12)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PorchlightColor.paperRaised)
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(bannerAccent)
+                    .frame(width: 4)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+
             VStack(alignment: .leading, spacing: 8) {
                 ComposeAuthor(name: author)
                 markedNote
@@ -457,6 +516,8 @@ private struct ComposeReview: View {
             .overlay(alignment: .leading) {
                 if source == .onDevice {
                     OnDeviceEdge().padding(.vertical, 4)
+                } else if source == .cloud {
+                    CloudEdge().padding(.vertical, 4)
                 }
             }
 
@@ -501,29 +562,11 @@ private struct ComposeReview: View {
 
     private var resultsHeading: some View {
         let title = items.count == 1 ? "1 note found" : "\(items.count) notes found"
-        let place = source == .onDevice ? "on this phone" : "in the cloud"
-        let duration = DisplayHelpers.formatLatency(latency).map { " in " + $0 } ?? ""
-        return VStack(spacing: 8) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).fixedSize()
-                        .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .subheadline))
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    Text("sorted \(place)\(duration)").fixedSize()
-                        .font(PorchlightFont.sans(12.5, weight: .medium, relativeTo: .caption))
-                        .foregroundStyle(engine)
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
-                        .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .subheadline))
-                        .accessibilityAddTraits(.isHeader)
-                    Text("sorted \(place)\(duration)")
-                        .font(PorchlightFont.sans(12.5, weight: .medium, relativeTo: .caption))
-                        .foregroundStyle(engine)
-                }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(PorchlightFont.sans(15, weight: .semibold, relativeTo: .subheadline))
+                .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
             HairlineDivider(color: PorchlightColor.ink, height: 1.5)
         }
     }
@@ -532,9 +575,10 @@ private struct ComposeReview: View {
         let urgency = DisplayHelpers.getMarginBadge(kind: draft.kind, urgency: draft.urgency)
         let people = draft.peopleCount.map { "\($0) \($0 == 1 ? "person" : "people")" }
         let meta = [DisplayHelpers.formatPlace(locationHint: draft.locationHint, street: draft.street), people].compactMap { $0 }.joined(separator: " · ")
+        let sourceTagLabel = source == .onDevice ? "ON THIS PHONE" : "CLOUD"
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                HStack {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("\(index + 1)")
                         .font(PorchlightFont.sans(13, weight: .bold, relativeTo: .footnote))
                         .foregroundStyle(engine)
@@ -542,6 +586,10 @@ private struct ComposeReview: View {
                     Text(urgency.word)
                         .font(PorchlightFont.urgency)
                         .foregroundStyle(PorchlightColor.urgency(urgency.tone, kind: draft.kind))
+                    Text(sourceTagLabel)
+                        .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+                        .tracking(0.7)
+                        .foregroundStyle(engine)
                     Spacer()
                     if items.count > 1 {
                         Button("Remove") { remove(draft.id) }
@@ -580,6 +628,8 @@ private struct ComposeReview: View {
             .overlay(alignment: .leading) {
                 if source == .onDevice {
                     OnDeviceEdge().padding(.vertical, 18)
+                } else if source == .cloud {
+                    CloudEdge().padding(.vertical, 18)
                 }
             }
             HairlineDivider()

@@ -125,8 +125,10 @@ export function BoardView({
         ))}
       </div>
 
-      {filteredCards.some((card) => card.aiSource === "on_device") && (
-        <p className="board-legend">Amber edge: sorted on a phone, no signal needed</p>
+      {filteredCards.length > 0 && (
+        <p className="board-legend">
+          Amber edge: sorted on a phone offline · Slate edge: sorted in the cloud
+        </p>
       )}
 
       {focusedIsland && (

@@ -517,6 +517,67 @@ final class BoardRepository {
         }
     }
 
+    func acceptReviewSuggestion(
+        boardId: String,
+        card: CardDoc,
+        review: ReviewDoc,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        let boardRef = db.collection("boards").document(boardId)
+        let cardRef = boardRef.collection("cards").document(card.id)
+        let reviewRef = boardRef.collection("reviews").document(card.id)
+        var patch: [String: Any] = [:]
+
+        for change in review.changes {
+            switch change.field {
+            case .kind:
+                if let k = CardKind(rawValue: change.cloudText.lowercased()) {
+                    patch["kind"] = k.rawValue
+                }
+            case .category:
+                if let c = CardCategory(rawValue: change.cloudText.lowercased()) {
+                    patch["category"] = c.rawValue
+                }
+            case .urgency:
+                if let u = CardUrgency(rawValue: change.cloudText.lowercased()) {
+                    patch["urgency"] = u.rawValue
+                }
+            case .peopleCount:
+                if let n = Int(change.cloudText) {
+                    patch["peopleCount"] = n
+                } else {
+                    patch["peopleCount"] = NSNull()
+                }
+            case .street:
+                let cleaned = change.cloudText.trimmingCharacters(in: .whitespacesAndNewlines)
+                patch["street"] = cleaned.isEmpty ? NSNull() : cleaned
+            }
+        }
+
+        let batch = db.batch()
+        if !patch.isEmpty {
+            batch.updateData(patch, forDocument: cardRef)
+        }
+        batch.updateData(["outcome": ReviewOutcome.accepted.rawValue], forDocument: reviewRef)
+
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await batch.commit()
+        }
+    }
+
+    func dismissReviewSuggestion(
+        boardId: String,
+        cardId: String,
+        isOffline: Bool,
+        onDeferredError: (@MainActor (Error) -> Void)? = nil
+    ) async throws {
+        let reviewRef = db.collection("boards").document(boardId).collection("reviews").document(cardId)
+        try await commitOfflineSafe(isOffline: isOffline, onDeferredError: onDeferredError) {
+            try await reviewRef.updateData(["outcome": ReviewOutcome.dismissed.rawValue])
+        }
+    }
+
     func updateMatchStatus(
         boardId: String,
         matchId: String,

@@ -126,10 +126,12 @@ export function SecondOpinionBlock({
   const suggestion = review.changes.length ? formatReviewListLine(review) : null;
 
   return (
-    <div className="second-opinion">
+    <div className="second-opinion" data-has-changes={review.changes.length > 0 ? "true" : "false"}>
       <div className="second-opinion__head">
         <span id={captionId} className="second-opinion__title">
-          Second look
+          {review.changes.length > 0
+            ? "Second look — cloud suggested a change"
+            : "Second look — cloud agreed"}
         </span>
       </div>
 
@@ -208,14 +210,14 @@ export function SecondOpinionBlock({
             className="second-opinion__btn second-opinion__btn--primary"
             onClick={() => void onAcceptReview(card, review)}
           >
-            Use the cloud's answer
+            Accept change
           </button>
           <button
             type="button"
             className="second-opinion__btn"
             onClick={() => void onDismissReview(card, review)}
           >
-            Keep mine
+            Keep phone's version
           </button>
         </div>
       )}

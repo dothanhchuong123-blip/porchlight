@@ -146,4 +146,41 @@ final class DisplayHelpersTests: XCTestCase {
         let other = DisplayHelpers.classifyBoardLoadError("The Internet connection appears to be offline.")
         XCTAssertEqual(other, "Can't reach the board right now: The Internet connection appears to be offline.")
     }
+
+    func testFormatSortResultBannerAndSourceTags() {
+        let onDevice = DisplayHelpers.formatSortResultBanner(
+            source: .onDevice,
+            latencyMs: 2100,
+            routeCode: .onDeviceReady
+        )
+        XCTAssertEqual(onDevice.kicker, "ON THIS PHONE")
+        XCTAssertEqual(onDevice.headline, "Sorted on this phone in 2.1 s. Nothing left the device.")
+
+        let cloudUnavailable = DisplayHelpers.formatSortResultBanner(
+            source: .cloud,
+            latencyMs: 1400,
+            routeCode: .onDeviceUnavailable
+        )
+        XCTAssertEqual(cloudUnavailable.kicker, "CLOUD")
+        XCTAssertEqual(cloudUnavailable.headline, "Sorted in the cloud in 1.4 s. This phone can't sort offline yet.")
+
+        let queued = DisplayHelpers.formatSortResultBanner(source: .pending, offlineQueued: true)
+        XCTAssertEqual(queued.kicker, "SAVED ON PHONE")
+        XCTAssertTrue(queued.headline.contains("Saved on this phone"))
+
+        let tagMine = DisplayHelpers.formatCardSourceTag(card: makeCard(aiSource: .onDevice, authorUid: "u1"), viewerUid: "u1")
+        XCTAssertEqual(tagMine.label, "ON THIS PHONE")
+
+        let tagNeighbor = DisplayHelpers.formatCardSourceTag(card: makeCard(aiSource: .onDevice, sortedByName: "Maya"), viewerUid: "u1")
+        XCTAssertEqual(tagNeighbor.label, "NEIGHBOR'S PHONE")
+
+        let borrowed = makeCard(
+            authorUid: "u1",
+            relayedBy: "u-maya",
+            relayedByName: "Maya",
+            relayHops: 1,
+            sortedByName: "Maya"
+        )
+        XCTAssertEqual(DisplayHelpers.formatBorrowedSortLine(card: borrowed), "Sorted on Maya's phone, carried here by hand.")
+    }
 }

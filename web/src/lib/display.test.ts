@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildChainOfHands,
   computeBoardTally,
+  formatBorrowedSortLine,
+  formatCardSourceTag,
   formatCarriedBy,
   formatDisplayPlaceLabel,
   formatDisplayRawText,
   formatPlace,
+  formatSortResultBanner,
   computeBrief,
   computeMapHeaderStatus,
   computeReviewTally,
@@ -114,7 +117,7 @@ describe("groupByStreet", () => {
 
 describe("humanizeRouteCode & computeBrief", () => {
   it("maps route codes to plain resident-friendly explanations", () => {
-    expect(humanizeRouteCode("on_device_ready")).toBe("On-device model was ready");
+    expect(humanizeRouteCode("on_device_ready")).toBe("On-device sorting was ready");
     expect(humanizeRouteCode("cloud_retry_invalid_output")).toBe(
       "Phone's answer didn't check out, so we asked the cloud",
     );
@@ -642,8 +645,91 @@ describe("neighbor compute lending provenance & route labels", () => {
   });
 
   it("humanizes neighbor_device and remote_config_force_cloud route codes", () => {
-    expect(humanizeRouteCode("neighbor_device")).toContain("nearby device");
-    expect(humanizeRouteCode("remote_config_force_cloud")).toContain("Remote Config");
+    expect(humanizeRouteCode("neighbor_device")).toContain("neighbor's phone");
+    expect(humanizeRouteCode("remote_config_force_cloud")).toBe(
+      "Sent to the cloud automatically",
+    );
+  });
+
+  it("formats prominent sort result banner for on-device, cloud fallback, conformal deferral, and offline queued", () => {
+    expect(
+      formatSortResultBanner({
+        source: "on_device",
+        latencyMs: 2100,
+        routeCode: "on_device_ready",
+      }),
+    ).toEqual({
+      kicker: "ON THIS PHONE",
+      headline: "Sorted on this phone in 2.1 s. Nothing left the device.",
+      tone: "phone",
+    });
+
+    expect(
+      formatSortResultBanner({
+        source: "cloud",
+        latencyMs: 1400,
+        routeCode: "on_device_unavailable",
+      }),
+    ).toEqual({
+      kicker: "CLOUD",
+      headline: "Sorted in the cloud in 1.4 s. This phone can't sort offline yet.",
+      tone: "cloud",
+    });
+
+    expect(
+      formatSortResultBanner({
+        source: "cloud",
+        latencyMs: 1600,
+        routeCode: "conformal_deferral",
+      }),
+    ).toEqual({
+      kicker: "CLOUD",
+      headline:
+        "Sorted in the cloud in 1.6 s. This phone wasn't sure, so the cloud stepped in.",
+      tone: "cloud",
+    });
+
+    expect(
+      formatSortResultBanner({
+        source: "saved",
+        offlineQueued: true,
+      }),
+    ).toEqual({
+      kicker: "SAVED ON PHONE",
+      headline:
+        "No signal and no on-device model. Saved on this phone; it will be sorted when signal returns.",
+      tone: "saved",
+    });
+  });
+
+  it("formats card source tags and borrowed-phone provenance lines", () => {
+    expect(
+      formatCardSourceTag(makeCard({ aiSource: "on_device", authorUid: "me" }), "me"),
+    ).toEqual({ label: "ON THIS PHONE", tone: "phone" });
+    expect(
+      formatCardSourceTag(makeCard({ aiSource: "on_device", authorUid: "maya" }), "me"),
+    ).toEqual({ label: "ON A PHONE", tone: "phone" });
+    expect(
+      formatCardSourceTag(
+        makeCard({ aiSource: "on_device", sortedByName: "Maya" }),
+        "me",
+      ),
+    ).toEqual({ label: "NEIGHBOR'S PHONE", tone: "phone" });
+    expect(formatCardSourceTag(makeCard({ aiSource: "cloud" }), "me")).toEqual({
+      label: "CLOUD",
+      tone: "cloud",
+    });
+
+    expect(
+      formatBorrowedSortLine(
+        makeCard({
+          sortedByName: "Maya",
+          authorUid: "u-sam",
+          relayedBy: "u-maya",
+          relayHops: 1,
+        }),
+      ),
+    ).toBe("Sorted on Maya's phone, carried here by hand.");
   });
 });
 

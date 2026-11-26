@@ -2,9 +2,31 @@ import Foundation
 import os
 import FirebaseAILogic
 
+enum AppleIntelligenceAvailability: Equatable, Sendable {
+    case ready
+    case downloading
+    case turnedOffInSettings
+    case deviceUnsupported
+}
+
 final class NoteStructurer {
     private let logger = Logger(subsystem: "com.porchlight.app", category: "AI")
     private var ai: FirebaseAI { FirebaseAI.firebaseAI(backend: .googleAI()) }
+
+    func appleIntelligenceAvailability() -> AppleIntelligenceAvailability {
+        switch FirebaseAI.SystemLanguageModel.default.availability {
+        case .available:
+            return .ready
+        case .unavailable(.modelNotReady):
+            return .downloading
+        case .unavailable(.appleIntelligenceNotEnabled):
+            return .turnedOffInSettings
+        case .unavailable(.deviceNotEligible):
+            return .deviceUnsupported
+        case .unavailable:
+            return .turnedOffInSettings
+        }
+    }
 
     /// Reads on-device availability from Firebase AI Logic's wrapper around `FoundationModels.SystemLanguageModel.default`.
     func currentOnDeviceStatus() -> OnDeviceStatus {

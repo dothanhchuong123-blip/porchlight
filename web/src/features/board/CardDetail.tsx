@@ -7,6 +7,8 @@ import {
 import {
   buildChainOfHands,
   findPossibleMatch,
+  formatBorrowedSortLine,
+  formatCardSourceTag,
   formatDisplayPlaceLabel,
   formatDisplayRawText,
   getKindVerb,
@@ -171,6 +173,8 @@ export function CardDetail({
   const card: CardDoc = selected.card;
   const isAuthor = currentUid !== null && card.authorUid === currentUid;
   const badge = getMarginBadge(card);
+  const sourceTag = formatCardSourceTag(card, currentUid);
+  const borrowedSortLine = formatBorrowedSortLine(card);
   const verb = getKindVerb(card.kind);
   const categoryWord = CATEGORY_LABELS[card.category].toLowerCase();
   const placeLabel = formatDisplayPlaceLabel(card, placement ?? null, streetName);
@@ -216,6 +220,7 @@ export function CardDetail({
       <div className="detail-top">
         <div className="detail-meta-head">
           <span className={`notice-row__margin margin--${badge.tone}`}>{badge.word}</span>
+          <span className={`source-tag source-tag--${sourceTag.tone}`}>{sourceTag.label}</span>
           <span className="notice-row__kind">
             <strong>{verb}</strong> {categoryWord}
           </span>
@@ -232,6 +237,12 @@ export function CardDetail({
       <p className="detail-place">
         {placeLabel} · {formatRelativeTime(card.clientCreatedAt, nowMs)}
       </p>
+
+      {borrowedSortLine && (
+        <p className="borrowed-sort-note" role="note">
+          {borrowedSortLine}
+        </p>
+      )}
 
       <div className="quoted-note quoted-note--strong">
         <span className="quoted-note__label">
@@ -352,6 +363,18 @@ export function CardDetail({
         </div>
       )}
 
+      <SecondOpinionBlock
+        card={card}
+        review={review}
+        isAuthor={isAuthor}
+        onAcceptReview={onAcceptReview}
+        onDismissReview={onDismissReview}
+      />
+
+      {Boolean(card.needsSecondCheck) && (!review || review.state !== "done") && (
+        <p className="detail-author">Marked for a second look when online.</p>
+      )}
+
       <div className="field-group">
         <h3 className="walking-round-subhead">Chain of hands</h3>
         {chain.hasFailure && (
@@ -375,18 +398,6 @@ export function CardDetail({
           </ol>
         )}
       </div>
-
-      <SecondOpinionBlock
-        card={card}
-        review={review}
-        isAuthor={isAuthor}
-        onAcceptReview={onAcceptReview}
-        onDismissReview={onDismissReview}
-      />
-
-      {Boolean(card.needsSecondCheck) && (!review || review.state !== "done") && (
-        <p className="detail-author">Marked for a second look when online.</p>
-      )}
 
       {currentUid !== null ? (
         <div className="field-group">

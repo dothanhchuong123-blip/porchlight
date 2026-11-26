@@ -41,6 +41,7 @@ final class AppStore {
     private(set) var isFromCache: Bool = false
     private(set) var boardLoadError: String? = nil
     private(set) var onDeviceStatus: OnDeviceStatus = .unavailable
+    private(set) var appleIntelligenceAvailability: AppleIntelligenceAvailability = .deviceUnsupported
     private(set) var availabilityDetail: String = ""
     private(set) var mergeSuggestions: [MergeSuggestion] = []
     private(set) var isCheckingMerges: Bool = false
@@ -108,6 +109,10 @@ final class AppStore {
 
     var effectiveOnDeviceStatus: OnDeviceStatus {
         demoForceNoModel ? .unavailable : onDeviceStatus
+    }
+
+    var effectiveAppleIntelligenceAvailability: AppleIntelligenceAvailability {
+        demoForceNoModel ? .deviceUnsupported : appleIntelligenceAvailability
     }
 
     /// Truthful top status line per brief section 2.
@@ -238,6 +243,7 @@ final class AppStore {
 
     func refreshOnDeviceAvailability() {
         onDeviceStatus = structurer.currentOnDeviceStatus()
+        appleIntelligenceAvailability = structurer.appleIntelligenceAvailability()
         availabilityDetail = structurer.availabilityDescription()
         logger.info("SystemLanguageModel.default.availability = \(self.availabilityDetail, privacy: .public)")
     }
@@ -621,6 +627,37 @@ final class AppStore {
             )
         } catch {
             errorMessage = "Could not update status: \(error.localizedDescription)"
+        }
+    }
+
+    func acceptReviewSuggestion(_ card: CardDoc, review: ReviewDoc) async {
+        do {
+            try await repository.acceptReviewSuggestion(
+                boardId: authService.boardId,
+                card: card,
+                review: review,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Couldn't send review change yet: \(error.localizedDescription)"
+                }
+            )
+        } catch {
+            errorMessage = "Could not accept the cloud suggestion right now."
+        }
+    }
+
+    func dismissReviewSuggestion(_ cardId: String) async {
+        do {
+            try await repository.dismissReviewSuggestion(
+                boardId: authService.boardId,
+                cardId: cardId,
+                isOffline: isEffectivelyOffline,
+                onDeferredError: { [weak self] error in
+                    self?.errorMessage = "Couldn't save your choice yet: \(error.localizedDescription)"
+                }
+            )
+        } catch {
+            errorMessage = "Could not keep your phone's version right now."
         }
     }
 

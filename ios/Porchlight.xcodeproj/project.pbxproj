@@ -40,6 +40,7 @@
 		5AEC7E0D38FC24F55107EE6A /* CardSigner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3020C93CD86E28F865DCA6DC /* CardSigner.swift */; };
 		60A7B26E371597AB10AA1278 /* ValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57375DB5EE4457CE665D0F54 /* ValidatorTests.swift */; };
 		62CA93F1830F954467CFCF68 /* RelayProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65D6B175E34894DC45CC7527 /* RelayProtocolTests.swift */; };
+		684C2836A69C29A2EF3FA0D1 /* OfflineSortingStatusCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15DF0055A3AF0F0C6B6D98E0 /* OfflineSortingStatusCard.swift */; };
 		68D907E531481D9CBF5C5108 /* CardRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5357B552EFF6427E205B212 /* CardRowView.swift */; };
 		6A6BBEB73753EA83BD4F95FE /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 8A3EF328479A8619D4975DAA /* FirebaseCore */; };
 		6B0C22CA8DA3F4A8160B338F /* PhysicsValidatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCE1CE6ADEA4007985E74C64 /* PhysicsValidatorTests.swift */; };
@@ -111,6 +112,7 @@
 		0A9884A9792BDB1E80A30821 /* ZeroRadioShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZeroRadioShareSheet.swift; sourceTree = "<group>"; };
 		0D439BF998502E23879D2C5C /* RouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouterTests.swift; sourceTree = "<group>"; };
 		13B3854947D74EA9139C771F /* RemoteConfigService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteConfigService.swift; sourceTree = "<group>"; };
+		15DF0055A3AF0F0C6B6D98E0 /* OfflineSortingStatusCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineSortingStatusCard.swift; sourceTree = "<group>"; };
 		1738F3F91D7CC9823E7E2ED0 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
 		1ABBE48948256816FE8C8EDB /* ComputeLending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputeLending.swift; sourceTree = "<group>"; };
 		1F600B5BFBE7F822DBFAD77E /* CardDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardDetailSheet.swift; sourceTree = "<group>"; };
@@ -336,6 +338,7 @@
 				90D53EB997F8BD1A4A99B72F /* DemoSheet.swift */,
 				5A7B460DA3E56DA49FC8DBBA /* FirstRunView.swift */,
 				D18FBC4557E4B88993016634 /* NightMapView.swift */,
+				15DF0055A3AF0F0C6B6D98E0 /* OfflineSortingStatusCard.swift */,
 				BD02FB153CF69B3BAB4BEC61 /* RelayScreen.swift */,
 				74FCAE07A561395E0A110969 /* WalkingRoundSheet.swift */,
 				0A9884A9792BDB1E80A30821 /* ZeroRadioShareSheet.swift */,
@@ -590,6 +593,7 @@
 				F790F407164B5F2E84CFEFA9 /* NetworkMonitor.swift in Sources */,
 				9F89476C931F9A5EF60425DC /* NightMapView.swift in Sources */,
 				80A5493C2F86EDDF5CD4E60C /* NoteStructurer.swift in Sources */,
+				684C2836A69C29A2EF3FA0D1 /* OfflineSortingStatusCard.swift in Sources */,
 				F80D377CD9E01CEFEFFBC492 /* PendingQueueService.swift in Sources */,
 				2DB9823CB52CF8F6011230A5 /* PhysicsValidator.swift in Sources */,
 				746B5F8C3B8F976D7439C035 /* PorchCodec.swift in Sources */,

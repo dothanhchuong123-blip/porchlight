@@ -1,6 +1,8 @@
 import { useId } from "react";
 import type { ColorScheme } from "../lib/theme";
 import { useModalDialog } from "../lib/useModalDialog";
+import type { OnDeviceAiController } from "../lib/useOnDeviceAi";
+import { OfflineAiStatus } from "./OfflineAiStatus";
 
 export interface BoardMenuDialogProps {
   isOpen: boolean;
@@ -10,6 +12,7 @@ export interface BoardMenuDialogProps {
   lockedByUrl: boolean;
   demoMode: boolean;
   simulatedOffline: boolean;
+  ai: OnDeviceAiController;
   onClose: () => void;
   onOpenBoards: () => void;
   onOpenLedger: () => void;
@@ -26,6 +29,7 @@ export function BoardMenuDialog({
   lockedByUrl,
   demoMode,
   simulatedOffline,
+  ai,
   onClose,
   onOpenBoards,
   onOpenLedger,
@@ -121,6 +125,8 @@ export function BoardMenuDialog({
             </button>
           )}
         </div>
+
+        <OfflineAiStatus ai={ai} size="card" />
       </div>
     </dialog>
   );

@@ -23,6 +23,7 @@ struct CardDetailSheet: View {
                 if let card {
                     theirWordsSection(card)
                     readSection(card)
+                    secondLookSection(card)
                     chainSection(card)
                     actionsSection(card)
                 } else {
@@ -42,19 +43,42 @@ struct CardDetailSheet: View {
 
     private func theirWordsSection(_ card: CardDoc) -> some View {
         let badge = DisplayHelpers.getMarginBadge(kind: card.kind, urgency: card.urgency, status: card.status)
+        let sourceTag = DisplayHelpers.formatCardSourceTag(card: card, viewerUid: store.authService.uid)
+        let borrowedLine = DisplayHelpers.formatBorrowedSortLine(card: card)
+        let tagColor: Color = sourceTag.tone == .phone
+            ? PorchlightColor.lampInk
+            : (sourceTag.tone == .cloud ? PorchlightColor.cloudInk : PorchlightColor.ink2)
         let place = card.locationHint ?? card.street ?? "No street given"
         let time = DisplayHelpers.formatRelativeTime(timestampMs: card.clientCreatedAt)
 
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(badge.word)
-                    .font(PorchlightFont.urgency)
-                    .foregroundStyle(PorchlightColor.urgency(badge.tone, kind: card.kind))
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(badge.word)
+                        .font(PorchlightFont.urgency)
+                        .foregroundStyle(PorchlightColor.urgency(badge.tone, kind: card.kind))
+                    Text(sourceTag.label)
+                        .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+                        .tracking(0.7)
+                        .foregroundStyle(tagColor)
+                }
                 Text(card.summary)
                     .font(PorchlightFont.title)
                 Text("\(place) · \(time)")
                     .font(PorchlightFont.sans(13.5, relativeTo: .subheadline).monospacedDigit())
                     .foregroundStyle(PorchlightColor.ink2)
+                if let borrowedLine {
+                    Text(borrowedLine)
+                        .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                        .foregroundStyle(PorchlightColor.lampInk)
+                        .padding(.leading, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(PorchlightColor.paperRaised)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(PorchlightColor.lampEdge).frame(width: 3)
+                        }
+                }
                 Text("Their words")
                     .font(PorchlightFont.sans(13, weight: .semibold, relativeTo: .footnote))
                     .foregroundStyle(PorchlightColor.ink2)
@@ -69,6 +93,8 @@ struct CardDetailSheet: View {
             .overlay(alignment: .leading) {
                 if card.aiSource == .onDevice {
                     OnDeviceEdge().padding(.vertical, 4)
+                } else {
+                    CloudEdge().padding(.vertical, 4)
                 }
             }
 
@@ -131,10 +157,131 @@ struct CardDetailSheet: View {
                 HairlineDivider()
                 detailRow("Can share", "\(supply.capacityCount)× \(supply.item) · “\(supply.quote)”")
             }
-            if card.needsSecondCheck {
+            if card.needsSecondCheck && store.reviewsByCardId[card.id]?.state != .done {
                 HairlineDivider()
                 detailRow("Second look", "Marked for a second look when online")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func secondLookSection(_ card: CardDoc) -> some View {
+        if card.aiSource == .onDevice,
+           let review = store.reviewsByCardId[card.id],
+           review.state == .done,
+           (!review.changes.isEmpty || !review.agreed.isEmpty) {
+            let hasChanges = !review.changes.isEmpty
+            let isAuthor = store.authService.uid != nil && card.authorUid == store.authService.uid
+            let canAct = isAuthor && hasChanges && (review.outcome == nil || review.outcome == .pending)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(hasChanges ? "Second look — cloud suggested a change" : "Second look — cloud agreed")
+                    .font(PorchlightFont.sans(14.5, weight: .bold, relativeTo: .subheadline))
+                    .foregroundStyle(PorchlightColor.cloudInk)
+
+                if let suggestion = DisplayHelpers.formatReviewSuggestion(review) {
+                    Text(suggestion.text)
+                        .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                        .foregroundStyle(suggestion.isCritical ? PorchlightColor.critical : PorchlightColor.cloudInk)
+                }
+
+                if hasChanges {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(review.changes.enumerated()), id: \.offset) { _, change in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(reviewFieldLabel(change.field)): \(reviewValueLabel(change.field, change.phoneText)) → \(reviewValueLabel(change.field, change.cloudText))")
+                                    .font(PorchlightFont.sans(14, weight: .semibold, relativeTo: .subheadline))
+                                    .foregroundStyle(
+                                        change.field == .urgency && change.cloudText.lowercased() == "critical"
+                                        ? PorchlightColor.critical
+                                        : PorchlightColor.ink
+                                    )
+                                if let quote = change.quote {
+                                    Text("“\(quote)”")
+                                        .font(PorchlightFont.italic)
+                                        .foregroundStyle(PorchlightColor.cloudInk)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text("The cloud double-checked this phone's sorting and agreed.")
+                        .font(PorchlightFont.sans(13.5, relativeTo: .footnote))
+                        .foregroundStyle(PorchlightColor.ink2)
+                }
+
+                if review.outcome == .accepted {
+                    Text("Applied the cloud's answer.")
+                        .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
+                        .foregroundStyle(PorchlightColor.ink2)
+                } else if review.outcome == .dismissed {
+                    Text("Kept the phone's version.")
+                        .font(PorchlightFont.sans(13, weight: .medium, relativeTo: .footnote))
+                        .foregroundStyle(PorchlightColor.ink2)
+                }
+
+                if canAct {
+                    HStack(spacing: 10) {
+                        Button("Accept change") {
+                            isUpdating = true
+                            Task {
+                                await store.acceptReviewSuggestion(card, review: review)
+                                isUpdating = false
+                            }
+                        }
+                        .buttonStyle(PorchlightButtonStyle())
+                        .disabled(isUpdating)
+
+                        Button("Keep phone's version") {
+                            isUpdating = true
+                            Task {
+                                await store.dismissReviewSuggestion(card.id)
+                                isUpdating = false
+                            }
+                        }
+                        .buttonStyle(PorchlightButtonStyle(primary: false))
+                        .disabled(isUpdating)
+                    }
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 12)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(PorchlightColor.paperRaised)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(PorchlightColor.cloudInk).frame(width: 4)
+            }
+        }
+    }
+
+    private func reviewFieldLabel(_ field: ReviewField) -> String {
+        switch field {
+        case .kind: return "Type"
+        case .category: return "Category"
+        case .urgency: return "Urgency"
+        case .peopleCount: return "People"
+        case .street: return "Street"
+        }
+    }
+
+    private func reviewValueLabel(_ field: ReviewField, _ value: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "none" }
+        switch field {
+        case .kind:
+            return CardKind(rawValue: trimmed.lowercased()).map(DisplayHelpers.kindLabel) ?? trimmed
+        case .category:
+            return CardCategory(rawValue: trimmed.lowercased()).map(DisplayHelpers.categoryLabel) ?? trimmed
+        case .urgency:
+            return CardUrgency(rawValue: trimmed.lowercased()).map(DisplayHelpers.urgencyLabel) ?? trimmed
+        case .peopleCount:
+            if let n = Int(trimmed) {
+                return "\(n) \(n == 1 ? "person" : "people")"
+            }
+            return trimmed
+        case .street:
+            return trimmed
         }
     }
 

@@ -7,6 +7,8 @@ import {
 import {
   buildChainOfHands,
   findPossibleMatch,
+  formatBorrowedSortLine,
+  formatCardSourceTag,
   formatDisplayPlaceLabel,
   formatDisplayRawText,
   getMarginBadge,
@@ -111,6 +113,8 @@ export function NoticeSheet({
   const sigStatus = cachedSig ?? (sigResult?.key === sigKey ? sigResult.status : null);
 
   const meta = getMarginBadge(card);
+  const sourceTag = formatCardSourceTag(card, currentUid);
+  const borrowedSortLine = formatBorrowedSortLine(card);
   const placeLabel = formatDisplayPlaceLabel(card, placement, streetName);
   const timeLabel = formatRelativeTime(card.clientCreatedAt, nowMs);
   const match = findPossibleMatch(card, allCards);
@@ -160,7 +164,10 @@ export function NoticeSheet({
       )}
 
       <div className="notice-sheet__meta">
-        <span className={`notice-sheet__kind margin--${meta.tone}`}>{meta.word}</span>
+        <span className="notice-row__badges">
+          <span className={`notice-sheet__kind margin--${meta.tone}`}>{meta.word}</span>
+          <span className={`source-tag source-tag--${sourceTag.tone}`}>{sourceTag.label}</span>
+        </span>
         <div className="notice-sheet__right">
           <span className="notice-sheet__where">
             {placeLabel} · {timeLabel}
@@ -172,6 +179,12 @@ export function NoticeSheet({
       </div>
 
       <h2 className="notice-sheet__sum">{card.summary}</h2>
+
+      {borrowedSortLine && (
+        <p className="borrowed-sort-note" role="note">
+          {borrowedSortLine}
+        </p>
+      )}
 
       {isPhoto && (
         <p className="notice-sheet__photo-label">Copied from a paper note by {card.authorName}</p>
@@ -290,6 +303,14 @@ export function NoticeSheet({
         </div>
       )}
 
+      <SecondOpinionBlock
+        card={card}
+        review={review}
+        isAuthor={isAuthor}
+        onAcceptReview={onAcceptReview}
+        onDismissReview={onDismissReview}
+      />
+
       <div className="field-group">
         <h3 className="walking-round-subhead">Chain of hands</h3>
         {chain.hasFailure && (
@@ -313,14 +334,6 @@ export function NoticeSheet({
           </ol>
         )}
       </div>
-
-      <SecondOpinionBlock
-        card={card}
-        review={review}
-        isAuthor={isAuthor}
-        onAcceptReview={onAcceptReview}
-        onDismissReview={onDismissReview}
-      />
 
       {currentUid !== null && (
         <div className="notice-sheet__status" role="group" aria-label="Notice status">

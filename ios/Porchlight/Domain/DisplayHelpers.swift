@@ -173,12 +173,115 @@ enum DisplayHelpers {
         case .cloudErrorQueued:
             return "Cloud didn't respond, so it was saved and retried later"
         case .neighborDevice:
-            return "Borrowed a nearby device's on-device model with no signal"
+            return "Borrowed a nearby neighbor's phone to sort with no signal"
         case .remoteConfigForceCloud:
-            return "Routed to the cloud by Remote Config"
+            return "Sent to the cloud automatically"
         case .conformalDeferral:
-            return "On-device confidence was below the safety bar, so we checked in the cloud"
+            return "Phone wasn't sure enough, so the cloud stepped in"
         }
+    }
+
+    enum SortBannerTone: Equatable, Sendable {
+        case phone
+        case cloud
+        case saved
+    }
+
+    struct SortResultBanner: Equatable, Sendable {
+        let kicker: String
+        let headline: String
+        let tone: SortBannerTone
+    }
+
+    static func formatSortResultBanner(
+        source: AiSource,
+        latencyMs: Int? = nil,
+        routeCode: RouteCode? = nil,
+        offlineQueued: Bool = false
+    ) -> SortResultBanner {
+        if offlineQueued || source == .pending {
+            return SortResultBanner(
+                kicker: "SAVED ON PHONE",
+                headline: "No signal and no on-device model. Saved on this phone; it will be sorted when signal returns.",
+                tone: .saved
+            )
+        }
+
+        let duration = latencyMs.flatMap { formatLatency($0) }.map { " in \($0)" } ?? ""
+
+        if source == .onDevice {
+            return SortResultBanner(
+                kicker: "ON THIS PHONE",
+                headline: "Sorted on this phone\(duration). Nothing left the device.",
+                tone: .phone
+            )
+        }
+
+        let why: String
+        switch routeCode {
+        case .conformalDeferral:
+            why = " This phone wasn't sure, so the cloud stepped in."
+        case .onDeviceUnavailable, .onDeviceUnsupported, .onDeviceDownloading:
+            why = " This phone can't sort offline yet."
+        case .cloudRetryInvalidOutput:
+            why = " This phone's check didn't hold, so the cloud stepped in."
+        case .longNote:
+            why = " Long notes are handled in the cloud."
+        case .language:
+            why = " Offline sorting doesn't support this language yet."
+        default:
+            why = ""
+        }
+
+        return SortResultBanner(
+            kicker: "CLOUD",
+            headline: "Sorted in the cloud\(duration).\(why)",
+            tone: .cloud
+        )
+    }
+
+    struct CardSourceTag: Equatable, Sendable {
+        let label: String
+        let tone: SortBannerTone
+    }
+
+    static func formatCardSourceTag(card: CardDoc, viewerUid: String? = nil) -> CardSourceTag {
+        if card.aiSource == .pending {
+            return CardSourceTag(label: "SAVED ON PHONE", tone: .saved)
+        }
+        if let sortedByName = card.sortedByName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !sortedByName.isEmpty {
+            return CardSourceTag(label: "NEIGHBOR'S PHONE", tone: .phone)
+        }
+        if card.aiSource == .onDevice {
+            let isMine = viewerUid != nil && card.authorUid == viewerUid
+            return CardSourceTag(label: isMine ? "ON THIS PHONE" : "ON A PHONE", tone: .phone)
+        }
+        return CardSourceTag(label: "CLOUD", tone: .cloud)
+    }
+
+    static func formatBorrowedDeviceLabel(_ sortedByName: String) -> String {
+        let trimmed = sortedByName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "a neighbor's phone" }
+        let lower = trimmed.lowercased()
+        let deviceHints = ["phone", "ipad", "tablet", "laptop", "device", "computer", "mac"]
+        if deviceHints.contains(where: { lower.contains($0) }) || lower.contains("'s ") {
+            return trimmed
+        }
+        return "\(trimmed)'s phone"
+    }
+
+    static func formatBorrowedSortLine(card: CardDoc) -> String? {
+        guard let rawName = card.sortedByName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawName.isEmpty else {
+            return nil
+        }
+        let deviceLabel = formatBorrowedDeviceLabel(rawName)
+        let relayer = card.relayedBy?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let wasCarried = (!relayer.isEmpty && relayer != card.authorUid) || ((card.relayHops ?? 0) > 0)
+        return wasCarried
+            ? "Sorted on \(deviceLabel), carried here by hand."
+            : "Sorted on \(deviceLabel)."
     }
 
     static func formatRelativeTime(timestampMs: Int64, nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> String {
@@ -520,6 +623,7 @@ extension DisplayHelpers {
 
         let sortedByName = card.sortedByName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !sortedByName.isEmpty {
+            let deviceLabel = formatBorrowedDeviceLabel(sortedByName)
             let sortSigNote: String
             switch sigStatus?.sorter ?? .none {
             case .verified: sortSigNote = " · signed & checked"
@@ -529,7 +633,9 @@ extension DisplayHelpers {
             steps.append(ChainStep(
                 id: "sorted",
                 label: "Sorted",
-                detail: "Sorted on \(sortedByName)\(sortSigNote)",
+                detail: hasRelay
+                    ? "Sorted on \(deviceLabel), carried here by hand\(sortSigNote)"
+                    : "Sorted on \(deviceLabel)\(sortSigNote)",
                 tone: (sigStatus?.sorter == .invalid) ? .invalid : .device
             ))
         } else if card.deferredFromOnDevice {

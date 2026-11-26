@@ -562,21 +562,138 @@ export function computeReviewTally(
 }
 
 const ROUTE_CODE_MESSAGES: Record<RouteCode, string> = {
-  on_device_ready: "On-device model was ready",
-  long_note: "Long note, sent to the cloud",
-  language: "Language the on-device model doesn't support yet",
+  on_device_ready: "On-device sorting was ready",
+  long_note: "Long note, handled in the cloud",
+  language: "Language offline sorting doesn't support yet",
   on_device_unavailable: "Offline sorting isn't set up on this device",
   on_device_downloading: "Offline sorting was still downloading",
-  on_device_unsupported: "This browser can't sort on-device",
+  on_device_unsupported: "This browser can't sort offline",
   offline_queued: "No signal and no offline sorting, so it was saved and sorted later",
   simulated_offline_queued: "No signal and no offline sorting, so it was saved and sorted later",
   simulated_offline_device: "No signal (simulated), so it was sorted on this phone",
   cloud_retry_invalid_output: "Phone's answer didn't check out, so we asked the cloud",
   cloud_error_queued: "Cloud didn't respond, so it was saved and retried later",
-  neighbor_device: "Borrowed a nearby device's on-device model with no signal",
-  remote_config_force_cloud: "Routed to the cloud by Remote Config",
-  conformal_deferral: "On-device confidence was below the safety bar, so we checked in the cloud",
+  neighbor_device: "Borrowed a nearby neighbor's phone to sort with no signal",
+  remote_config_force_cloud: "Sent to the cloud automatically",
+  conformal_deferral: "Phone wasn't sure enough, so the cloud stepped in",
 };
+
+export interface SortResultBanner {
+  kicker: string;
+  headline: string;
+  tone: "phone" | "cloud" | "saved";
+}
+
+/**
+ * Builds the unmistakable plain-language compose result banner shown right after sorting.
+ */
+export function formatSortResultBanner(params: {
+  source: "on_device" | "cloud" | "saved";
+  latencyMs?: number | null;
+  routeCode?: RouteCode | null;
+  offlineQueued?: boolean;
+}): SortResultBanner {
+  if (params.offlineQueued || params.source === "saved") {
+    return {
+      kicker: "SAVED ON PHONE",
+      headline:
+        "No signal and no on-device model. Saved on this phone; it will be sorted when signal returns.",
+      tone: "saved",
+    };
+  }
+
+  const compact = formatCompactLatency(params.latencyMs ?? null);
+  const inTime = compact ? ` in ${compact}` : "";
+
+  if (params.source === "on_device") {
+    return {
+      kicker: "ON THIS PHONE",
+      headline: `Sorted on this phone${inTime}. Nothing left the device.`,
+      tone: "phone",
+    };
+  }
+
+  const code = params.routeCode ?? null;
+  let why = "";
+  if (code === "conformal_deferral") {
+    why = " This phone wasn't sure, so the cloud stepped in.";
+  } else if (
+    code === "on_device_unavailable" ||
+    code === "on_device_unsupported" ||
+    code === "on_device_downloading"
+  ) {
+    why = " This phone can't sort offline yet.";
+  } else if (code === "cloud_retry_invalid_output") {
+    why = " This phone's check didn't hold, so the cloud stepped in.";
+  } else if (code === "long_note") {
+    why = " Long notes are handled in the cloud.";
+  } else if (code === "language") {
+    why = " Offline sorting doesn't support this language yet.";
+  }
+
+  return {
+    kicker: "CLOUD",
+    headline: `Sorted in the cloud${inTime}.${why}`,
+    tone: "cloud",
+  };
+}
+
+export interface CardSourceTag {
+  label: string;
+  tone: "phone" | "cloud" | "saved";
+}
+
+/**
+ * Short scannable small-caps label for every card so origin never relies on border color alone.
+ */
+export function formatCardSourceTag(
+  card: {
+    aiSource: CardDoc["aiSource"] | "pending";
+    authorUid?: string | null;
+    sortedByName?: string | null;
+  },
+  viewerUid: string | null = null,
+): CardSourceTag {
+  if (card.aiSource === "pending") {
+    return { label: "SAVED ON PHONE", tone: "saved" };
+  }
+  if (card.sortedByName?.trim()) {
+    return { label: "NEIGHBOR'S PHONE", tone: "phone" };
+  }
+  if (card.aiSource === "on_device") {
+    return {
+      label: viewerUid && card.authorUid === viewerUid ? "ON THIS PHONE" : "ON A PHONE",
+      tone: "phone",
+    };
+  }
+  return { label: "CLOUD", tone: "cloud" };
+}
+
+/** Formats `"Maya"` as `"Maya's phone"` while keeping `"Ray's iPad"` intact. */
+export function formatBorrowedDeviceLabel(sortedByName: string): string {
+  const trimmed = sortedByName.trim();
+  if (!trimmed) return "a neighbor's phone";
+  if (/\b(?:phone|ipad|tablet|laptop|device|computer|mac)\b/i.test(trimmed) || /'s\s/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}'s phone`;
+}
+
+/**
+ * Plain-language borrowed-phone provenance sentence for card details when sorted on another phone.
+ */
+export function formatBorrowedSortLine(
+  card: Pick<CardDoc, "sortedByName" | "authorUid" | "relayedBy" | "relayHops">,
+): string | null {
+  const rawName = card.sortedByName?.trim();
+  if (!rawName) return null;
+  const deviceLabel = formatBorrowedDeviceLabel(rawName);
+  const relayer = card.relayedBy?.trim() ?? "";
+  const wasCarried = (relayer.length > 0 && relayer !== card.authorUid) || (card.relayHops ?? 0) > 0;
+  return wasCarried
+    ? `Sorted on ${deviceLabel}, carried here by hand.`
+    : `Sorted on ${deviceLabel}.`;
+}
 
 export function humanizeRouteCode(routeCode: RouteCode): string {
   return ROUTE_CODE_MESSAGES[routeCode] ?? "Sorted in the cloud";
@@ -910,6 +1027,7 @@ export function buildChainOfHands(
 
   const sortedByName = card.sortedByName?.trim() ?? "";
   if (sortedByName) {
+    const deviceLabel = formatBorrowedDeviceLabel(sortedByName);
     const sortSigNote =
       sigStatus?.sorter === "verified"
         ? " · signed & checked"
@@ -919,7 +1037,9 @@ export function buildChainOfHands(
     steps.push({
       id: "sorted",
       label: "Sorted",
-      detail: `Sorted on ${sortedByName}${sortSigNote}`,
+      detail: hasRelay
+        ? `Sorted on ${deviceLabel}, carried here by hand${sortSigNote}`
+        : `Sorted on ${deviceLabel}${sortSigNote}`,
       tone: sigStatus?.sorter === "invalid" ? "invalid" : "device",
     });
   } else if (card.deferredFromOnDevice) {

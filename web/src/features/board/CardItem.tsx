@@ -1,4 +1,5 @@
 import {
+  formatCardSourceTag,
   formatDisplayRawText,
   getMarginBadge,
   selectRowFootnote,
@@ -24,6 +25,7 @@ export function CardItem({
 }: CardItemProps) {
   const effectiveNowMs = nowMs ?? card.clientCreatedAt;
   const label = getMarginBadge(card);
+  const sourceTag = formatCardSourceTag(card, currentUid);
   const displayRaw = formatDisplayRawText(card.rawText || card.summary);
   const footnote = selectRowFootnote(card, {
     viewerUid: currentUid,
@@ -56,7 +58,10 @@ export function CardItem({
           onClick={() => onSelect(card)} aria-pressed={selected}
         >
           <span className="notice-row__top">
-            <span className={`notice-row__margin margin--${label.tone}`}>{label.word}</span>
+            <span className="notice-row__badges">
+              <span className={`notice-row__margin margin--${label.tone}`}>{label.word}</span>
+              <span className={`source-tag source-tag--${sourceTag.tone}`}>{sourceTag.label}</span>
+            </span>
             <span className="notice-row__where">
               {card.locationHint ? `${card.locationHint} · ` : ""}
               {formatRelativeTime(card.clientCreatedAt)}
@@ -84,7 +89,10 @@ export function PendingPostItem({ post, selected, onSelect }: PendingPostItemPro
       <article>
         <button type="button" className="notice-row__trigger" onClick={() => onSelect(post)} aria-pressed={selected}>
           <span className="notice-row__top">
-            <span className="notice-row__margin margin--calm">Saved note</span>
+            <span className="notice-row__badges">
+              <span className="notice-row__margin margin--calm">Saved note</span>
+              <span className="source-tag source-tag--saved">SAVED ON PHONE</span>
+            </span>
             <span className="notice-row__where">{formatRelativeTime(post.clientCreatedAt)}</span>
           </span>
           <span className="notice-row__summary">“{formatDisplayRawText(post.rawText)}”</span>

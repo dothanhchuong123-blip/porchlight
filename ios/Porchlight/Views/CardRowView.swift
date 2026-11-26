@@ -10,17 +10,27 @@ struct CardRowView: View {
         DisplayHelpers.getMarginBadge(kind: card.kind, urgency: card.urgency, status: card.status)
     }
 
+    private var sourceTag: DisplayHelpers.CardSourceTag {
+        DisplayHelpers.formatCardSourceTag(card: card, viewerUid: viewerUid)
+    }
+
     var body: some View {
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 6) {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        urgency.fixedSize()
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            urgency.fixedSize()
+                            sourceTagView.fixedSize()
+                        }
                         Spacer(minLength: 0)
                         placeAndTime.fixedSize()
                     }
                     VStack(alignment: .leading, spacing: 3) {
-                        urgency
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            urgency
+                            sourceTagView
+                        }
                         placeAndTime
                     }
                 }
@@ -40,12 +50,24 @@ struct CardRowView: View {
             .overlay(alignment: .leading) {
                 if card.aiSource == .onDevice {
                     OnDeviceEdge().padding(.vertical, 18)
+                } else {
+                    CloudEdge().padding(.vertical, 18)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .contain)
+    }
+
+    private var sourceTagView: some View {
+        let color: Color = sourceTag.tone == .phone
+            ? PorchlightColor.lampInk
+            : (sourceTag.tone == .cloud ? PorchlightColor.cloudInk : PorchlightColor.ink2)
+        return Text(sourceTag.label)
+            .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+            .tracking(0.7)
+            .foregroundStyle(color)
     }
 
     private var urgency: some View {
@@ -85,9 +107,15 @@ struct PendingPostRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Waiting for a signal to sort")
-                .font(PorchlightFont.urgency)
-                .foregroundStyle(PorchlightColor.ink2)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Waiting for a signal to sort")
+                    .font(PorchlightFont.urgency)
+                    .foregroundStyle(PorchlightColor.ink2)
+                Text("SAVED ON PHONE")
+                    .font(PorchlightFont.sans(11, weight: .bold, relativeTo: .caption2))
+                    .tracking(0.7)
+                    .foregroundStyle(PorchlightColor.ink2)
+            }
             Text("“\(DisplayHelpers.formatDisplayRawText(post.rawText))”")
                 .font(PorchlightFont.quote)
                 .lineSpacing(3)
@@ -111,6 +139,15 @@ struct OnDeviceEdge: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 2)
             .fill(PorchlightColor.lampEdge)
+            .frame(width: 3)
+            .accessibilityHidden(true)
+    }
+}
+
+struct CloudEdge: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(PorchlightColor.cloudInk)
             .frame(width: 3)
             .accessibilityHidden(true)
     }

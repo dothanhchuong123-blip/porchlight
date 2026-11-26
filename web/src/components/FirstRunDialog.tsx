@@ -16,7 +16,6 @@ export interface FirstRunDialogProps {
 
 export function FirstRunDialog({
   isOpen,
-  isFirstRun,
   continueToCompose = false,
   initialName,
   ai,
@@ -103,12 +102,9 @@ export function FirstRunDialog({
           )}
         </div>
 
-        {isFirstRun && (
-          <div className="field-group">
-            <span className="field-label">Posting without signal</span>
-            <OfflineAiStatus ai={ai} size="dialog" />
-          </div>
-        )}
+        <div className="field-group">
+          <OfflineAiStatus ai={ai} size="card" />
+        </div>
 
         <div className="compose-actions">
           <button type="submit" className="btn-primary">
