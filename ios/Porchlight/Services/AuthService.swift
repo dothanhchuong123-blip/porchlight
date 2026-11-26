@@ -51,7 +51,10 @@ final class AuthService {
         return String(collapsed.prefix(maxDisplayNameLength))
     }
 
-    func start(onUserReady: (@MainActor (String) -> Void)? = nil) {
+    func start(
+        onUserReady: (@MainActor (String) -> Void)? = nil,
+        onAuthError: (@MainActor (String) -> Void)? = nil
+    ) {
         guard authListener == nil else { return }
         authListener = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             Task { @MainActor in
@@ -67,6 +70,9 @@ final class AuthService {
                 } else {
                     self.uid = nil
                     await self.signInAnonymouslyIfNeeded()
+                    if let err = self.authError {
+                        onAuthError?(err)
+                    }
                 }
             }
         }

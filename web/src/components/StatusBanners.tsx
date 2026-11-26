@@ -6,6 +6,7 @@ export interface StatusBannersProps {
   errorMessage: string | null;
   onDismissError: () => void;
   showOffline?: boolean;
+  pendingCount?: number;
   variant?: "paper" | "night";
 }
 
@@ -16,6 +17,7 @@ export function StatusBanners({
   onDismissError,
   variant = "paper",
   showOffline = true,
+  pendingCount = 0,
 }: StatusBannersProps) {
   const [prevOffline, setPrevOffline] = useState(isOffline);
   const [showReconnected, setShowReconnected] = useState(false);
@@ -50,7 +52,9 @@ export function StatusBanners({
 
         {!isOffline && showReconnected && (
           <div className={reconnectedClass}>
-            <div className="reconnected-line__inner">Back online. Sending saved notes…</div>
+            <div className="reconnected-line__inner">
+              {pendingCount > 0 ? "Back online. Sending saved notes…" : "Back online."}
+            </div>
           </div>
         )}
       </div>

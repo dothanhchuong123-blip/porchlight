@@ -43,6 +43,7 @@ export interface BoardViewProps {
   onClearFocusedIsland?: () => void;
   focusedDeadlineIds?: ReadonlySet<string> | null;
   onClearFocusedDeadlines?: () => void;
+  nowMs?: number;
 }
 
 const FILTER_TABS: Array<{ id: BoardFilter; label: string; emptyLabel: string }> = [
@@ -78,6 +79,7 @@ export function BoardView({
   onClearFocusedIsland,
   focusedDeadlineIds = null,
   onClearFocusedDeadlines,
+  nowMs,
 }: BoardViewProps) {
   const folded = foldDuplicates(cards);
   const visibleCards = folded.visible;
@@ -151,7 +153,7 @@ export function BoardView({
 
       {loading && cards.length === 0 && pendingPosts.length === 0 && (
         <p className="board-status-line" aria-busy="true">
-          Loading {boardName}…
+          Connecting to {boardName}…
         </p>
       )}
 
@@ -253,6 +255,7 @@ export function BoardView({
                       onHover={onHoverCard}
                       onSelect={onSelectCard}
                       currentUid={currentUid}
+                      nowMs={nowMs}
                     />
                   ))}
                 </ul>

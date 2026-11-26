@@ -206,6 +206,24 @@ enum DisplayHelpers {
         return prefix.isEmpty ? defaultBoardId : prefix
     }
 
+    static func classifyBoardLoadError(_ errorDescription: String) -> String {
+        let lower = errorDescription.lowercased()
+        let verificationHints = [
+            "permission",
+            "app check",
+            "appcheck",
+            "debug token",
+            "attestation",
+            "unauthenticated",
+            "code=7",
+            "code=16",
+        ]
+        if verificationHints.contains(where: { lower.contains($0) }) {
+            return "Can't reach the board: this device isn't verified yet. If running on a simulator, register its App Check debug token in Firebase Console."
+        }
+        return "Can't reach the board right now: \(errorDescription)"
+    }
+
     static func formatBoardName(_ boardId: String) -> String {
         boardId
             .split(separator: "-")

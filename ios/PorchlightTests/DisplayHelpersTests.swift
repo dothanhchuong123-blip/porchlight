@@ -134,4 +134,16 @@ final class DisplayHelpersTests: XCTestCase {
         XCTAssertTrue(badChain.steps.contains { $0.id == "carried" && $0.detail.contains("2 hops") })
         XCTAssertEqual(badChain.steps.first?.tone, .invalid)
     }
+
+    func testClassifyBoardLoadErrorSurfacesVerificationFailureClearly() {
+        let perm = DisplayHelpers.classifyBoardLoadError("Missing or insufficient permissions.")
+        XCTAssertTrue(perm.contains("this device isn't verified yet"))
+        XCTAssertTrue(perm.contains("App Check debug token"))
+
+        let appCheck = DisplayHelpers.classifyBoardLoadError("Failed to exchange debug token (403)")
+        XCTAssertTrue(appCheck.contains("this device isn't verified yet"))
+
+        let other = DisplayHelpers.classifyBoardLoadError("The Internet connection appears to be offline.")
+        XCTAssertEqual(other, "Can't reach the board right now: The Internet connection appears to be offline.")
+    }
 }

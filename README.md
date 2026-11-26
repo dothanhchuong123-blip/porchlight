@@ -28,7 +28,7 @@ Porchlight turns raw, stressed neighbor notes—or photos of handwritten bulleti
    - Open https://porchlight-hybrid.web.app. Above the board sits the **56px Marey Clock Strip** (`past`, `~1.5h`, `~5h`, `>12h+` verbatim-quoted deadlines) and **Ordnance Survey road hazards** (bridge washout severing a real **Tarjan cut-off island** on Asheville Road, sparking live wire on Park Street, foot-only lane on Bee Tree Road).
    - Tap any card to inspect the **Ruled Field Form** (`Their words` with verbatim quote highlights, `Clock`, `Road`, and Ed25519-verified **Chain of hands**).
 2. **Tell — Hybrid Sorting (`PREFER_ON_DEVICE`) + Verbatim Grounding:**
-   - Open https://porchlight-hybrid.web.app/?board=judge-yourname&demo=1, tap **Post a note**, and paste:
+   - Open https://porchlight-hybrid.web.app/?board=judge-yourname&demo=1, tap **Post a note**, and either tap one of the built-in **Try a sample** chips (`Oxygen + chainsaw (split)`, `Bridge washout (hazard)`, or `Sample paper board (photo)`) or paste:
      `Need 2 cases of water at 22 Pine St, family of 4. My dad has 2 hours of oxygen battery left. I can lend a chainsaw too.`
    - Tap **Sort it**. The note splits into separate cards, each preserving verbatim quotes (`verifyQuote`). With Gemini Nano enabled in desktop Chrome, it sorts locally (amber accent); otherwise Firebase AI Logic seamlessly falls back to Cloud Gemini (slate accent).
 3. **True Offline PWA Reload:**
@@ -38,9 +38,9 @@ Porchlight turns raw, stressed neighbor notes—or photos of handwritten bulleti
 5. **Ledger — Cloud Coordinator Brief, Supply Chains & Conformal Second Look:**
    - Click **Ledger** (top right on desktop, or `{Board} · Menu → Ledger` on mobile) to generate the `ONLY_IN_CLOUD` **Situation Brief**, review keyword-grounded **Nearby supply pairings**, inspect the **Tufte risk–coverage sparkline** and distilled blind-spot rules across `21` reviewed samples, and expand **Show technical details** for `modelVersion`, conformal threshold $\hat{\lambda}_t$, $\alpha$, and Ed25519 key status.
 
-| Web (`Porch` Board) | iOS Board (Light) | iOS Ruled Detail |
+| Web Desktop (`Porch & Round`) | Web Mobile (`Porch & Round`) | iOS Board (`NightMapView` + `ClockStripView`) |
 |---|---|---|
-| ![Web Board](design/porch/applied-web-board.png) | ![iOS Board](ios/screenshots/iphone17-board-light.png) | ![iOS Detail](ios/screenshots/iphone17-detail-light.png) |
+| ![Web Desktop](design/porch/porch-round-web-desktop.png) | ![Web Mobile](design/porch/porch-round-web-mobile.png) | ![iOS Board](ios/screenshots/porch-round-ios-board-light.png) |
 
 ---
 
@@ -90,7 +90,7 @@ All benchmark suites live in [`benchmarks/`](benchmarks/) and run directly again
 
 | Suite | Benchmark / Protocol | Key Measured Result | Notes / Methodology |
 |---|---|---|---|
-| **Conformal Triage** | [`benchmarks/conformal-triage`](benchmarks/conformal-triage/results/summary.md) (`100` crisis notes × `10` 50/50 splits, `--mode=replay`) | Static length heuristic: **43.79%** held-out risk (**0.0%** critical recall)<br>CRC Pre-Distill (`α=0.05`): **4.44%** risk, **41.6%** on-device coverage, **92.0%** critical recall<br>CRC Post-Distill (`α=0.05`): **4.60%** risk, **99.6%** on-device coverage, **86.9%** critical recall | Deterministic replay over pre-recorded outputs; `--mode=live` supports live `GEMINI_API_KEY` evaluation. |
+| **Conformal Triage** | [`benchmarks/conformal-triage`](benchmarks/conformal-triage/results/summary.md) (`100` crisis notes × `10` 50/50 splits, `--mode=replay`) | Static length heuristic: **43.79%** held-out risk (**0.0%** critical recall)<br>CRC Pre-Distill (`α=0.05`): **4.44%** risk, **41.6%** on-device coverage, **92.0%** critical recall<br>CRC Post-Distill (`α=0.05`): **4.60%** risk, **99.6%** on-device coverage, **86.9%** critical recall | Deterministic CI replay over pre-recorded outputs; `--mode=live --model=gemini-3.5-flash-lite` runs full 100-note pre/post-distillation Gemini evaluation with `GEMINI_API_KEY`. |
 | **Zero-Radio Compression** | [`benchmarks/zero-radio`](benchmarks/zero-radio/results/summary.md) (`100` notes vs. Firestore JSON) | `PorchCompactCard`: **59.0 B** (**14.44×** vs. `852.1 B` raw JSON; `1.82×` gzip)<br>10-card signed `PorchWirePacket`: **67.8 B/card** (**12.64×**) | Exact cross-language byte parity verified against `shared-vectors/zero-radio-vectors.json`. |
 | **Acoustic Modem Sweep** | `radio_safe` (`250 B` signed 3-card packet, `20` trials/SNR, `-12` to `+20 dB`) | **100.0%** verified PDR from **-7 dB to +20 dB** (`0.05` mean RS bytes fixed at `-3 dB`); **30.0%** PDR at **-8 dB** (`0.33` RS bytes fixed); **0.0%** at `≤ -9 dB` (`13.46 s` burst) | Simulated `300–2700 Hz` 4th-order Butterworth bandpass + 2-tap multipath + `±0.5%` clock drift + AWGN. |
 | **LT-Fountain Optical QR** | Hybrid BP + `GF(2)` Gauss-Jordan (`K ∈ {5..150}`, `0%–50%` drop, `20` trials/cell) | **100.0%** lossless decode across all `K` up to **50% frame drop** (`1.053×–1.233×` mean Rx droplets / `K`) | Pure TypeScript & Swift codec parity. |
@@ -145,13 +145,18 @@ npx oxlint
 npx vite build
 ```
 
-- **App Check in local dev:** Copy the debug token printed in the browser console (or set `VITE_APPCHECK_DEBUG_TOKEN` in `web/.env`) and register it in **Firebase Console → App Check → Apps → Manage debug tokens**.
+- **App Check in local dev:** On first load of `http://localhost:5173`, if `VITE_APPCHECK_DEBUG_TOKEN` isn't set yet, Porchlight generates a stable browser debug token, stores it in `localStorage`, and logs a single `firebase appcheck:debugtokens:create <token> --project <project> --app <app>` command to the console (backing off on any 429/403 so there is no retry storm). Register that token once and optionally save it as `VITE_APPCHECK_DEBUG_TOKEN=<token>` in `web/.env.local`. Never commit any token to the repo.
 - **Seed demo board (`swannanoa-demo`):** `npm run seed:demo` (requires `VITE_APPCHECK_DEBUG_TOKEN` in `web/.env` when App Check is enforced on Firestore).
 - **On-device Chrome Prompt API:** Enable `chrome://flags/#prompt-api-for-gemini-nano` on desktop Chrome; otherwise Hybrid Inference falls back to Cloud Gemini online or queues offline.
 
 ### 2. iOS / iPadOS App (`ios/`)
 
 Requires Xcode 26+, iOS 26 SDK, and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Place `GoogleService-Info.plist` at `ios/GoogleService-Info.plist` (and register Debug/Simulator App Check tokens in Firebase Console):
+
+- **Stable simulator App Check token:** To avoid registering a new debug token for every simulator or after erasing a simulator, generate a UUID once, set `FIRAAppCheckDebugToken` to that UUID in Xcode (`Edit Scheme → Porchlight → Run / Test → Arguments → Environment Variables`), and register it once with:
+  ```bash
+  firebase appcheck:debugtokens:create <your-uuid> --project porchlight-hybrid --app 1:143517054469:ios:6b9b19de162c04ad110e6c
+  ```
 
 ```bash
 cd ios
