@@ -1595,3 +1595,17 @@ export async function upsertZeroRadioCards(input: {
   }
   return { insertedIds, updatedIds };
 }
+
+/**
+ * Whether a board document exists. `null` means we could not tell (offline, or the read failed),
+ * so callers can still open a board they joined before from the local cache.
+ */
+export async function boardExists(boardId: string, isOffline: boolean): Promise<boolean | null> {
+  if (isOffline) return null;
+  try {
+    const snap = await getDoc(doc(db, "boards", boardId));
+    return snap.exists();
+  } catch {
+    return null;
+  }
+}

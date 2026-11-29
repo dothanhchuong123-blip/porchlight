@@ -10,7 +10,7 @@ import { fetchOverpassMap, MAP_RADIUS_M, processOverpassData, type LatLng } from
 export interface CreateBoardProps {
   isOnline: boolean;
   authorUid: string | null;
-  returnBoardId: string;
+  returnBoardId: string | null;
 }
 
 export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardProps) {
@@ -193,8 +193,11 @@ export function CreateBoard({ isOnline, authorUid, returnBoardId }: CreateBoardP
 
           <div className="app-header__row">
             <h1 className="app-header__title">Start a neighborhood board</h1>
-            <a href={`?board=${encodeURIComponent(returnBoardId)}`} className="btn-text btn-text--muted">
-              Back to board
+            <a
+              href={returnBoardId ? `?board=${encodeURIComponent(returnBoardId)}` : "/"}
+              className="btn-text btn-text--muted"
+            >
+              {returnBoardId ? "Back to board" : "Back"}
             </a>
           </div>
         </div>

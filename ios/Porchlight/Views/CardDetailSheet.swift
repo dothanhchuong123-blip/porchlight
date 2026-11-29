@@ -3,6 +3,7 @@ import SwiftUI
 struct CardDetailSheet: View {
     @Bindable var store: AppStore
     let cardId: String
+    var onSendBySound: ((CardDoc) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -422,6 +423,13 @@ struct CardDetailSheet: View {
                     )
                 }
                 .buttonStyle(.plain)
+            }
+            if let onSendBySound {
+                Button("Send this notice by sound") {
+                    onSendBySound(card)
+                }
+                .buttonStyle(PorchlightButtonStyle(primary: false))
+                .accessibilityIdentifier("send-notice-by-sound-button")
             }
         }
     }

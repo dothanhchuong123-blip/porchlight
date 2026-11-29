@@ -57,6 +57,7 @@ export interface CardDetailProps {
   onAcceptReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onDismissReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onOpenWalkingRound?: () => void;
+  onSendBySound?: (card: CardDoc) => void;
   onClose: () => void;
   headingId?: string;
 }
@@ -89,6 +90,7 @@ export function CardDetail({
   onUpdateStatus,
   onAcceptReview,
   onDismissReview,
+  onSendBySound,
   onClose,
   headingId,
 }: CardDetailProps) {
@@ -443,6 +445,16 @@ export function CardDetail({
         >
           <span>{isPinnedToRound ? "In your round" : "Add to my round"}</span>
           <span>{isPinnedToRound ? "Tap to remove" : "Priority stop"}</span>
+        </button>
+      )}
+
+      {onSendBySound && (
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => onSendBySound(card)}
+        >
+          Send this notice by sound
         </button>
       )}
     </div>

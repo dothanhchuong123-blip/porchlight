@@ -526,11 +526,21 @@ final class CardSigner: @unchecked Sendable {
         return created
     }
 
+    /// True for a card created from a sound or QR packet by `PorchCodec.compactCardToCardDoc`.
+    static func isZeroRadioCarriedCard(_ card: CardDoc) -> Bool {
+        card.id.hasPrefix("zr-") && card.rawText.hasPrefix("[Synced via zero-radio packet] ")
+    }
+
     static func verifyCardSignatures(_ card: CardDoc) -> CardSignatureCheckResult {
         let aKey = card.authorKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let aSig = card.sig?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // Cards that arrived by sound or QR carry the whole packet's signature
+        // ("porchlight:wire:v1:"), which the receiving phone checked before adding them.
+        // It cannot be re-checked as a per-card signature ("porchlight:card:v1:"), so
+        // skip that check instead of reporting a false mismatch.
+        let carriedPacket = isZeroRadioCarriedCard(card)
         let author: CardSigState
-        if aKey.isEmpty && aSig.isEmpty {
+        if carriedPacket || (aKey.isEmpty && aSig.isEmpty) {
             author = .none
         } else if aKey.isEmpty || aSig.isEmpty {
             author = .invalid
@@ -555,6 +565,8 @@ final class CardSigner: @unchecked Sendable {
         let summary: String
         if hasFailure {
             summary = "Signature check did not match"
+        } else if carriedPacket && sorter == .none {
+            summary = "Carried as a signed packet, checked by the phone that received it"
         } else if author == .verified && sorter == .verified {
             summary = "Author and neighbor phone verified"
         } else if author == .verified {

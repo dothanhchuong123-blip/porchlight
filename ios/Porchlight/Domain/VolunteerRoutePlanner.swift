@@ -61,6 +61,25 @@ struct OrienteeringResult: Equatable, Sendable {
     let supplyUtility: Double
     let dtnUtility: Double
     let solverRuntimeMs: Double
+
+    static func == (lhs: OrienteeringResult, rhs: OrienteeringResult) -> Bool {
+        lhs.stops == rhs.stops &&
+        lhs.polylinePoints == rhs.polylinePoints &&
+        lhs.stitchedEdgeIds == rhs.stitchedEdgeIds &&
+        lhs.servedNeedIds == rhs.servedNeedIds &&
+        lhs.pickupOfferIds == rhs.pickupOfferIds &&
+        lhs.sweptStreets == rhs.sweptStreets &&
+        lhs.avoidedHazardCardIds == rhs.avoidedHazardCardIds &&
+        lhs.unreachableCardIds == rhs.unreachableCardIds &&
+        lhs.unreachableCriticalCardIds == rhs.unreachableCriticalCardIds &&
+        lhs.totalDistanceM == rhs.totalDistanceM &&
+        lhs.walkMinutes == rhs.walkMinutes &&
+        lhs.totalMinutes == rhs.totalMinutes &&
+        lhs.budgetMinutes == rhs.budgetMinutes &&
+        lhs.objectiveScore == rhs.objectiveScore &&
+        lhs.supplyUtility == rhs.supplyUtility &&
+        lhs.dtnUtility == rhs.dtnUtility
+    }
 }
 
 struct Mulberry32PRNG: Sendable {

@@ -1399,3 +1399,50 @@ enum PorchCodec {
         )
     }
 }
+
+enum CarryPacketScope: Equatable, Sendable {
+    case urgent
+    case all
+}
+
+enum CarryPacketSelection {
+    static func selectCards(
+        from cards: [CardDoc],
+        scope: CarryPacketScope,
+        singleCard: CardDoc? = nil
+    ) -> [CardDoc] {
+        if let singleCard {
+            return [singleCard]
+        }
+        let unresolved = cards.filter { $0.status != .resolved && ($0.duplicateOf?.isEmpty ?? true) }
+        let filtered: [CardDoc]
+        if scope == .urgent {
+            filtered = unresolved.filter {
+                $0.urgency == .critical || $0.urgency == .high || $0.deadline != nil || $0.hazard != nil || $0.hasPendingWrites
+            }
+        } else {
+            filtered = unresolved
+        }
+        return Array((filtered.isEmpty ? unresolved : filtered).prefix(24))
+    }
+
+    static func encodeCompactCardsPacket(
+        cards: [CardDoc],
+        scope: CarryPacketScope,
+        singleCard: CardDoc? = nil,
+        boardId: String,
+        streetDict: StreetDictionary,
+        privateKey: Curve25519.Signing.PrivateKey
+    ) throws -> (cards: [CardDoc], data: Data)? {
+        let selected = selectCards(from: cards, scope: scope, singleCard: singleCard)
+        let compact = selected.map(CompactCardInput.init(card:))
+        guard !compact.isEmpty else { return nil }
+        let data = try PorchCodec.encodeWirePacket(
+            boardId: boardId,
+            streetDict: streetDict,
+            privateKey: privateKey,
+            body: .compactCards(compact)
+        )
+        return (selected, data)
+    }
+}

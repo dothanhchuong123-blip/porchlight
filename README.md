@@ -6,6 +6,8 @@ A calm neighborhood relief board for when a storm knocks out power and cell serv
 
 **Live Web App:** https://porchlight-hybrid.web.app
 
+Opening the app (web or iPhone) shows Home: start a board for your own street (it downloads that area's OpenStreetMap streets and buildings so the board works offline), join a neighbor's board by link or code, or open the Swannanoa demo.
+
 ---
 
 ## Who it is for
@@ -29,13 +31,13 @@ Neither the cloud nor a phone can do this job alone:
 
 | Web Desktop | Web Mobile | iPhone |
 |---|---|---|
-| ![Web Desktop](design/porch/porch-round-web-desktop.png) | ![Web Mobile](design/porch/porch-round-web-mobile.png) | ![iOS Board](ios/screenshots/porch-round-ios-board-light.png) |
+| ![Web Desktop](docs/images/porch-round-web-desktop.png) | ![Web Mobile](docs/images/porch-round-web-mobile.png) | ![iOS Board](docs/images/porch-round-ios-board-light.png) |
 
 ---
 
 ## Judge Walkthrough (~2 Minutes)
 
-Open the pre-seeded **Swannanoa, NC** demo board: **https://porchlight-hybrid.web.app/?board=swannanoa-demo&demo=1**
+Open the pre-seeded **Swannanoa, NC** demo board: **https://porchlight-hybrid.web.app/?board=swannanoa-demo&demo=1** (or tap **Open the Swannanoa demo** on Home)
 
 1. **Open the board:** Scan the dark neighborhood map at the top and the white cards below it.
    - *What to notice:* Only the houses asking for help or sharing supplies are lit up, cut-off blocks behind flooded roads are marked in warm orange-red, and every card shows an explicit **ON THIS PHONE**, **ON A PHONE**, **NEIGHBOR'S PHONE**, or **CLOUD** label alongside its amber or slate left edge. Above the map, the **Running out** strip shows which oxygen or insulin needs are nearly out of time.

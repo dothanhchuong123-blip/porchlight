@@ -492,6 +492,8 @@
 
 .carry-status-row span {
   color: var(--muted);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .carry-status-row b {

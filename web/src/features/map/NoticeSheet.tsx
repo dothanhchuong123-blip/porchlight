@@ -51,6 +51,7 @@ export interface NoticeSheetProps {
   onAcceptReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onDismissReview?: (card: CardDoc, review: ReviewDoc) => Promise<void>;
   onOpenWalkingRound?: () => void;
+  onSendBySound?: (card: CardDoc) => void;
   onFindInList: (card: CardDoc) => void;
   onClose: () => void;
 }
@@ -83,6 +84,7 @@ export function NoticeSheet({
   onUpdateStatus,
   onAcceptReview,
   onDismissReview,
+  onSendBySound,
   onFindInList,
   onClose,
 }: NoticeSheetProps) {
@@ -374,6 +376,16 @@ export function NoticeSheet({
         >
           <span>{isPinnedToRound ? "In your round" : "Add to my round"}</span>
           <span>{isPinnedToRound ? "Tap to remove" : "Priority stop"}</span>
+        </button>
+      )}
+
+      {onSendBySound && (
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => onSendBySound(card)}
+        >
+          Send this notice by sound
         </button>
       )}
 

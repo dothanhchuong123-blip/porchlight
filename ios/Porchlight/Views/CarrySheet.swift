@@ -36,11 +36,6 @@ private enum CarryTransferRole: Equatable {
     case receive
 }
 
-private enum CarryPacketScope: Equatable {
-    case urgent
-    case all
-}
-
 private struct CarryVerifiedNotice: Equatable {
     let summary: String
     let detail: String
@@ -67,23 +62,81 @@ struct CarrySheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var initialView: CarryInitialView = .hub
+    var initialSoundCardId: String? = nil
+    #if DEBUG
+    var initialSoundProfile: AcousticProfile? = nil
+    #endif
     var onSelectCard: (CardDoc) -> Void
 
-    @State private var activeView: CarryActiveView = .hub
+    @State private var activeView: CarryActiveView
     @State private var budgetMinutes: Int = 30
     @State private var roundMode: CarryRoundMode = .balanced
     @State private var nowMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    @State private var cachedTour: OrienteeringResult?
 
     @State private var packetScope: CarryPacketScope = .urgent
+    @State private var singleCardId: String?
 
     // Sound state
     @StateObject private var acousticService = AcousticModemService()
-    @State private var soundRole: CarryTransferRole = .send
-    @State private var soundProfile: AcousticProfile = .radioSafe
+    @State private var soundRole: CarryTransferRole
+    @State private var soundProfile: AcousticProfile
     @State private var soundPlayProgress: Double = 0
     @State private var soundPlayTimer: Timer?
     @State private var soundVerified: CarryVerifiedNotice?
     @State private var soundAlert: CarryTransferAlert?
+
+    #if DEBUG
+    init(
+        store: AppStore,
+        initialView: CarryInitialView = .hub,
+        initialSoundCardId: String? = nil,
+        initialSoundProfile: AcousticProfile? = nil,
+        onSelectCard: @escaping (CardDoc) -> Void
+    ) {
+        self.store = store
+        self.initialView = initialView
+        self.initialSoundCardId = initialSoundCardId
+        self.initialSoundProfile = initialSoundProfile
+        self.onSelectCard = onSelectCard
+
+        let initialActive: CarryActiveView = switch initialView {
+        case .hub, .round: .hub
+        case .nearby: .nearby
+        case .sound: .sound
+        case .picture: .picture
+        }
+        _activeView = State(initialValue: initialActive)
+        _singleCardId = State(initialValue: initialView == .sound ? initialSoundCardId : nil)
+        _soundRole = State(initialValue: .send)
+        _soundProfile = State(
+            initialValue: initialSoundProfile ?? (initialSoundCardId != nil ? .roomFast : .radioSafe)
+        )
+    }
+    #else
+    init(
+        store: AppStore,
+        initialView: CarryInitialView = .hub,
+        initialSoundCardId: String? = nil,
+        onSelectCard: @escaping (CardDoc) -> Void
+    ) {
+        self.store = store
+        self.initialView = initialView
+        self.initialSoundCardId = initialSoundCardId
+        self.onSelectCard = onSelectCard
+
+        let initialActive: CarryActiveView = switch initialView {
+        case .hub, .round: .hub
+        case .nearby: .nearby
+        case .sound: .sound
+        case .picture: .picture
+        }
+        _activeView = State(initialValue: initialActive)
+        _singleCardId = State(initialValue: initialView == .sound ? initialSoundCardId : nil)
+        _soundRole = State(initialValue: .send)
+        _soundProfile = State(initialValue: initialSoundCardId != nil ? .roomFast : .radioSafe)
+    }
+    #endif
 
     // Picture state
     @State private var pictureRole: CarryTransferRole = .send
@@ -122,46 +175,51 @@ struct CarrySheet: View {
         PorchCodec.buildStreetDictionary(store.boardMeta.streetNames)
     }
 
+    private var activeSingleCard: CardDoc? {
+        singleCardId.flatMap { id in store.cards.first { $0.id == id } }
+    }
+
     private var outgoingCards: [CardDoc] {
-        let unresolved = store.cards.filter { $0.status != .resolved && ($0.duplicateOf?.isEmpty ?? true) }
-        let filtered: [CardDoc]
-        if packetScope == .urgent {
-            filtered = unresolved.filter {
-                $0.urgency == .critical || $0.urgency == .high || $0.deadline != nil || $0.hazard != nil || $0.hasPendingWrites
-            }
-        } else {
-            filtered = unresolved
-        }
-        return Array((filtered.isEmpty ? unresolved : filtered).prefix(24))
+        CarryPacketSelection.selectCards(from: store.cards, scope: packetScope, singleCard: activeSingleCard)
     }
 
     private var outgoingPacketData: Data? {
-        let compact = outgoingCards.map(CompactCardInput.init(card:))
-        guard !compact.isEmpty else { return nil }
-        return try? PorchCodec.encodeWirePacket(
+        try? CarryPacketSelection.encodeCompactCardsPacket(
+            cards: store.cards,
+            scope: packetScope,
+            singleCard: activeSingleCard,
             boardId: store.authService.boardId,
             streetDict: streetDict,
-            privateKey: store.signer.signingPrivateKey,
-            body: .compactCards(compact)
-        )
+            privateKey: store.signer.signingPrivateKey
+        )?.data
     }
 
-    private var computedTour: OrienteeringResult? {
+    private struct TourComputeKey: Equatable {
+        let budgetMinutes: Int
+        let roundMode: CarryRoundMode
+        let nowMs: Int64
+        let startNodeIdx: Int
+        let pinnedCardIds: Set<String>
+        let cardStateFingerprint: [String]
+        let streetLastHeardMs: [String: Int64]
+        let edgeCount: Int
+        let streetCount: Int
+    }
+
+    private var tourComputeKey: TourComputeKey? {
         guard let map = store.neighborhoodMap, let graph = store.attributedStreetGraph else {
             return nil
         }
-        return VolunteerRoutePlanner.solve(
-            placedCards: store.placedHazardCards,
-            map: map,
-            graph: graph,
-            options: OrienteeringOptions(
-                startNodeIdx: store.walkingRoundStartNodeIdx,
-                budgetMinutes: Double(budgetMinutes),
-                nowMs: nowMs,
-                beta: roundMode.beta,
-                pinnedCardIds: store.pinnedRoundCardIds,
-                streetLastHeardMs: store.streetLastHeardMs
-            )
+        return TourComputeKey(
+            budgetMinutes: budgetMinutes,
+            roundMode: roundMode,
+            nowMs: nowMs,
+            startNodeIdx: store.walkingRoundStartNodeIdx,
+            pinnedCardIds: store.pinnedRoundCardIds,
+            cardStateFingerprint: store.cards.map { "\($0.id)|\($0.status.rawValue)|\($0.urgency.rawValue)|\($0.duplicateOf ?? "")" },
+            streetLastHeardMs: store.streetLastHeardMs,
+            edgeCount: graph.edges.count,
+            streetCount: map.streets.count
         )
     }
 
@@ -172,7 +230,7 @@ struct CarrySheet: View {
                 ids.formUnion(island.criticalCardIds)
             }
         }
-        if let tour = computedTour {
+        if let tour = cachedTour {
             ids.formUnion(tour.unreachableCriticalCardIds)
         }
         return ids.count
@@ -202,7 +260,7 @@ struct CarrySheet: View {
                         placedCards: store.placedHazardCards,
                         hazardGraph: store.attributedStreetGraph,
                         topology: store.topologyAnalysis,
-                        walkingTour: computedTour,
+                        walkingTour: cachedTour,
                         hideKey: true,
                         mapHeight: activeNavigationBarHeightPreview,
                         onSelectCard: { card in
@@ -254,27 +312,54 @@ struct CarrySheet: View {
         .background(PorchlightColor.paper.ignoresSafeArea())
         .onAppear {
             nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+            singleCardId = initialView == .sound ? initialSoundCardId : nil
             switch initialView {
             case .hub, .round: activeView = .hub
             case .nearby:
                 activeView = .nearby
                 store.startRelay()
             case .sound:
+                soundRole = .send
+                #if DEBUG
+                soundProfile = initialSoundProfile ?? (initialSoundCardId != nil ? .roomFast : .radioSafe)
+                #else
+                soundProfile = initialSoundCardId != nil ? .roomFast : .radioSafe
+                #endif
                 activeView = .sound
             case .picture:
                 activeView = .picture
                 startQrSenderLoop()
             }
-            if let tour = computedTour {
-                store.activeWalkingTour = tour
-            }
         }
         .onDisappear {
             stopAllSessions()
         }
-        .onChange(of: computedTour) { _, newTour in
-            if let newTour {
-                store.activeWalkingTour = newTour
+        .task(id: tourComputeKey) {
+            guard let map = store.neighborhoodMap, let graph = store.attributedStreetGraph else {
+                cachedTour = nil
+                return
+            }
+            let placed = store.placedHazardCards
+            let options = OrienteeringOptions(
+                startNodeIdx: store.walkingRoundStartNodeIdx,
+                budgetMinutes: Double(budgetMinutes),
+                nowMs: nowMs,
+                beta: roundMode.beta,
+                pinnedCardIds: store.pinnedRoundCardIds,
+                streetLastHeardMs: store.streetLastHeardMs
+            )
+            let tour = await Task.detached(priority: .userInitiated) {
+                VolunteerRoutePlanner.solve(
+                    placedCards: placed,
+                    map: map,
+                    graph: graph,
+                    options: options
+                )
+            }.value
+            guard !Task.isCancelled else { return }
+            cachedTour = tour
+            if store.activeWalkingTour != tour {
+                store.activeWalkingTour = tour
             }
         }
         .onChange(of: acousticService.lastError) { _, newError in
@@ -288,7 +373,7 @@ struct CarrySheet: View {
     }
 
     private var roundCaptionText: String {
-        if let tour = computedTour, !tour.stops.isEmpty {
+        if let tour = cachedTour, !tour.stops.isEmpty {
             return "\(tour.totalDistanceM) m · \(Int(tour.totalMinutes.rounded())) min"
         }
         return "No loop yet"
@@ -308,6 +393,7 @@ struct CarrySheet: View {
                             .font(PorchlightFont.sans(14, weight: .medium, relativeTo: .subheadline))
                             .foregroundStyle(PorchlightColor.critical)
                         Button("Send word by sound") {
+                            singleCardId = nil
                             packetScope = .urgent
                             soundRole = .send
                             soundAlert = nil
@@ -352,7 +438,7 @@ struct CarrySheet: View {
                 }
                 .overlay(alignment: .bottom) { HairlineDivider() }
 
-                if let tour = computedTour {
+                if let tour = cachedTour {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(
                             tour.stops.isEmpty
@@ -403,6 +489,8 @@ struct CarrySheet: View {
                 trailing: "Send or listen",
                 detail: "Works across a room or through a walkie-talkie."
             ) {
+                singleCardId = nil
+                soundProfile = .radioSafe
                 soundAlert = nil
                 activeView = .sound
             }
@@ -703,12 +791,16 @@ struct CarrySheet: View {
 
                 if let data = outgoingPacketData {
                     let estSec = AcousticModemDSP.estimateDurationSec(packetLen: data.count, profile: soundProfile)
+                    let sendingValue = activeSingleCard != nil
+                        ? "1 notice (~\(String(format: "%.1f", estSec)) s)"
+                        : "\(outgoingCards.count) \(packetScope == .urgent ? "urgent" : "open") \(outgoingCards.count == 1 ? "notice" : "notices") (~\(String(format: "%.1f", estSec)) s)"
                     VStack(spacing: 0) {
                         HairlineDivider()
-                        kvRow(
-                            "Sending",
-                            value: "\(outgoingCards.count) \(packetScope == .urgent ? "urgent" : "open") \(outgoingCards.count == 1 ? "notice" : "notices") (~\(String(format: "%.1f", estSec)) s)"
-                        )
+                        kvRow("Sending", value: sendingValue)
+                        if let single = activeSingleCard {
+                            HairlineDivider()
+                            kvRow("Notice", value: single.summary)
+                        }
                         HairlineDivider()
                         kvRow("Check", value: "Signed by this phone · error-protected")
                         HairlineDivider()
@@ -724,6 +816,7 @@ struct CarrySheet: View {
                             .background(PorchlightColor.ink)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
+                    .accessibilityIdentifier("play-sound-now-button")
                     .disabled(acousticService.isPlaying)
                     .buttonStyle(.plain)
                 } else {
@@ -765,7 +858,9 @@ struct CarrySheet: View {
 
             DisclosureGroup("More options") {
                 VStack(alignment: .leading, spacing: 12) {
-                    scopeTabs
+                    if activeSingleCard == nil {
+                        scopeTabs
+                    }
                     if let data = outgoingPacketData {
                         Button("Check sound signal on this phone") {
                             runLocalSoundCheck(data)
@@ -984,6 +1079,7 @@ struct CarrySheet: View {
             HStack {
                 Button {
                     stopAllSessions()
+                    singleCardId = nil
                     activeView = .hub
                 } label: {
                     Text("← Back to Carry")
@@ -1089,6 +1185,7 @@ struct CarrySheet: View {
                 Button("Done") {
                     soundVerified = nil
                     pictureVerified = nil
+                    singleCardId = nil
                     activeView = .hub
                 }
                 .font(PorchlightFont.sans(14.5, weight: .semibold, relativeTo: .subheadline))
@@ -1113,7 +1210,7 @@ struct CarrySheet: View {
     }
 
     private func kvRow(_ label: String, value: String) -> some View {
-        HStack {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label)
                 .font(PorchlightFont.sans(13.5, relativeTo: .subheadline))
                 .foregroundStyle(PorchlightColor.ink2)
@@ -1121,6 +1218,8 @@ struct CarrySheet: View {
             Text(value)
                 .font(PorchlightFont.sans(13.5, weight: .semibold, relativeTo: .subheadline).monospacedDigit())
                 .foregroundStyle(PorchlightColor.ink)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
         }
         .padding(.vertical, 10)
     }

@@ -6,3 +6,14 @@ ios/GoogleService-Info.plist
 .firebase/
 xcuserdata/
 DerivedData/
+
+# Local working files (kept on disk, not published)
+.claude/
+HACKATHON.md
+SPEC.md
+prompts/
+design/
+demo-video/
+ios/screenshots/
+web/scripts/corkboard-fixture.html
+web/scripts/corkboard-test.jpg

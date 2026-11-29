@@ -16,8 +16,14 @@ struct BoardScreen: View {
     @State private var showingBoards = false
     @State private var showingCreateBoard = false
     @State private var showingLedger = false
-    @State private var showingCarry = false
-    @State private var carryInitialView: CarryInitialView = .hub
+    private struct CarrySheetRoute: Identifiable, Equatable {
+        let id = UUID()
+        let initialView: CarryInitialView
+        let soundCardId: String?
+    }
+
+    @State private var carryRoute: CarrySheetRoute? = nil
+    @State private var pendingSoundCardId: String? = nil
 
     private var showPendingPosts: Bool {
         store.activeFilter == .all && !store.pendingPosts.isEmpty
@@ -64,9 +70,17 @@ struct BoardScreen: View {
             postDock
         }
         .background(PorchlightColor.paper.ignoresSafeArea())
-        .sheet(item: $selectedCard) { card in
-            CardDetailSheet(store: store, cardId: card.id)
-                .presentationCornerRadius(26)
+        .sheet(item: $selectedCard, onDismiss: {
+            if let cardId = pendingSoundCardId {
+                pendingSoundCardId = nil
+                carryRoute = CarrySheetRoute(initialView: .sound, soundCardId: cardId)
+            }
+        }) { card in
+            CardDetailSheet(store: store, cardId: card.id) { cardToSend in
+                pendingSoundCardId = cardToSend.id
+                selectedCard = nil
+            }
+            .presentationCornerRadius(26)
         }
         .sheet(isPresented: $showingCompose) {
             ComposeSheet(store: store, initialDraft: composeInitialDraft)
@@ -136,14 +150,75 @@ struct BoardScreen: View {
             .presentationDetents([.large])
             .presentationCornerRadius(26)
         }
-        .sheet(isPresented: $showingCarry) {
-            CarrySheet(store: store, initialView: carryInitialView) { card in
+        .sheet(item: $carryRoute) { route in
+            #if DEBUG
+            CarrySheet(
+                store: store,
+                initialView: route.initialView,
+                initialSoundCardId: route.soundCardId,
+                initialSoundProfile: store.demoInitialSoundProfile
+            ) { card in
                 selectedCard = card
             }
             .presentationDetents([.large])
             .presentationCornerRadius(26)
+            #else
+            CarrySheet(
+                store: store,
+                initialView: route.initialView,
+                initialSoundCardId: route.soundCardId
+            ) { card in
+                selectedCard = card
+            }
+            .presentationDetents([.large])
+            .presentationCornerRadius(26)
+            #endif
+        }
+        #if DEBUG
+        .onAppear {
+            applyDemoPendingScreenIfReady()
+        }
+        .onChange(of: store.cards) { _, _ in
+            applyDemoPendingScreenIfReady()
+        }
+        .onChange(of: store.demoPendingScreen) { _, _ in
+            applyDemoPendingScreenIfReady()
+        }
+        #endif
+    }
+
+    #if DEBUG
+    private func applyDemoPendingScreenIfReady() {
+        if store.demoDismissIntro {
+            demoIntroDismissed = true
+        }
+        guard let target = store.demoPendingScreen else { return }
+        switch target {
+        case .board:
+            store.demoPendingScreen = nil
+        case .compose:
+            composeInitialDraft = store.demoComposeInitialDraft
+            showingCompose = true
+            store.demoPendingScreen = nil
+        case .relay:
+            carryRoute = CarrySheetRoute(initialView: .nearby, soundCardId: nil)
+            store.demoPendingScreen = nil
+        case .shareSound:
+            carryRoute = CarrySheetRoute(initialView: .sound, soundCardId: nil)
+            store.demoPendingScreen = nil
+        case .soundCard(let cardId):
+            if store.cards.contains(where: { $0.id == cardId }) {
+                carryRoute = CarrySheetRoute(initialView: .sound, soundCardId: cardId)
+                store.demoPendingScreen = nil
+            }
+        case .card(let cardId):
+            if let match = store.cards.first(where: { $0.id == cardId }) {
+                selectedCard = match
+                store.demoPendingScreen = nil
+            }
         }
     }
+    #endif
 
     private var header: some View {
         let isInitialLoading = store.isLoadingBoard && store.cards.isEmpty && store.boardLoadError == nil
@@ -579,8 +654,7 @@ struct BoardScreen: View {
 
     private var postDockCarryButton: some View {
         Button {
-            carryInitialView = .hub
-            showingCarry = true
+            carryRoute = CarrySheetRoute(initialView: .hub, soundCardId: nil)
         } label: {
             VStack(spacing: 2) {
                 Text(isInitialLoading ? "Carry" : "Carry · \(carryCount)")

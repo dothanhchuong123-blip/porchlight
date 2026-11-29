@@ -216,6 +216,13 @@ final class PorchCodecTests: XCTestCase {
             XCTAssertTrue(importedCard.rawText.hasPrefix("[Synced via zero-radio packet] "))
             XCTAssertEqual(importedCard.routeReason, "Carried via sound")
             XCTAssertTrue(importedCard.needsSecondCheck)
+
+            // The packet signature was checked on arrival; the card detail must not
+            // re-check it as a per-card signature and report a false mismatch.
+            let status = CardSigner.verifyCardSignatures(importedCard)
+            XCTAssertFalse(status.hasFailure)
+            XCTAssertEqual(status.author, .none)
+            XCTAssertEqual(status.summary, "Carried as a signed packet, checked by the phone that received it")
         }
 
         // 0x02 Calibration Profile
@@ -418,5 +425,88 @@ final class PorchCodecTests: XCTestCase {
         XCTAssertEqual(modelVersion, "apple-foundation-models-system-language-model")
         XCTAssertEqual(latencyMs, 640)
         XCTAssertNotNil(Validator.verifyQuote(items[0].draft.quote, rawText: post.rawText))
+    }
+
+    func testSingleCardSelectionAndPacketVsUrgentCarryBatch() throws {
+        let nowMs: Int64 = 1_767_260_000_000
+        let normalChosen = CardDoc(
+            id: "card-normal-chosen",
+            postId: "post-1",
+            rawText: "Have extra bottled water at 204 Whitson Ave.",
+            kind: .offer,
+            category: .water,
+            urgency: .normal,
+            summary: "Bottled water available at 204 Whitson Ave",
+            locationHint: "204 Whitson Ave",
+            street: "Whitson Ave",
+            authorUid: "u-maya",
+            authorName: "Maya",
+            clientCreatedAt: nowMs
+        )
+        let criticalCard = CardDoc(
+            id: "card-critical",
+            postId: "post-2",
+            rawText: "Oxygen battery low at 112 Whitson Ave.",
+            kind: .need,
+            category: .medical,
+            urgency: .critical,
+            summary: "Oxygen battery low at 112 Whitson Ave",
+            locationHint: "112 Whitson Ave",
+            street: "Whitson Ave",
+            authorUid: "u-elena",
+            authorName: "Elena",
+            clientCreatedAt: nowMs
+        )
+        let highCard = CardDoc(
+            id: "card-high",
+            postId: "post-3",
+            rawText: "Bridge washed out on Asheville Rd.",
+            kind: .info,
+            category: .transport,
+            urgency: .high,
+            summary: "Bridge washed out on Asheville Rd",
+            street: "Asheville Rd",
+            authorUid: "u-sam",
+            authorName: "Sam",
+            clientCreatedAt: nowMs,
+            hazard: CardHazard(blockage: .impassableAll, quote: "washed out")
+        )
+        let boardCards = [normalChosen, criticalCard, highCard]
+
+        // Carry -> By sound urgent batch still selects all urgent notices and excludes normal-only card.
+        let urgentBatch = CarryPacketSelection.selectCards(from: boardCards, scope: .urgent)
+        XCTAssertEqual(urgentBatch.map(\.id), ["card-critical", "card-high"])
+
+        // Single-card send packs ONLY the chosen card, even when its urgency is normal.
+        let streetDict = PorchCodec.buildStreetDictionary(["Whitson Ave", "Asheville Rd"])
+        let signingKey = Curve25519.Signing.PrivateKey()
+        let packed = try XCTUnwrap(
+            try CarryPacketSelection.encodeCompactCardsPacket(
+                cards: boardCards,
+                scope: .urgent,
+                singleCard: normalChosen,
+                boardId: "swannanoa-demo",
+                streetDict: streetDict,
+                privateKey: signingKey
+            )
+        )
+        XCTAssertEqual(packed.cards.map(\.id), ["card-normal-chosen"])
+
+        let decoded = try PorchCodec.decodeWirePacket(
+            packed.data,
+            expectedBoardId: "swannanoa-demo",
+            streetDict: streetDict
+        )
+        guard case let .compactCards(decodedCards) = decoded.body else {
+            return XCTFail("Expected compactCards")
+        }
+        XCTAssertEqual(decodedCards.count, 1)
+        XCTAssertEqual(decodedCards[0].summary, normalChosen.summary)
+        XCTAssertEqual(decodedCards[0].street, "Whitson Ave")
+        XCTAssertEqual(decodedCards[0].houseNumber, 204)
+
+        let estSec = AcousticModemDSP.estimateDurationSec(packetLen: packed.data.count, profile: .roomFast)
+        XCTAssertGreaterThan(estSec, 0.5)
+        XCTAssertLessThan(estSec, 8.0)
     }
 }

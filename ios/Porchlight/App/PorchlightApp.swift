@@ -23,7 +23,13 @@ struct PorchlightApp: App {
 
     var body: some Scene {
         WindowGroup {
-            BoardScreen(store: store)
+            Group {
+                if store.authService.hasChosenBoard {
+                    BoardScreen(store: store)
+                } else {
+                    HomeView(store: store)
+                }
+            }
                 .tint(PorchlightColor.ink)
                 .onAppear {
                     store.start()

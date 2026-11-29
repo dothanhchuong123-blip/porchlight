@@ -19,7 +19,8 @@ import {
   decodeWirePacket,
   encodeWirePacket,
   PACKET_TYPE_COMPACT_CARDS,
-  type CompactCardInput,
+  selectCardsForCarry,
+  type CarryPacketScope,
 } from "../../lib/porchCodec";
 import {
   createQrCameraScanner,
@@ -51,7 +52,6 @@ export type CarryInitialView = "hub" | "round" | "sound" | "picture";
 type CarrySubView = "hub" | "sound" | "picture";
 type WalkingRoundMode = "balanced" | "supplies";
 type TransferRole = "send" | "receive";
-type PacketScope = "urgent" | "all";
 
 const WALKING_ROUND_BUDGETS = [15, 20, 30, 45] as const;
 type WalkingRoundBudget = (typeof WALKING_ROUND_BUDGETS)[number];
@@ -82,6 +82,9 @@ export interface CarryPanelProps {
   isOpen: boolean;
   inline?: boolean;
   initialView?: CarryInitialView;
+  initialSoundRole?: "send" | "receive";
+  initialSoundCardId?: string | null;
+  initialSoundProfile?: AcousticProfile;
   boardName?: string;
   boardId: string;
   streetNames: readonly string[];
@@ -121,42 +124,6 @@ function stopKindLabel(kind: OrienteeringStopKind): string {
   }
 }
 
-function selectCardsForCarry(cards: readonly CardDoc[], scope: PacketScope): CompactCardInput[] {
-  const unresolved = cards.filter(
-    (c) => c.status !== "resolved" && !(c.duplicateOf && c.duplicateOf.trim().length > 0),
-  );
-  const filtered =
-    scope === "urgent"
-      ? unresolved.filter(
-          (c) =>
-            c.urgency === "critical" ||
-            c.urgency === "high" ||
-            c.deadline != null ||
-            c.hazard != null ||
-            c.hasPendingWrites,
-        )
-      : unresolved;
-  const source = filtered.length > 0 ? filtered : unresolved;
-  return source.slice(0, 24).map((c) => ({
-    id: c.id,
-    kind: c.kind,
-    category: c.category,
-    urgency: c.urgency,
-    status: c.status,
-    aiSource: c.aiSource,
-    relayHops: c.relayHops ?? 0,
-    street: c.street,
-    locationHint: c.locationHint,
-    peopleCount: c.peopleCount,
-    clientCreatedAt: c.clientCreatedAt,
-    summary: c.summary,
-    authorName: c.authorName,
-    hazard: c.hazard ? { blockage: c.hazard.blockage } : null,
-    deadline: c.deadline ? { hoursRemaining: c.deadline.hoursRemaining } : null,
-    needsSecondCheck: Boolean(c.needsSecondCheck),
-  }));
-}
-
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -180,6 +147,9 @@ export function CarryPanel({
   isOpen,
   inline = false,
   initialView = "hub",
+  initialSoundRole = "send",
+  initialSoundCardId = null,
+  initialSoundProfile,
   boardName = "Board",
   boardId,
   streetNames,
@@ -213,7 +183,8 @@ export function CarryPanel({
   const [mode, setMode] = useState<WalkingRoundMode>("balanced");
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const [packetScope, setPacketScope] = useState<PacketScope>("urgent");
+  const [packetScope, setPacketScope] = useState<CarryPacketScope>("urgent");
+  const [singleCardId, setSingleCardId] = useState<string | null>(initialSoundCardId);
   const [ephemeralIdentity, setEphemeralIdentity] = useState<Ed25519KeyIdentity | null>(null);
   const [preparedBytes, setPreparedBytes] = useState<Uint8Array | null>(null);
   const [prepareError, setPrepareError] = useState<string | null>(null);
@@ -267,8 +238,16 @@ export function CarryPanel({
   useEffect(() => {
     if (!isOpen) return;
     setNowMs(Date.now());
+    const nextSingleId = initialView === "sound" ? (initialSoundCardId ?? null) : null;
+    setSingleCardId(nextSingleId);
     setView(initialView === "sound" || initialView === "picture" ? initialView : "hub");
-  }, [isOpen, initialView]);
+    if (initialView === "sound") {
+      setSoundAlert(null);
+      setSoundVerified(null);
+      setSoundRole(nextSingleId ? "send" : initialSoundRole);
+      setSoundProfile(initialSoundProfile ?? (nextSingleId ? "room_fast" : "radio_safe"));
+    }
+  }, [isOpen, initialView, initialSoundRole, initialSoundCardId, initialSoundProfile]);
 
   const stopSoundSession = useCallback(async () => {
     if (soundTimerRef.current !== null) {
@@ -324,9 +303,13 @@ export function CarryPanel({
   }, [isOpen, signingIdentity, ephemeralIdentity]);
 
   const activeIdentity = signingIdentity ?? ephemeralIdentity;
+  const activeSingleCard = useMemo(
+    () => (singleCardId ? (cards.find((c) => c.id === singleCardId) ?? null) : null),
+    [cards, singleCardId],
+  );
   const compactSendList = useMemo(
-    () => selectCardsForCarry(cards, packetScope),
-    [cards, packetScope],
+    () => selectCardsForCarry(cards, packetScope, activeSingleCard),
+    [cards, packetScope, activeSingleCard],
   );
 
   // Encode packet bytes whenever Carry opens cleanly or cards/scope change
@@ -830,6 +813,7 @@ export function CarryPanel({
   };
 
   const openCutOffSoundRelay = () => {
+    setSingleCardId(null);
     setPacketScope("urgent");
     setSoundRole("send");
     setSoundAlert(null);
@@ -1026,6 +1010,8 @@ export function CarryPanel({
               type="button"
               className="carry-handover-row"
               onClick={() => {
+                setSingleCardId(null);
+                setSoundProfile("radio_safe");
                 setSoundAlert(null);
                 setView("sound");
               }}
@@ -1388,6 +1374,7 @@ export function CarryPanel({
               className="btn-text"
               onClick={() => {
                 void stopSoundSession();
+                setSingleCardId(null);
                 setView("hub");
               }}
             >
@@ -1496,6 +1483,7 @@ export function CarryPanel({
                   className="btn-primary"
                   onClick={() => {
                     setSoundVerified(null);
+                    setSingleCardId(null);
                     setView("hub");
                   }}
                 >
@@ -1552,11 +1540,17 @@ export function CarryPanel({
                 <div className="carry-status-row">
                   <span>Sending</span>
                   <b>
-                    {compactSendList.length} {packetScope === "urgent" ? "urgent" : "open"}{" "}
-                    {compactSendList.length === 1 ? "notice" : "notices"} (~
-                    {estimatedSoundSec.toFixed(1)} s)
+                    {activeSingleCard
+                      ? `1 notice (~${estimatedSoundSec.toFixed(1)} s)`
+                      : `${compactSendList.length} ${packetScope === "urgent" ? "urgent" : "open"} ${compactSendList.length === 1 ? "notice" : "notices"} (~${estimatedSoundSec.toFixed(1)} s)`}
                   </b>
                 </div>
+                {activeSingleCard && (
+                  <div className="carry-status-row">
+                    <span>Notice</span>
+                    <b>{activeSingleCard.summary}</b>
+                  </div>
+                )}
                 <div className="carry-status-row">
                   <span>Check</span>
                   <b>Signed by this phone · error-protected</b>
@@ -1607,26 +1601,28 @@ export function CarryPanel({
           <details className="zeroradio-more-options">
             <summary>More options</summary>
             <div className="carry-section">
-              <div className="walking-round-tabs" role="tablist" aria-label="Which notices to send">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={packetScope === "urgent"}
-                  className="walking-round-tab"
-                  onClick={() => setPacketScope("urgent")}
-                >
-                  Urgent first
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={packetScope === "all"}
-                  className="walking-round-tab"
-                  onClick={() => setPacketScope("all")}
-                >
-                  All open
-                </button>
-              </div>
+              {!activeSingleCard && (
+                <div className="walking-round-tabs" role="tablist" aria-label="Which notices to send">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={packetScope === "urgent"}
+                    className="walking-round-tab"
+                    onClick={() => setPacketScope("urgent")}
+                  >
+                    Urgent first
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={packetScope === "all"}
+                    className="walking-round-tab"
+                    onClick={() => setPacketScope("all")}
+                  >
+                    All open
+                  </button>
+                </div>
+              )}
               <div className="carry-action-row">
                 <button
                   type="button"

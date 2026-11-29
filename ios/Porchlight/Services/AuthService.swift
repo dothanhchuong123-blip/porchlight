@@ -9,6 +9,7 @@ import FirebaseFirestore
 final class AuthService {
     private static let displayNameKey = "porchlight.displayName"
     private static let onboardedKey = "porchlight.onboarded"
+    private static let hasChosenBoardKey = "porchlight.hasChosenBoard"
     private static let boardIdKey = "porchlight.boardId"
     private static let clientIdKey = "porchlight.clientId"
     static let maxDisplayNameLength = 60
@@ -22,6 +23,8 @@ final class AuthService {
     var displayName: String
     var boardId: String
     var isOnboarded: Bool
+    /// False until someone picks a board from Home (start, join, or the demo). People who joined before Home existed skip it.
+    private(set) var hasChosenBoard: Bool
 
     let clientId: String
 
@@ -42,6 +45,7 @@ final class AuthService {
         self.displayName = storedName
         self.boardId = storedBoard
         self.isOnboarded = storedOnboarded
+        self.hasChosenBoard = defaults.bool(forKey: Self.hasChosenBoardKey) || storedOnboarded
         self.uid = Auth.auth().currentUser?.uid
     }
 
@@ -94,11 +98,33 @@ final class AuthService {
         }
     }
 
+    func setHasChosenBoard(_ value: Bool) {
+        hasChosenBoard = value
+        UserDefaults.standard.set(value, forKey: Self.hasChosenBoardKey)
+    }
+
     func setBoardId(_ raw: String) {
         let cleaned = DisplayHelpers.sanitizeBoardId(raw)
         boardId = cleaned
         UserDefaults.standard.set(cleaned, forKey: Self.boardIdKey)
     }
+
+    #if DEBUG
+    func applyDemoIdentity(name: String?, boardId rawBoardId: String?) {
+        let defaults = UserDefaults.standard
+        if let name {
+            let cleanName = Self.sanitizeDisplayName(name)
+            let finalName = cleanName.isEmpty ? "Neighbor" : cleanName
+            displayName = finalName
+            isOnboarded = true
+            defaults.set(finalName, forKey: Self.displayNameKey)
+            defaults.set(true, forKey: Self.onboardedKey)
+        }
+        if let rawBoardId {
+            setBoardId(rawBoardId)
+        }
+    }
+    #endif
 
     @discardableResult
     func saveIdentity(rawName: String, rawBoardId: String?, isOffline: Bool) async -> String {

@@ -67,6 +67,14 @@ final class AppStore {
     var activeWalkingTour: OrienteeringResult? = nil
     var errorMessage: String?
 
+    #if DEBUG
+    var demoPendingScreen: DemoLaunchScreen? = nil
+    var demoComposeInitialDraft: String = ""
+    var demoInitialSoundProfile: AcousticProfile? = nil
+    var demoDismissIntro: Bool = false
+    private var appliedDemoLaunchConfig = false
+    #endif
+
     var calibrationProfilesList: [CalibrationProfileDoc] {
         calibrationProfilesByFamily.values.sorted { $0.modelFamily.rawValue < $1.modelFamily.rawValue }
     }
@@ -203,6 +211,11 @@ final class AppStore {
         networkMonitor.start()
         remoteConfig.start()
         refreshOnDeviceAvailability()
+        #if DEBUG
+        if applyDemoLaunchConfigIfNeeded() {
+            return
+        }
+        #endif
         if authService.uid != nil || isEffectivelyOffline {
             subscribeToActiveBoard()
         }
@@ -223,6 +236,78 @@ final class AppStore {
             }
         )
     }
+
+    #if DEBUG
+    @discardableResult
+    private func applyDemoLaunchConfigIfNeeded() -> Bool {
+        guard !appliedDemoLaunchConfig else { return false }
+        appliedDemoLaunchConfig = true
+        guard let config = DemoLaunchConfig.currentFromProcessInfo() else { return false }
+
+        authService.applyDemoIdentity(name: config.name, boardId: config.boardId)
+        authService.setHasChosenBoard(true)   // recordings and UI tests go straight to the board
+        if let noModel = config.noModel {
+            demoForceNoModel = noModel
+        }
+        if let offline = config.offline {
+            simulatedOffline = offline
+        }
+        demoDismissIntro = config.dismissIntro
+        if let composeNote = config.composeNote {
+            demoComposeInitialDraft = composeNote
+        } else if config.screen == .compose, let pendingNote = config.pendingNote {
+            demoComposeInitialDraft = pendingNote
+        }
+        if let soundProfile = config.soundProfile {
+            demoInitialSoundProfile = soundProfile
+        }
+        demoPendingScreen = config.screen
+
+        let targetOffline = config.offline == true
+        let pendingText = config.pendingNote
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let offline = config.offline {
+                await self.repository.setNetworkEnabled(!offline)
+            }
+            if self.authService.uid != nil || self.isEffectivelyOffline {
+                self.subscribeToActiveBoard()
+            }
+            self.authService.start(
+                onUserReady: { [weak self] _ in
+                    guard let self else { return }
+                    if self.cardsListener == nil || self.boardLoadError != nil || self.cards.isEmpty {
+                        self.subscribeToActiveBoard()
+                    }
+                    self.triggerPendingQueueIfReady()
+                },
+                onAuthError: { [weak self] errorMessage in
+                    guard let self else { return }
+                    guard !self.isEffectivelyOffline, self.cards.isEmpty else { return }
+                    self.loadWatchdogTask?.cancel()
+                    self.isLoadingBoard = false
+                    self.boardLoadError = DisplayHelpers.classifyBoardLoadError(errorMessage)
+                }
+            )
+            if let pendingText {
+                let authorUid = await self.resolveAuthorUid() ?? self.authService.clientId
+                let authorName = self.authService.displayName.isEmpty ? "Neighbor" : self.authService.displayName
+                _ = try? await self.repository.createPendingPost(
+                    boardId: self.authService.boardId,
+                    rawText: pendingText,
+                    authorUid: authorUid,
+                    authorName: authorName,
+                    routeCode: targetOffline ? .simulatedOfflineQueued : .offlineQueued,
+                    routeReason: "Queued via demo setup",
+                    fallbackReason: nil,
+                    isOffline: self.isEffectivelyOffline
+                )
+            }
+        }
+        return true
+    }
+    #endif
 
     func retryBoardConnection() {
         boardLoadError = nil
@@ -255,9 +340,9 @@ final class AppStore {
         let host = url.host?.lowercased()
         let parts = url.pathComponents.filter { $0 != "/" }
         if host == "board", let rawBoard = parts.first {
-            switchBoard(rawBoard)
+            openBoardFromHome(rawBoard)
         } else if let rawBoard = host, !rawBoard.isEmpty, rawBoard != "board" {
-            switchBoard(rawBoard)
+            openBoardFromHome(rawBoard)
         }
     }
 
@@ -271,6 +356,36 @@ final class AppStore {
         )
         if boardChanged || cardsListener == nil {
             subscribeToActiveBoard()
+        }
+    }
+
+    // MARK: Home
+
+    /// Open a board picked on Home (a joined code or the demo) and remember that a board was chosen.
+    func openBoardFromHome(_ rawBoardId: String) {
+        let cleaned = DisplayHelpers.sanitizeBoardId(rawBoardId)
+        if cleaned != authService.boardId {
+            switchBoard(cleaned)
+        } else if cardsListener == nil {
+            subscribeToActiveBoard()
+        }
+        authService.setHasChosenBoard(true)
+    }
+
+    /// Back to Home from the board menu. The current board stays cached for offline use.
+    func goHome() {
+        authService.setHasChosenBoard(false)
+    }
+
+    /// Whether a board exists. `nil` when offline or the read fails, so a board joined before still opens.
+    func boardExists(_ rawBoardId: String) async -> Bool? {
+        guard !isEffectivelyOffline else { return nil }
+        let cleaned = DisplayHelpers.sanitizeBoardId(rawBoardId)
+        do {
+            let snap = try await Firestore.firestore().collection("boards").document(cleaned).getDocument(source: .server)
+            return snap.exists
+        } catch {
+            return nil
         }
     }
 
@@ -315,6 +430,7 @@ final class AppStore {
             )
             authService.setBoardId(boardId)
             subscribeToActiveBoard()
+            authService.setHasChosenBoard(true)
             return true
         } catch {
             errorMessage = "Could not save board: \(error.localizedDescription)"

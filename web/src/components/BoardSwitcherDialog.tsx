@@ -109,6 +109,10 @@ export function BoardSwitcherDialog({
         >
           Start a neighborhood board
         </a>
+
+        <a href="/" className="btn-text board-switcher-home">
+          Home: all boards and the demo
+        </a>
       </div>
     </dialog>
   );

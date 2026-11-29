@@ -18,9 +18,11 @@ import {
   decompressDisasterText,
   encodeCompactCard,
   encodeWirePacket,
+  selectCardsForCarry,
   type CompactCardInput,
 } from "./porchCodec";
-import type { CalibrationProfileDoc } from "./types";
+import type { CalibrationProfileDoc, CardDoc } from "./types";
+import { verifyCardSignatures } from "./cardCrypto";
 import {
   bytesToHex,
   hexToBytes,
@@ -113,6 +115,17 @@ describe("PorchCodec cross-platform parity & wire security", () => {
       expect(imported.rawText.startsWith("[Synced via zero-radio packet] ")).toBe(true);
       expect(imported.routeReason).toBe("Carried via sound");
       expect(imported.needsSecondCheck).toBe(true);
+
+      // The packet signature was checked on arrival; the card detail must not
+      // re-check it as a per-card signature and report a false mismatch.
+      const status = await verifyCardSignatures(imported);
+      expect(status.hasFailure).toBe(false);
+      expect(status.author).toBe("none");
+      expect(status.summary).toBe("Carried as a signed packet, checked by the phone that received it");
+
+      // A normal card carrying the same (wrong-domain) signature still fails.
+      const plain = { ...imported, id: "plain-card", rawText: imported.summary };
+      expect((await verifyCardSignatures(plain)).hasFailure).toBe(true);
     }
 
     // 0x02 CALIBRATION_PROFILE
@@ -240,5 +253,82 @@ describe("PorchCodec cross-platform parity & wire security", () => {
       streetDict,
     });
     expect(innerFail.ok).toBe(false);
+  });
+
+  it("builds a one-card packet for a chosen card while Carry urgent still packs all urgent notices", async () => {
+    const nowMs = 1_767_260_000_000;
+    const chosenNormal: CardDoc = {
+      id: "card-normal-chosen",
+      postId: "post-1",
+      rawText: "Have bottled water at 204 Whitson Ave.",
+      kind: "offer",
+      category: "water",
+      urgency: "normal",
+      summary: "Bottled water at 204 Whitson Ave",
+      peopleCount: null,
+      locationHint: "204 Whitson Ave",
+      street: "Whitson Ave",
+      status: "open",
+      aiSource: "on_device",
+      routeCode: "on_device_ready",
+      routeReason: "Sorted offline",
+      fallbackReason: null,
+      latencyMs: 500,
+      modelVersion: "gemini-nano",
+      authorUid: "u-maya",
+      authorName: "Maya",
+      clientCreatedAt: nowMs,
+      createdAtMs: nowMs,
+      hasPendingWrites: false,
+    };
+    const urgentOne: CardDoc = {
+      ...chosenNormal,
+      id: "card-urgent-1",
+      kind: "need",
+      category: "medical",
+      urgency: "critical",
+      summary: "Oxygen battery low at 112 Whitson Ave",
+      locationHint: "112 Whitson Ave",
+    };
+    const urgentTwo: CardDoc = {
+      ...chosenNormal,
+      id: "card-urgent-2",
+      kind: "info",
+      category: "transport",
+      urgency: "high",
+      summary: "Bridge washed out on Asheville Rd",
+      locationHint: "Asheville Rd",
+      street: "Asheville Rd",
+      hazard: { blockage: "impassable_all", quote: "washed out" },
+    };
+
+    const boardCards = [chosenNormal, urgentOne, urgentTwo];
+    expect(selectCardsForCarry(boardCards, "urgent").map((c) => c.id)).toEqual([
+      "card-urgent-1",
+      "card-urgent-2",
+    ]);
+
+    const singleSelected = selectCardsForCarry(boardCards, "urgent", chosenNormal);
+    expect(singleSelected.map((c) => c.id)).toEqual(["card-normal-chosen"]);
+
+    const streetDict = buildStreetDictionary(["Whitson Ave", "Asheville Rd"]);
+    const authorId = await importEd25519Seed(fromHex(vectors.wirePackets.authorSeedHex));
+    const encoded = await encodeWirePacket({
+      boardId: "swannanoa-demo",
+      streetDict,
+      identity: authorId,
+      body: { packetType: PACKET_TYPE_COMPACT_CARDS, cards: singleSelected },
+    });
+    const decoded = await decodeWirePacket({
+      packetBytes: encoded,
+      expectedBoardId: "swannanoa-demo",
+      streetDict,
+    });
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok && decoded.packet.body.packetType === 0x01) {
+      expect(decoded.packet.body.cards).toHaveLength(1);
+      expect(decoded.packet.body.cards[0].summary).toBe(chosenNormal.summary);
+      expect(decoded.packet.body.cards[0].houseNumber).toBe(204);
+    }
   });
 });

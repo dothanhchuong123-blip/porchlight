@@ -27,6 +27,13 @@ struct BoardMenuSheet: View {
 
                 HairlineDivider()
 
+                menuRow(label: "Home", value: "All boards & demo") {
+                    dismiss()
+                    store.goHome()
+                }
+
+                HairlineDivider()
+
                 menuRow(label: "Start a board here", value: "New map") {
                     dismiss()
                     onOpenCreateBoard()

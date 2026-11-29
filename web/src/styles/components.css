@@ -621,7 +621,7 @@
 }
 .compose-textarea { padding: 0 0 0 13px; border: 0; border-inline-start: 3px solid var(--rule); border-radius: 0; }
 .compose-textarea { background: transparent; color: var(--ink); box-shadow: none; transition: border-color .2s; }
-/* Focus is shown by the left edge turning ink, as in design/porch/compose.html, instead of a box. */
+/* Focus is shown by the left edge turning ink, instead of a box. */
 .compose-textarea:focus, .compose-textarea:focus-visible { outline: none; border-inline-start-color: var(--ink); }
 .sort-note__status, .sort-note__found h2 { font: 600 .9375rem var(--font-sans); }
 .sort-note__status, .sort-note__timer, .sort-note__found p, .review-item__number { color: var(--engine); }

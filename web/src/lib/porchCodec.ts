@@ -1535,3 +1535,52 @@ export async function decodeWirePacket(params: {
     };
   }
 }
+
+export type CarryPacketScope = "urgent" | "all";
+
+function toCompactCardInput(c: CardDoc): CompactCardInput {
+  return {
+    id: c.id,
+    kind: c.kind,
+    category: c.category,
+    urgency: c.urgency,
+    status: c.status,
+    aiSource: c.aiSource,
+    relayHops: c.relayHops ?? 0,
+    street: c.street,
+    locationHint: c.locationHint,
+    peopleCount: c.peopleCount,
+    clientCreatedAt: c.clientCreatedAt,
+    summary: c.summary,
+    authorName: c.authorName,
+    hazard: c.hazard ? { blockage: c.hazard.blockage } : null,
+    deadline: c.deadline ? { hoursRemaining: c.deadline.hoursRemaining } : null,
+    needsSecondCheck: Boolean(c.needsSecondCheck),
+  };
+}
+
+export function selectCardsForCarry(
+  cards: readonly CardDoc[],
+  scope: CarryPacketScope,
+  singleCard?: CardDoc | null,
+): CompactCardInput[] {
+  if (singleCard) {
+    return [toCompactCardInput(singleCard)];
+  }
+  const unresolved = cards.filter(
+    (c) => c.status !== "resolved" && !(c.duplicateOf && c.duplicateOf.trim().length > 0),
+  );
+  const filtered =
+    scope === "urgent"
+      ? unresolved.filter(
+          (c) =>
+            c.urgency === "critical" ||
+            c.urgency === "high" ||
+            c.deadline != null ||
+            c.hazard != null ||
+            c.hasPendingWrites,
+        )
+      : unresolved;
+  const source = filtered.length > 0 ? filtered : unresolved;
+  return source.slice(0, 24).map(toCompactCardInput);
+}

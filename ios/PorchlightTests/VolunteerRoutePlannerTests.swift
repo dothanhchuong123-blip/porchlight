@@ -350,4 +350,45 @@ final class VolunteerRoutePlannerTests: XCTestCase {
         XCTAssertTrue(stopIds.contains("pin-open"))
         XCTAssertTrue(stopIds.contains("pin-matched"))
     }
+
+    func testSolveEqualityIgnoresWallClockSolverRuntimeMs() {
+        let map = makeGridNeighborhood()
+        let graph = HazardGraph.buildAttributedStreetGraph(map: map)
+        let card = makeCard(id: "eq-need", kind: .need, category: .medical, urgency: .critical, summary: "Need oxygen")
+        let placed = [PlacedHazardCard(card: card, placement: .house(buildingId: "b-0", precision: .address))]
+        let opts = OrienteeringOptions(startNodeIdx: 0, budgetMinutes: 30, nowMs: nowMs, beta: 0.35)
+
+        let first = VolunteerRoutePlanner.solve(placedCards: placed, map: map, graph: graph, options: opts)
+        let second = VolunteerRoutePlanner.solve(placedCards: placed, map: map, graph: graph, options: opts)
+        XCTAssertEqual(first, second)
+
+        let differentRuntime = OrienteeringResult(
+            stops: first.stops,
+            polylinePoints: first.polylinePoints,
+            stitchedEdgeIds: first.stitchedEdgeIds,
+            servedNeedIds: first.servedNeedIds,
+            pickupOfferIds: first.pickupOfferIds,
+            sweptStreets: first.sweptStreets,
+            avoidedHazardCardIds: first.avoidedHazardCardIds,
+            unreachableCardIds: first.unreachableCardIds,
+            unreachableCriticalCardIds: first.unreachableCriticalCardIds,
+            totalDistanceM: first.totalDistanceM,
+            walkMinutes: first.walkMinutes,
+            totalMinutes: first.totalMinutes,
+            budgetMinutes: first.budgetMinutes,
+            objectiveScore: first.objectiveScore,
+            supplyUtility: first.supplyUtility,
+            dtnUtility: first.dtnUtility,
+            solverRuntimeMs: first.solverRuntimeMs + 42.5
+        )
+        XCTAssertEqual(first, differentRuntime)
+
+        let differentBudget = VolunteerRoutePlanner.solve(
+            placedCards: placed,
+            map: map,
+            graph: graph,
+            options: OrienteeringOptions(startNodeIdx: 0, budgetMinutes: 15, nowMs: nowMs, beta: 0.35)
+        )
+        XCTAssertNotEqual(first, differentBudget)
+    }
 }

@@ -10,6 +10,12 @@ final class PorchlightE2ETests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
+        // 0. Fresh installs open Home: go to the Swannanoa demo board
+        let demoButton = app.buttons["home-open-demo"]
+        if demoButton.waitForExistence(timeout: 5) {
+            demoButton.tap()
+        }
+
         // 1. First-run flow if displayed
         let nameField = app.textFields["firstrun-name-field"]
         if nameField.waitForExistence(timeout: 5) {

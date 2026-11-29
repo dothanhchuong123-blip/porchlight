@@ -14,6 +14,7 @@ import type {
   LatestNoteSignalPreview,
 } from "./features/calibration/CalibrationPanel";
 import type { CarryInitialView } from "./features/carry/CarryPanel";
+import { parseDemoUrlHook } from "./lib/demoUrlHook";
 
 const CarryPanel = lazy(() =>
   import("./features/carry/CarryPanel").then((m) => ({ default: m.CarryPanel })),
@@ -23,6 +24,7 @@ const CalibrationPanel = lazy(() =>
     default: m.CalibrationPanel,
   })),
 );
+import { HomeScreen } from "./features/home/HomeScreen";
 const CreateBoard = lazy(() =>
   import("./features/create/CreateBoard").then((m) => ({
     default: m.CreateBoard,
@@ -85,7 +87,7 @@ import {
   computeBoardTally,
   foldDuplicates,
 } from "./lib/display";
-import { DEFAULT_BOARD_ID, formatBoardName, formatCount, formatRelativeTime, sanitizeBoardId } from "./lib/format";
+import { formatBoardName, formatCount, formatRelativeTime, sanitizeBoardId } from "./lib/format";
 import { useThemePreference } from "./lib/theme";
 import {
   ensureSignedIn,
@@ -163,12 +165,22 @@ type SelectedRef =
 export default function App() {
   const searchParams = useMemo(() => new URLSearchParams(window.location.search), []);
   const isCreateMode = useMemo(() => searchParams.get("create") === "1", [searchParams]);
+  // The bare URL opens Home (your boards, start, join, demo). Any board link, or an old ?demo=1 link, opens a board.
+  const isHomeMode = useMemo(
+    () => !isCreateMode && !searchParams.has("board") && searchParams.get("demo") !== "1",
+    [isCreateMode, searchParams],
+  );
+  const isBoardless = isCreateMode || isHomeMode;
   const boardId = useMemo(() => sanitizeBoardId(searchParams.get("board")), [searchParams]);
   const returnBoardId = useMemo(() => {
     const from = searchParams.get("from");
-    return from ? sanitizeBoardId(from) : DEFAULT_BOARD_ID;
+    return from ? sanitizeBoardId(from) : null;
   }, [searchParams]);
   const demoMode = useMemo(() => searchParams.get("demo") === "1", [searchParams]);
+  const devDemoHook = useMemo(
+    () => (import.meta.env.DEV ? parseDemoUrlHook(window.location.search, true) : null),
+    [],
+  );
   const themeOverride = useMemo(() => {
     const t = searchParams.get("theme");
     return t === "light" || t === "dark" ? t : null;
@@ -212,6 +224,10 @@ export default function App() {
   const [composeResetSignal, setComposeResetSignal] = useState(0);
   const [carryOpen, setCarryOpen] = useState(false);
   const [carryInitialView, setCarryInitialView] = useState<CarryInitialView>("hub");
+  const [carryInitialSoundRole, setCarryInitialSoundRole] = useState<"send" | "receive">("send");
+  const [carrySoundCardId, setCarrySoundCardId] = useState<string | null>(null);
+  const devOpenAppliedRef = useRef(false);
+  const prevBoardIdRef = useRef(boardId);
   const [viewMode, setViewMode] = useState<"map" | "list">("list");
   const [viewModeTouched, setViewModeTouched] = useState(false);
   const [cards, setCards] = useState<CardDoc[]>([]);
@@ -232,6 +248,7 @@ export default function App() {
     typeof navigator !== "undefined" ? navigator.onLine : true,
   );
   const [simulatedOffline, setSimulatedOffline] = useState(() => {
+    if (import.meta.env.DEV && devDemoHook?.offline) return true;
     if (!demoMode) return false;
     try {
       return window.sessionStorage.getItem("porchlight.demoOffline") === "1";
@@ -309,13 +326,13 @@ export default function App() {
   const mobileDetailTitleId = useId();
 
   useEffect(() => {
-    document.title = `${boardName} | Porchlight`;
-  }, [boardName]);
+    document.title = isHomeMode ? "Porchlight" : isCreateMode ? "Start a board | Porchlight" : `${boardName} | Porchlight`;
+  }, [boardName, isHomeMode, isCreateMode]);
 
   useEffect(() => {
-    if (isCreateMode) return;
+    if (isBoardless) return;
     recordRecentBoard(boardId, boardName);
-  }, [boardId, boardName, isCreateMode]);
+  }, [boardId, boardName, isBoardless]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -403,17 +420,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!user || isCreateMode) return;
+    if (!user || isBoardless) return;
     void ensureBoardDoc(boardId, isOffline);
-  }, [user, boardId, isOffline, isCreateMode]);
+  }, [user, boardId, isOffline, isBoardless]);
 
   useEffect(() => {
+    if (prevBoardIdRef.current === boardId) return;
+    prevBoardIdRef.current = boardId;
     setRelayProfilesByFamily({});
     setActiveWalkingTour(null);
     setPinnedRoundCardIds(new Set());
     setFocusedIsland(null);
     setFocusedDeadlineIds(null);
     setCarryOpen(false);
+    setCarrySoundCardId(null);
     setLedgerOpen(false);
     setStreetLastHeardMs(new Map());
     setCardsFromCache(true);
@@ -424,7 +444,42 @@ export default function App() {
   }, [boardId]);
 
   useEffect(() => {
-    if (!user || isCreateMode) return;
+    if (!import.meta.env.DEV || !devDemoHook?.open || devOpenAppliedRef.current) return;
+    const target = devDemoHook.open;
+    if (target.kind === "carry-sound") {
+      devOpenAppliedRef.current = true;
+      setDesktopComposing(false);
+      setLedgerOpen(false);
+      setCarrySoundCardId(null);
+      setCarryInitialView("sound");
+      setCarryInitialSoundRole(target.role);
+      setCarryOpen(true);
+    } else if (target.kind === "sound-card") {
+      if (cards.some((c) => c.id === target.cardId)) {
+        devOpenAppliedRef.current = true;
+        setDesktopComposing(false);
+        setLedgerOpen(false);
+        setSelectedRef(null);
+        setCarrySoundCardId(target.cardId);
+        setCarryInitialView("sound");
+        setCarryInitialSoundRole("send");
+        setCarryOpen(true);
+      }
+    } else if (target.kind === "ledger") {
+      devOpenAppliedRef.current = true;
+      setDesktopComposing(false);
+      setCarryOpen(false);
+      setLedgerOpen(true);
+    } else if (target.kind === "card") {
+      if (cards.some((c) => c.id === target.cardId)) {
+        devOpenAppliedRef.current = true;
+        setSelectedRef({ type: "card", id: target.cardId });
+      }
+    }
+  }, [boardId, cards, devDemoHook]);
+
+  useEffect(() => {
+    if (!user || isBoardless) return;
 
     const unsubMeta = subscribeBoardMeta(boardId, (meta) => {
       setBoardMeta(meta);
@@ -515,7 +570,7 @@ export default function App() {
       unsubMatches();
       unsubCalibration();
     };
-  }, [user, boardId, subscriptionEpoch, isCreateMode]);
+  }, [user, boardId, subscriptionEpoch, isBoardless]);
 
   const postsById = useMemo(
     () => new Map(posts.map((post) => [post.id, post])),
@@ -1205,7 +1260,18 @@ export default function App() {
   const openCarryHub = useCallback(() => {
     setDesktopComposing(false);
     setLedgerOpen(false);
+    setCarrySoundCardId(null);
     setCarryInitialView("hub");
+    setCarryOpen(true);
+  }, []);
+
+  const openSendCardBySound = useCallback((card: CardDoc) => {
+    setDesktopComposing(false);
+    setLedgerOpen(false);
+    setSelectedRef(null);
+    setCarrySoundCardId(card.id);
+    setCarryInitialView("sound");
+    setCarryInitialSoundRole("send");
     setCarryOpen(true);
   }, []);
 
@@ -1575,6 +1641,10 @@ export default function App() {
     </header>
   );
 
+  if (isHomeMode) {
+    return <HomeScreen isOnline={navigatorOnline && !simulatedOffline} />;
+  }
+
   if (isCreateMode) {
     return (
       <Suspense fallback={<div className="loading-state">Loading board builder…</div>}>
@@ -1655,6 +1725,7 @@ export default function App() {
                     }
                     setDesktopComposing(false);
                     setCarryOpen(false);
+                    setCarrySoundCardId(null);
                     setLedgerOpen(false);
                   }}
                 >
@@ -1700,6 +1771,8 @@ export default function App() {
                     isOpen={carryOpen}
                     inline
                     initialView={carryInitialView}
+                    initialSoundRole={carryInitialSoundRole}
+                    initialSoundCardId={carrySoundCardId}
                     boardName={boardName}
                     boardId={boardId}
                     streetNames={boardMeta?.streetNames ?? []}
@@ -1726,7 +1799,10 @@ export default function App() {
                     onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
                     onSortRequestReceived={handleZeroRadioSortRequest}
                     onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
-                    onClose={() => setCarryOpen(false)}
+                    onClose={() => {
+                      setCarrySoundCardId(null);
+                      setCarryOpen(false);
+                    }}
                   />
                 </Suspense>
               )}
@@ -1801,6 +1877,7 @@ export default function App() {
                     onUpdateStatus={handleUpdateStatus}
                     onAcceptReview={handleAcceptReview}
                     onDismissReview={handleDismissReview}
+                    onSendBySound={openSendCardBySound}
                     onClose={() => setSelectedRef(null)}
                   />
                 ) : (
@@ -1957,6 +2034,7 @@ export default function App() {
                   onUpdateStatus={handleUpdateStatus}
                   onAcceptReview={handleAcceptReview}
                   onDismissReview={handleDismissReview}
+                  onSendBySound={openSendCardBySound}
                   onFindInList={findCardInList}
                   onClose={() => setSelectedRef(null)}
                 />
@@ -2144,6 +2222,7 @@ export default function App() {
                       onUpdateStatus={handleUpdateStatus}
                       onAcceptReview={handleAcceptReview}
                       onDismissReview={handleDismissReview}
+                      onSendBySound={openSendCardBySound}
                       onClose={() => setSelectedRef(null)}
                     />
                   ) : (
@@ -2270,6 +2349,7 @@ export default function App() {
                   onUpdateStatus={handleUpdateStatus}
                   onAcceptReview={handleAcceptReview}
                   onDismissReview={handleDismissReview}
+                  onSendBySound={openSendCardBySound}
                   onClose={() => setSelectedRef(null)}
                   headingId={mobileDetailTitleId}
                 />
@@ -2340,6 +2420,8 @@ export default function App() {
               <CarryPanel
                 isOpen={carryOpen}
                 initialView={carryInitialView}
+                initialSoundRole={carryInitialSoundRole}
+                initialSoundCardId={carrySoundCardId}
                 boardName={boardName}
                 boardId={boardId}
                 streetNames={boardMeta?.streetNames ?? []}
@@ -2369,7 +2451,10 @@ export default function App() {
                 onImportedCalibration={(profile) => void handleZeroRadioImportCalibration(profile)}
                 onSortRequestReceived={handleZeroRadioSortRequest}
                 onSortResponseReceived={(response) => void handleZeroRadioSortResponse(response)}
-                onClose={() => setCarryOpen(false)}
+                onClose={() => {
+                  setCarrySoundCardId(null);
+                  setCarryOpen(false);
+                }}
               />
             </Suspense>
           )}

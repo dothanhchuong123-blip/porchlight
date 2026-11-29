@@ -206,6 +206,11 @@ function signatureCacheKey(
   ]);
 }
 
+/** True for a card created from a sound or QR packet by `compactCardToCardDoc`. */
+export function isZeroRadioCarriedCard(card: Pick<CardDoc, "id" | "rawText">): boolean {
+  return card.id.startsWith("zr-") && card.rawText.startsWith("[Synced via zero-radio packet] ");
+}
+
 export function getCachedCardSignatureStatus(
   card: CanonicalPayloadInput &
     Pick<CardDoc, "authorKey" | "sig" | "modelVersion" | "sortedByKey" | "sortedBySig">,
@@ -226,8 +231,13 @@ export async function verifyCardSignatures(
   const authorKey = card.authorKey?.trim() ?? "";
   const authorSig = card.sig?.trim() ?? "";
   let author: SigState = "none";
+  // Cards that arrived by sound or QR carry the whole packet's signature
+  // ("porchlight:wire:v1:"), which the receiving phone checked before adding them.
+  // It cannot be re-checked as a per-card signature ("porchlight:card:v1:"), so
+  // skip that check instead of reporting a false mismatch.
+  const carriedPacket = isZeroRadioCarriedCard(card);
 
-  if (authorKey || authorSig) {
+  if (!carriedPacket && (authorKey || authorSig)) {
     if (!authorKey || !authorSig) {
       author = "invalid";
     } else {
@@ -256,6 +266,8 @@ export async function verifyCardSignatures(
   let summary: string;
   if (hasFailure) {
     summary = "Signature mismatch";
+  } else if (carriedPacket && sorter === "none") {
+    summary = "Carried as a signed packet, checked by the phone that received it";
   } else if (author === "verified" && sorter === "verified") {
     summary = "Author + neighbor device verified (Ed25519)";
   } else if (author === "verified" && sorter === "none") {
